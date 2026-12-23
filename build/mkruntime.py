@@ -1,10 +1,57 @@
-import shutil,os,glob
-s,d='py','stage/runtime'
-for f in ['python.exe','pythonw.exe','python3.dll','python312.dll','vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','msvcp140_1.dll','msvcp140_2.dll','LICENSE_PYTHON.txt']: shutil.copy(f'{s}/{f}',d)
-skip={'site-packages','test','idlelib','tkinter','turtledemo','ensurepip','lib2to3','__pycache__','pydoc_data','venv','unittest','sqlite3','curses','dbm','wsgiref'}
-shutil.copytree(f'{s}/Lib',f'{d}/Lib',ignore=lambda p,n:[x for x in n if x in skip or x.endswith('.pyc')])
-shutil.copytree(f'{s}/DLLs',f'{d}/DLLs',ignore=lambda p,n:[x for x in n if x.startswith(('_test','_tkinter','_sqlite','tcl','tk')) or x.endswith(('.pdb','.ico'))])
-for p in ['libssl*','libcrypto*','ffi*','libffi*','zlib*','libexpat*','liblzma*','bzip2*','libbz2*']:
-    for f in glob.glob(f'{s}/Library/bin/{p}.dll'): shutil.copy(f,d); print(os.path.basename(f))
-os.makedirs(f'{d}/Lib/site-packages',exist_ok=True)
-open(f'{d}/python312._pth','w').write('Lib\nDLLs\nLib\\site-packages\n..\\app\n')
+"""Puts a private Windows Python, the libraries and the app into build/work/stage."""
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORK = os.path.join(ROOT, "build", "work")
+PY, STAGE = os.path.join(WORK, "py"), os.path.join(WORK, "stage")
+RUN = os.path.join(STAGE, "runtime"); SITE = os.path.join(RUN, "Lib", "site-packages")
+
+shutil.rmtree(STAGE, ignore_errors=True); os.makedirs(RUN)
+for f in ["python.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
+          "msvcp140_1.dll", "msvcp140_2.dll"]:
+    shutil.copy(os.path.join(PY, f), RUN)
+SKIP = {"site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "__pycache__", "pydoc_data",
+        "venv", "unittest", "sqlite3", "curses", "dbm", "wsgiref"}
+shutil.copytree(os.path.join(PY, "Lib"), os.path.join(RUN, "Lib"), ignore=lambda _, n: [x for x in n if x in SKIP])
+shutil.copytree(os.path.join(PY, "DLLs"), os.path.join(RUN, "DLLs"), ignore=lambda _, n: [
+    x for x in n if x.startswith(("_test", "_tkinter", "_sqlite", "tcl", "tk")) or x.endswith((".pdb", ".ico"))])
+for p in ["libssl*", "libcrypto*", "ffi*", "zlib*", "libexpat*", "liblzma*", "libbz2*"]:
+    for f in glob.glob(os.path.join(PY, "Library", "bin", p + ".dll")): shutil.copy(f, RUN)
+with open(os.path.join(RUN, "python312._pth"), "w") as f: f.write("Lib\nDLLs\nLib\\site-packages\n..\\app\n")
+
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-compile", "--no-deps", "--only-binary=:all:",
+                "--platform", "win_amd64", "--python-version", "3.12", "--target", SITE,
+                "-r", os.path.join(ROOT, "build", "req.txt")], check=True)
+
+# Qt: keep only what Arvox uses.
+QT = os.path.join(SITE, "PySide6")
+KEEP = {"__init__.py", "_config.py", "_git_pyside_version.py", "QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "Qt6Core.dll",
+        "Qt6Gui.dll", "Qt6Widgets.dll", "pyside6.abi3.dll", "plugins", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+        "vcruntime140.dll", "vcruntime140_1.dll"}
+
+
+def drop(path): shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+
+
+for n in os.listdir(QT):
+    if n not in KEEP: drop(os.path.join(QT, n))
+for folder, keep in ((".", {"platforms", "imageformats"}), ("platforms", {"qwindows.dll"}), ("imageformats", {"qico.dll", "qjpeg.dll"})):
+    for n in os.listdir(os.path.join(QT, "plugins", folder)):
+        if n not in keep: drop(os.path.join(QT, "plugins", folder, n))
+shutil.rmtree(os.path.join(SITE, "bin"), ignore_errors=True)
+for folder, _, files in os.walk(STAGE):
+    for f in files:
+        if f.endswith((".pyi", ".pyc", ".lib", ".pdb", ".h")): os.remove(os.path.join(folder, f))
+
+APP = os.path.join(STAGE, "app"); os.makedirs(APP)
+for f in ["arvox.py", "ai.py", "rules.py", "mic.py", "update.py"]: shutil.copy(os.path.join(ROOT, "src", f), APP)
+shutil.copy(os.path.join(ROOT, "VERSION"), APP)
+shutil.copytree(os.path.join(ROOT, "src", "fonts"), os.path.join(APP, "fonts"))
+shutil.copytree(os.path.join(ROOT, "licenses"), os.path.join(STAGE, "licenses"))
+shutil.copy(os.path.join(PY, "LICENSE_PYTHON.txt"), os.path.join(STAGE, "licenses"))
+shutil.copy(os.path.join(ROOT, "src", "fonts", "OFL.txt"), os.path.join(STAGE, "licenses", "Nunito-OFL.txt"))
+shutil.copy(os.path.join(ROOT, "assets", "arvox.ico"), STAGE)

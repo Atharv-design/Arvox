@@ -20,12 +20,18 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QFontMe
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
+import update
 from ai import PROVIDERS, Problem, Router, nice
 from mic import Recorder
 from rules import LANGS, STYLES, cleanup
+from update import VERSION, UpdateError
 
 APP, PORT, MAX_SECONDS = "Arvox", 47811, 120
 GITHUB = "https://github.com/Atharv-design/Arvox"
+STORY = ["I'm a growing developer, and I made Arvox free so that nobody has to pay for voice typing.",
+         "If it helps you, please give it a star on GitHub. It takes a few seconds, helps more people find my work, "
+         "and means a lot to me.",
+         "I will keep building more software like this that saves people money. Thank you for being here early."]
 WIN = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), APP)
@@ -34,7 +40,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
 DEFAULTS = {"provider": "Groq", "hotkey": "ctrl_r", "language": "Hinglish", "style": "Clean", "roman": True,
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}}
+            "voice_model": {}, "text_model": {}, "version": ""}
 OK_KEYS = {"ctrl_r", "shift_r", "insert", "pause", "scroll_lock", "menu"} | {f"f{i}" for i in range(1, 21)}
 NAMES = {"Google": "Google AI"}
 
@@ -210,6 +216,26 @@ def label(text, px=14, w=400, color=INK, wrap=False):
 def button(text, kind, click, px=13, w=600):
     b = QPushButton(text); b.setObjectName(kind); b.setFont(font(px, w)); b.setCursor(Qt.PointingHandCursor)
     b.clicked.connect(lambda: click()); return b
+
+
+class MainButton(QAbstractButton):
+    """The big button. While updating, it fills up with the real progress."""
+    def __init__(self, text, click):
+        super().__init__()
+        self.part, self.busy = 0.0, False
+        self.setText(text); self.setFixedHeight(40); self.setCursor(Qt.PointingHandCursor)
+        self.clicked.connect(lambda: self.busy or click())
+
+    def show_progress(self, text, part, busy=True):
+        self.busy, self.part = busy, part; self.setText(text); self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        box = QRectF(self.rect()); shape = QPainterPath(); shape.addRoundedRect(box, 20, 20)
+        p.fillPath(shape, QColor("#F6D5BF" if self.busy else "#AD4617" if self.underMouse() or self.hasFocus() else CORAL))
+        if self.busy:
+            p.setClipPath(shape); p.fillRect(QRectF(0, 0, box.width() * self.part, box.height()), QColor("#EFA679"))
+        p.setPen(QColor(INK if self.busy else "white")); p.setFont(font(15, 800)); p.drawText(box, Qt.AlignCenter, self.text())
 
 
 class Card(QFrame):
@@ -398,7 +424,7 @@ class Pill(QWidget):
         box = QRectF(x - self.w / 2, y - self.h / 2, self.w, self.h); r = self.h / 2
         p.setPen(Qt.NoPen)
         for i in range(11, 0, -1):                                 # soft shadow under the pill
-            p.setBrush(QColor(80, 50, 25, 4)); b = box.adjusted(-i, -i + 3, i, i + 3)
+            p.setBrush(QColor(0, 0, 0, 4)); b = box.adjusted(-i, -i + 3, i, i + 3)
             p.drawRoundedRect(b, b.height() / 2, b.height() / 2)
         body = QLinearGradient(box.topLeft(), box.bottomLeft())    # light falls from above
         body.setColorAt(0, QColor("#FFFFFF")); body.setColorAt(.55, QColor("#FEF9F2")); body.setColorAt(1, QColor("#F8ECDD"))
@@ -502,16 +528,19 @@ class Window(QWidget):
         names = QVBoxLayout(); names.setSpacing(0)
         names.addWidget(label("Arvox", 20, 800)); names.addWidget(label("by Atharv Gupta", 12, 400, SOFT))
         top.addLayout(names); top.addStretch()
-        self.tabs = Chips(["Set up", "Preferences"], "Set up", self.show_tab); self.tabs.setFixedWidth(210)
+        self.tabs = Chips(["Set up", "Preferences", "About"], "Set up", self.show_tab, 12); self.tabs.setFixedWidth(268)
         top.addWidget(self.tabs); out.addLayout(top)
         self.pages = QStackedWidget(); out.addWidget(self.pages)
-        self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.prefs_page())
-        self.main = button("Start using Arvox", "main", self.close, 15, 800); out.addWidget(self.main)
-        star = button("\u2605  Star Arvox on GitHub", "link", lambda: webbrowser.open(GITHUB)); star.setToolTip(GITHUB)
-        out.addWidget(star, 0, Qt.AlignHCenter)
+        self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.prefs_page()); self.pages.addWidget(self.about_page())
+        self.main = MainButton("Start using Arvox", self.main_clicked); out.addWidget(self.main)
+        row = QHBoxLayout(); row.setContentsMargins(4, 0, 4, 0)
+        star = button("\u2605  Star on GitHub", "link", lambda: webbrowser.open(GITHUB)); star.setToolTip(GITHUB)
+        row.addWidget(star); row.addStretch()
+        self.ver = button("", "link", lambda: app.look_for_update(True)); self.ver.setToolTip("Check for updates")
+        row.addWidget(self.ver); out.addLayout(row)
 
         self.typing = QTimer(self, singleShot=True, interval=700); self.typing.timeout.connect(self.check_key)
-        self.load_provider(); self.refresh()
+        self.load_provider(); self.refresh(); self.show_update()
 
     # -- page 1
     def setup_page(self):
@@ -591,11 +620,34 @@ class Window(QWidget):
         self.style_hint(cfg["style"])
         return page
 
+    # -- page 3
+    def about_page(self):
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
+        c = Card(12); c.box.setContentsMargins(26, 26, 26, 24)
+        c.box.addWidget(Logo(56), 0, Qt.AlignLeft)
+        c.box.addWidget(label("Hi, I'm Atharv.", 20, 800))
+        for text in STORY:
+            t = label(text, 14, 400, INK, True); c.box.addWidget(t)
+        c.box.addSpacing(4)
+        c.box.addWidget(button("\u2605  Star Arvox on GitHub", "soft", lambda: webbrowser.open(GITHUB), 14, 800))
+        c.box.addWidget(label("github.com/Atharv-design/Arvox", 12, 400, SOFT), 0, Qt.AlignHCenter)
+        col.addWidget(c); col.addStretch()
+        return page
+
     # -- behaviour
     def show_tab(self, name):
-        self.pages.setCurrentIndex(name == "Preferences"); self.app.capture = None; self.refresh()
+        self.pages.setCurrentIndex(["Set up", "Preferences", "About"].index(name)); self.app.capture = None; self.refresh()
         page = self.pages.currentWidget(); fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
         glide(fade, b"opacity", 0.0, 1.0, 200).finished.connect(lambda: page.setGraphicsEffect(None))
+
+    # -- updates
+    def main_clicked(self): self.app.start_update() if self.app.new else self.close()
+
+    def show_update(self, note=""):
+        """Keeps the big button and the version text in step with the update."""
+        new = self.app.new
+        self.ver.setText(note or f"Version {VERSION}")
+        if not self.main.busy: self.main.show_progress(f"Update to Arvox {new['version']}" if new else "Start using Arvox", 0, False)
 
     # -- models
     def show_models(self):
@@ -742,7 +794,7 @@ class Window(QWidget):
         self.app.capture = got
 
     def closeEvent(self, e):
-        self.app.capture = None; self.stop_mic(); e.accept()
+        self.app.capture = None; self.stop_mic(); self.app.pill.place(); e.accept()
 
 
 # ---------------------------------------------------------------- the app
@@ -763,7 +815,13 @@ class Arvox:
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
-        self.n = 0
+        self.n, self.new, self.looked, self.updating = 0, None, 0, False
+        threading.Thread(target=update.clean, args=(os.path.join(FOLDER, "update"),), daemon=True).start()
+        old = self.cfg["version"]
+        if old != VERSION:
+            self.put(version=VERSION)
+            if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
+        self.look_for_update()
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
         if not quiet or not order: self.open()
 
@@ -782,13 +840,69 @@ class Arvox:
     def open(self):
         if not self.window: self.window = Window(self)
         self.window.load_provider(); self.window.refresh()
+        if time.time() - self.looked > 1800: self.look_for_update()
         self.window.show(); self.window.raise_(); self.window.activateWindow()
+        QTimer.singleShot(250, self.make_room)
+
+    def make_room(self):
+        """On small screens the pill steps aside, so it never covers the window's buttons."""
+        area = self.pill.screen().availableGeometry()
+        if self.window.isVisible() and self.pill.geometry().adjusted(90, 0, -90, 0).intersects(self.window.frameGeometry()):
+            self.pill.move(area.right() - self.pill.width() + 120, area.bottom() - self.pill.height() - 8)
 
     def quit(self):
         self.listener.stop()
         if self.window: self.window.stop_mic()
         if self.server: self.server.close()
         self.qt.quit()
+
+    # -- updates
+    def look_for_update(self, asked=False):
+        if self.updating: return
+        self.looked = time.time()
+        if asked and self.window: self.window.show_update("Checking...")
+
+        def run():
+            try: new, note = update.check(), "You have the newest version"
+            except UpdateError as e: new, note = self.new, str(e)
+            except Exception: log_error(sys.exc_info()); new, note = self.new, "Could not check"
+
+            def done():
+                self.new = new
+                if not self.window: return
+                self.window.show_update(note if asked and not new else "")
+                if asked and not new: QTimer.singleShot(3500, self.window.show_update)
+            self.events.put(("call", done))
+        threading.Thread(target=run, daemon=True).start()
+
+    def start_update(self):
+        if self.updating or not self.new: return
+        self.open(); self.updating = True
+        new, bar, tell = self.new, self.window.main, lambda f: self.events.put(("call", f))
+        bar.show_progress("Starting download...", 0)
+        seen = [0.0]
+
+        def progress(done, size):
+            if time.time() - seen[0] < .05 and done < size: return
+            seen[0] = time.time()
+            text = f"Downloading {done / 1e6:.1f} of {size / 1e6:.1f} MB"
+            tell(lambda: bar.show_progress(text, min(1, done / max(1, size))))
+
+        def run():
+            try:
+                path = update.download(new, os.path.join(FOLDER, "update"), progress)
+                tell(lambda: bar.show_progress("File checked. Installing...", 1))
+                time.sleep(.6)
+                update.install(path)
+                tell(self.quit)
+            except (UpdateError, OSError) as e:
+                note = str(e) if isinstance(e, UpdateError) else "Update could not start"
+
+                def failed():
+                    self.updating = False; bar.busy = False; self.window.show_update(note)
+                    QTimer.singleShot(5000, self.window.show_update)
+                tell(failed)
+        threading.Thread(target=run, daemon=True).start()
 
     def set_style(self, name):
         self.put(style=name); self.show("label", name, 1.1)
@@ -804,6 +918,7 @@ class Arvox:
         if self.took: m.addAction(f"Last: {self.took:.1f} s, {self.via}").setEnabled(False)
         if self.unsent: m.addAction("Try again", self.again)
         m.addAction("Copy last text", lambda: self.qt.clipboard().setText(self.last)).setEnabled(bool(self.last))
+        if self.new and not self.updating: m.addAction(f"Update to Arvox {self.new['version']}", self.start_update)
         m.addAction("Settings", self.open); m.addAction("Quit Arvox", self.quit)
         m.exec(where)
 
@@ -917,6 +1032,7 @@ class Arvox:
         if self.state == "held" and now - self.held_at > MAX_SECONDS: self.up(front_window())
         if self.until and now > self.until: self.show("idle")
         self.n += 1
+        if self.n % 3000 == 0 and now - self.looked > 43200: self.look_for_update()
         if self.n % 90 == 0 and self.state == "idle": self.pill.setVisible(not fullscreen_app())
         elif self.state != "idle" and not self.pill.isVisible(): self.pill.show()
         settled = not self.pill.moving()

@@ -1,19 +1,154 @@
-# Arvox by Atharv Gupta
-Say it. It's written. Voice typing for Windows 10 and 11, in Hinglish, Hindi, English and more.
+<p align="center">
+  <img src="assets/banner.svg" width="100%" alt="Arvox. Say it. It's written. Free voice typing for Windows, made for the way you really talk.">
+</p>
 
-## Install
-Run `Arvox Setup.exe`. Arvox opens by itself and shows three steps: mic, AI key, try it.
+<p align="center">
+  <a href="https://github.com/Atharv-design/Arvox/releases/latest/download/Arvox-Setup.exe"><img src="assets/download.svg" height="62" alt="Download Arvox for Windows"></a>
+</p>
 
-## Use
-Click in any text box, hold Right Ctrl, wait for the bars, speak, release.
+<p align="center">Windows 10 and 11 · Free · No account · About 24 MB</p>
 
-- Works with Groq, Google AI Studio, NVIDIA, OpenAI and any OpenAI-style provider.
-- Models are found automatically. If one fails, Arvox tries the next, then your other saved keys.
-- Fetch models shows every model your key can use. Auto picks for you, or choose your own.
-- Drag the pill to move it. Click it to switch Chill, Clean, Boss. Right click for Settings, Try again and Quit.
+<p align="center">
+  <a href="#-install-it">Install</a> ·
+  <a href="#-use-it">Use it</a> ·
+  <a href="#-pick-your-style">Styles</a> ·
+  <a href="#-if-something-goes-wrong">Help</a> ·
+  <a href="#-a-note-from-me">A note from me</a>
+</p>
 
-## Privacy
-Your keys are kept in Windows Credential Manager. The mic is on only while you hold the key or test it. Audio is not saved on this PC, but it is sent to the AI providers whose keys you add.
+Typing is slow. Talking is easy. **Hold a key, say what you mean, let go**, and Arvox writes it neatly wherever your cursor is: WhatsApp, Gmail, Word, your browser, even your code editor.
 
-## For developers
-`Start Arvox.bat` runs the source with your own Python. The installer files are in `build/`. Design: `SYSTEM_DESIGN.md`.
+<p align="center"><img src="assets/demo.gif" width="720" alt="Someone holds Right Ctrl and says: umm are we meeting at 2, actually 3 tomorrow. Arvox types: Are we meeting at 3 tomorrow?"></p>
+
+Did you see that? The "umm" disappeared, "2, actually 3" became 3, and the question mark showed up by itself.
+
+## 🚀 Install it
+
+It takes about two minutes, and you only do it once.
+
+### 1. Download and open
+
+**[Download Arvox-Setup.exe](https://github.com/Atharv-design/Arvox/releases/latest/download/Arvox-Setup.exe)** and double click it. Arvox installs itself and opens on its own. No admin password needed.
+
+> [!NOTE]
+> Windows may say "Windows protected your PC". That appears because Arvox is new and not signed yet. Click **More info**, then **Run anyway**. The full code is right here if you want to check it first.
+
+### 2. Turn on your mic
+
+Click **Turn on** and say hello. When the bars dance, your mic works.
+
+<img src="assets/step-1-mic.png" width="520" alt="Step 1: Turn on your mic, with moving bars">
+
+### 3. Add a free AI key
+
+Arvox uses your own AI key, which is why it can be free. Pick a provider, click **Get a free key**, copy the key, and paste it here. Arvox tests it for you.
+
+<img src="assets/step-2-key.png" width="520" alt="Step 2: Add your AI key, showing the message: It works. You are ready to talk.">
+
+| Provider | Get a key | Good to know |
+|---|---|---|
+| **Groq** | [console.groq.com/keys](https://console.groq.com/keys) | Best place to start |
+| **Google AI** | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | On free keys, [Google may use your data to improve its products](https://ai.google.dev/gemini-api/docs/pricing) |
+| **NVIDIA** | [build.nvidia.com](https://build.nvidia.com/settings/api-keys) | A handy backup |
+| **OpenAI** | [platform.openai.com](https://platform.openai.com/api-keys) | Paid |
+
+Free keys have daily limits. Add two or three, and Arvox moves to the next one when a limit is reached.
+
+### 4. Say something
+
+Click in the box, hold **Right Ctrl**, speak, and let go. That's it, you're ready.
+
+<img src="assets/step-3-speak.png" width="520" alt="Step 3: Hold Right Ctrl and speak, with the finished text in the box">
+
+## 🎤 Use it
+
+1. **Click** where you want to write.
+2. **Hold Right Ctrl** and wait for the bars.
+3. **Talk** the way you normally do.
+4. **Let go.** Your words appear.
+
+The little pill at the bottom of your screen is Arvox.
+
+| Do this | And this happens |
+|---|---|
+| Drag the pill | It moves anywhere you like |
+| Click the pill | It switches between Chill, Clean and Boss |
+| Right click the pill | Settings, Copy last text, Try again, Quit |
+| Press Esc while talking | It forgets that recording |
+
+## ✨ Pick your style
+
+You say: *"umm bro I can't come tomorrow, not feeling well"*
+
+| Style | What Arvox writes | Best for |
+|---|---|---|
+| **Chill** | bro i can't come tomorrow, not feeling well | Chats |
+| **Clean** | Bro, I can't come tomorrow. Not feeling well. | Everyday writing |
+| **Boss** | I won't be able to come tomorrow, as I'm not feeling well. | Email and work |
+
+Boss also turns other languages into English, so you can speak Hindi and send a polished English email.
+
+<details>
+<summary><b>Make it yours: shortcut, language and your own words</b></summary>
+<br>
+
+Open **Preferences** to change the key you hold, choose your language, and add names Arvox should spell correctly.
+
+<img src="assets/preferences.png" width="420" alt="The Preferences page with shortcut, language, style and switches">
+
+</details>
+
+## 🛟 If something goes wrong
+
+| You see | Do this |
+|---|---|
+| **Mic is off** | In Windows Settings, open Privacy, then Microphone, and turn on "Let desktop apps access your microphone" |
+| **API key not accepted** | Copy the key again and paste it fresh |
+| **Free limit reached** | Wait a little, or add a key from another provider |
+| **Press Ctrl+V to paste** | You changed windows while Arvox was working. Your text is safe, just paste it |
+| **Not cleaned** | The cleanup step failed, so you got your exact words instead of losing them |
+| The first word is missing | Wait for the bars to appear before you speak |
+
+Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and tell me what happened. I read them.
+
+## 🔒 Your privacy
+
+- The mic is on only while you hold the key or test it.
+- Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
+- Your keys stay on your PC, in Windows Credential Manager.
+
+## 🔄 Update or remove
+
+**Update:** when a new version is ready, the big button in Arvox becomes **Update**. One click, and your keys and settings stay.
+
+**Remove:** open Windows Settings, then Apps, find Arvox and choose Uninstall. It deletes the app, your settings and your saved keys.
+
+## 🧡 A note from me
+
+<p align="center">
+  <a href="https://github.com/Atharv-design/Arvox"><img src="assets/note.svg" width="100%" alt="Hi, I'm Atharv. I'm a growing developer, and I built Arvox so that nobody has to pay for voice typing. If Arvox saves you some time or money, please give it a star. When you are just starting out, that recognition means a lot, and it helps more people find my work. I will keep building more software like this that saves people money. Thank you for being here early."></a>
+</p>
+
+<p align="center">The star button is at the top right of this page. ⭐</p>
+
+---
+
+<details>
+<summary><b>For developers</b></summary>
+<br>
+
+| Folder | What is inside |
+|---|---|
+| `src/` | The app, written in Python and Qt |
+| `build/` | Builds the installer on Linux with `bash build/build.sh` |
+| `assets/` | Logo and images |
+| `docs/` | [How Arvox works](docs/SYSTEM_DESIGN.md) |
+
+To run it from source on Windows with Python 3.12:
+
+```
+pip install -r build/req.txt
+python src/arvox.py
+```
+
+</details>

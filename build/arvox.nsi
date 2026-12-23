@@ -5,32 +5,38 @@ SetCompressor /SOLID lzma
 !include x64.nsh
 !include WinVer.nsh
 Name "Arvox"
-OutFile "out/Arvox Setup.exe"
+OutFile "work/Arvox-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Arvox"
 RequestExecutionLevel user
-BrandingText "Arvox by Atharv Gupta"
-ShowInstDetails nevershow
-ShowUninstDetails nevershow
+BrandingText "Arvox ${VERSION} by Atharv Gupta"
+ShowInstDetails show
+ShowUninstDetails show
 AutoCloseWindow true
-VIProductVersion 0.2.0.0
+VIProductVersion ${VERSION}.0
 VIAddVersionKey ProductName "Arvox"
 VIAddVersionKey CompanyName "Atharv Gupta"
 VIAddVersionKey FileDescription "Arvox Setup"
-VIAddVersionKey FileVersion "0.2.0"
+VIAddVersionKey FileVersion "${VERSION}"
 VIAddVersionKey LegalCopyright "Atharv Gupta"
-!define MUI_ICON "logo/arvox.ico"
-!define MUI_UNICON "logo/arvox.ico"
+!define MUI_ICON "../assets/arvox.ico"
+!define MUI_UNICON "../assets/arvox.ico"
 !define MUI_BGCOLOR "FCF5EC"
 !define MUI_TEXTCOLOR "2F2E2A"
-!define MUI_INSTFILESPAGE_COLORS "E16A32 FCF5EC"
+!define MUI_INSTFILESPAGE_COLORS "2F2E2A FCF5EC"
 !define MUI_INSTFILESPAGE_PROGRESSBAR "colored"
-!define MUI_PAGE_HEADER_TEXT "Getting Arvox ready"
-!define MUI_PAGE_HEADER_SUBTEXT "This takes a moment. Arvox will open by itself."
+!define MUI_PAGE_HEADER_TEXT "Getting Arvox ${VERSION} ready"
+!define MUI_PAGE_HEADER_SUBTEXT "Arvox will open by itself. Your keys and settings stay."
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_HEADER_TEXT "Remove Arvox"
+!define MUI_PAGE_HEADER_SUBTEXT "Everything Arvox saved on this PC will be deleted."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "This deletes the app, your settings, your saved AI keys and the shortcuts. It cannot be undone."
 !insertmacro MUI_UNPAGE_CONFIRM
+!define MUI_PAGE_HEADER_TEXT "Removing Arvox"
+!define MUI_PAGE_HEADER_SUBTEXT "Deleting every file from this PC."
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 !define UN "Software\Microsoft\Windows\CurrentVersion\Uninstall\Arvox"
+!define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -40,32 +46,87 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-Section
+; Steps stay in the list. File names only pass by above the bar, which keeps setup fast.
+!macro Say text
+  SetDetailsPrint both
+  DetailPrint "${text}"
+  SetDetailsPrint textonly
+!macroend
+
+; Closes a running Arvox and waits until Windows has really let go of it.
+!macro CloseArvox un
+Function ${un}CloseArvox
   ${If} ${FileExists} "$INSTDIR\Arvox.exe"
+    !insertmacro Say "Closing Arvox"
     ExecWait '"$INSTDIR\Arvox.exe" --quit'
-    Sleep 1500
-    RMDir /r "$INSTDIR\app"
-    RMDir /r "$INSTDIR\runtime"
+    ${For} $0 1 40
+      ClearErrors
+      Delete "$INSTDIR\Arvox.exe"
+      ${IfNot} ${FileExists} "$INSTDIR\Arvox.exe"
+        Return
+      ${EndIf}
+      Sleep 250
+    ${Next}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Arvox is still open. Right click its pill, choose Quit, then try again." /SD IDOK
+    Abort "Arvox is still open"
   ${EndIf}
-  SetOutPath "$INSTDIR"
+FunctionEnd
+!macroend
+!insertmacro CloseArvox ""
+!insertmacro CloseArvox "un."
+
+!macro Swap item
+  Rename "$INSTDIR\new\${item}" "$INSTDIR\${item}"
+!macroend
+
+Section
+  !insertmacro Say "Unpacking Arvox ${VERSION}"
+  RMDir /r "$INSTDIR\new"
+  SetOutPath "$INSTDIR\new"
   ClearErrors
-  File /r "stage/*"
+  ; The new version is unpacked next to the old one first. If this fails, the old one still works.
+  File /r "work/stage/*"
   ${If} ${Errors}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Arvox is still open. Right click its pill, choose Quit, then run this setup again." /SD IDOK
-    Abort
+    SetOutPath "$TEMP"
+    RMDir /r "$INSTDIR\new"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Arvox could not be unpacked. Check your free disk space and try again." /SD IDOK
+    Abort "Could not unpack"
   ${EndIf}
-  File "logo/arvox.ico"
+  SetOutPath "$TEMP"
+  Call CloseArvox
+  !insertmacro Say "Deleting the old version"
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\runtime"
+  RMDir /r "$INSTDIR\licenses"
+  Delete "$INSTDIR\arvox.ico"
+  !insertmacro Say "Putting the new version in place"
+  ClearErrors
+  !insertmacro Swap "app"
+  !insertmacro Swap "runtime"
+  !insertmacro Swap "licenses"
+  !insertmacro Swap "arvox.ico"
+  !insertmacro Swap "Arvox.exe"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Arvox could not finish. Restart your PC and run this setup again." /SD IDOK
+    Abort "Could not finish"
+  ${EndIf}
+  RMDir /r "$INSTDIR\new"
+  !insertmacro Say "Keeping your keys and settings"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ReadRegStr $1 HKCU "${UN}" DisplayVersion
   CreateShortcut "$SMPROGRAMS\Arvox.lnk" "$INSTDIR\Arvox.exe" "" "$INSTDIR\arvox.ico"
-  CreateShortcut "$DESKTOP\Arvox.lnk" "$INSTDIR\Arvox.exe" "" "$INSTDIR\arvox.ico"
+  ${If} $1 == ""                    ; only on a first install, so a deleted desktop icon stays deleted
+    CreateShortcut "$DESKTOP\Arvox.lnk" "$INSTDIR\Arvox.exe" "" "$INSTDIR\arvox.ico"
+  ${EndIf}
   WriteRegStr HKCU "${UN}" DisplayName "Arvox"
-  WriteRegStr HKCU "${UN}" DisplayVersion "0.2.0"
+  WriteRegStr HKCU "${UN}" DisplayVersion "${VERSION}"
   WriteRegStr HKCU "${UN}" Publisher "Atharv Gupta"
   WriteRegStr HKCU "${UN}" DisplayIcon "$INSTDIR\arvox.ico"
   WriteRegStr HKCU "${UN}" InstallLocation "$INSTDIR"
   WriteRegStr HKCU "${UN}" UninstallString '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UN}" NoModify 1
   WriteRegDWORD HKCU "${UN}" NoRepair 1
+  !insertmacro Say "Opening Arvox"
 SectionEnd
 
 Function .onInstSuccess
@@ -74,24 +135,30 @@ Function .onInstSuccess
 FunctionEnd
 
 Section Uninstall
+  SetOutPath "$TEMP"
+  !insertmacro Say "Closing Arvox"
   ExecWait '"$INSTDIR\Arvox.exe" --quit'
-  Sleep 1500
-  MessageBox MB_YESNO|MB_ICONQUESTION "Also delete your settings and saved AI keys?" /SD IDNO IDNO keep
-    ExecWait '"$INSTDIR\Arvox.exe" --forget'
-    Delete "$LOCALAPPDATA\Arvox\settings.json"
-    Delete "$LOCALAPPDATA\Arvox\models.json"
-    Delete "$LOCALAPPDATA\Arvox\error.txt"
-    RMDir "$LOCALAPPDATA\Arvox"
-  keep:
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Arvox"
-  DeleteRegKey HKCU "${UN}"
+  !insertmacro Say "Deleting saved AI keys"
+  ExecWait '"$INSTDIR\Arvox.exe" --forget'
+  Call un.CloseArvox
+  !insertmacro Say "Deleting settings"
+  RMDir /r "$LOCALAPPDATA\Arvox"
+  !insertmacro Say "Deleting shortcuts"
+  DeleteRegValue HKCU "${RUN}" "Arvox"
   Delete "$SMPROGRAMS\Arvox.lnk"
   Delete "$DESKTOP\Arvox.lnk"
+  !insertmacro Say "Deleting the app"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\licenses"
-  Delete "$INSTDIR\Arvox.exe"
+  RMDir /r "$INSTDIR\new"
   Delete "$INSTDIR\arvox.ico"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
+  DeleteRegKey HKCU "${UN}"
+  ${If} ${FileExists} "$INSTDIR\*.*"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Some files are in use. Restart your PC, then delete this folder:$\n$INSTDIR" /SD IDOK
+  ${Else}
+    MessageBox MB_OK|MB_ICONINFORMATION "Arvox and everything it saved are gone from this PC." /SD IDOK
+  ${EndIf}
 SectionEnd

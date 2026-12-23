@@ -1,0 +1,89 @@
+# How Arvox works
+
+Hold a key, speak, let go, and clean text lands at the cursor. This page explains the design behind that.
+
+## Goals
+
+| Goal | Target |
+|---|---|
+| Fast | Text about one second after the key is released |
+| Accurate | At least 18 of 20 test sentences correct |
+| Free to run | No server. Users bring their own AI key |
+| Private | Audio is never written to disk |
+
+## The path of a sentence
+
+```mermaid
+flowchart LR
+  K[Hold key] --> M[Microphone]
+  M --> V{Voice heard?}
+  V -- no --> X[Stop, no AI call]
+  V -- yes --> S[Speech to text]
+  S --> C[AI cleanup]
+  C --> G[Safety check]
+  G --> P[Paste at cursor]
+```
+
+Data leaves the PC in two places only: speech to text and AI cleanup. Both use HTTPS or encrypted gRPC and go straight to the provider the user chose.
+
+## Parts
+
+| File | Job |
+|---|---|
+| `src/arvox.py` | Window, floating pill, keyboard, clipboard |
+| `src/ai.py` | Providers, model lists, fallback |
+| `src/rules.py` | The Chill, Clean and Boss rules |
+| `src/mic.py` | Recording and voice detection |
+| `src/update.py` | Updates from GitHub Releases |
+
+## Choosing models
+
+1. Each provider's model list is fetched and kept for a day.
+2. Arvox ranks the models that suit voice and text. Users can pick their own.
+3. If a model fails, the next one is tried, then the next saved provider.
+4. A model that reached its limit rests for a while. The last one that worked goes first.
+5. A rejected key skips that whole provider.
+
+| Provider | Voice | Text |
+|---|---|---|
+| Groq | whisper-large-v3, then turbo | gpt-oss, then Llama |
+| Google AI | Gemini Flash-Lite, then Flash | Same |
+| NVIDIA | Hosted Whisper, then an omni model | gpt-oss, then Llama |
+| OpenAI | gpt-transcribe | Mini models |
+
+## Speed
+
+- The connection opens while the user is still speaking.
+- Very short text skips the cleanup step when no translation or script change is needed.
+- Pasting never waits for the animation.
+
+## Words are never lost
+
+| Problem | What happens |
+|---|---|
+| Cleanup fails | The exact words are pasted |
+| The AI answers instead of cleaning | The reply is rejected by length, and the exact words are pasted |
+| Every voice model fails | The recording stays in memory for "Try again" |
+| The user changed windows | The text waits on the clipboard |
+
+## Security
+
+- Keys are stored in Windows Credential Manager, never in a file or log.
+- Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
+- Arvox never asks for admin rights.
+- An update must come from this repository and match the SHA-256 that GitHub publishes.
+- Error logs hold no speech, text or keys.
+
+## Installing, updating, removing
+
+- The installer is one file with everything inside. It installs for the current user only.
+- An update is unpacked next to the old version first. The old one is removed only after that succeeds.
+- Keys and settings live outside the app folder, so updates keep them. Uninstalling deletes them.
+
+To publish a version, raise the number in `VERSION`, build the installer, and attach `Arvox-Setup.exe` to a GitHub release tagged with the same number, such as `v0.3.1`. Keep the file name, because the Update button looks for it.
+
+## Known limits
+
+- The installer is not signed yet, so Windows may show a warning.
+- Accuracy depends on the model, the microphone and the language.
+- Arvox needs the internet.
