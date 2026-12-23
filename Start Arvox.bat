@@ -10,7 +10,7 @@ echo   ARVOX by Atharv Gupta
 echo.
 if not exist "%~dp0arvox.py" goto nofile
 if not exist "%~dp0ai.py" goto nofile
-if exist "%VENV%\ready2.txt" goto run
+if exist "%VENV%\ready3.txt" goto run
 
 echo   [1 of 3] Looking for Python...
 set "PY=%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
@@ -36,11 +36,11 @@ if not exist "%VENV%\Scripts\python.exe" "%PY%" -m venv "%VENV%" >> "%LOG%" 2>&1
 if not exist "%VENV%\Scripts\python.exe" goto failed
 
 echo   [3 of 3] Downloading what Arvox needs. Please wait, do not close this window.
-"%VENV%\Scripts\python.exe" -m pip install --disable-pip-version-check sounddevice==0.5.6 pynput==1.8.2 keyring==25.7.0 pyperclip==1.11.0 requests==2.34.2 grpcio==1.86.1 >> "%LOG%" 2>&1
+"%VENV%\Scripts\python.exe" -m pip install --disable-pip-version-check sounddevice==0.5.6 pynput==1.8.2 keyring==25.7.0 PySide6-Essentials==6.8.3 requests==2.34.2 grpcio==1.86.1 >> "%LOG%" 2>&1
 if errorlevel 1 goto failed
-"%VENV%\Scripts\python.exe" -c "import tkinter, sounddevice, pynput.keyboard, keyring, pyperclip, requests, grpc; print('imports ok')" >> "%LOG%" 2>&1
+"%VENV%\Scripts\python.exe" -c "import sounddevice, pynput.keyboard, keyring, PySide6.QtWidgets, requests, grpc; print('imports ok')" >> "%LOG%" 2>&1
 if errorlevel 1 goto failed
-echo ok> "%VENV%\ready2.txt"
+echo ok> "%VENV%\ready3.txt"
 
 :run
 echo starting app>> "%LOG%"

@@ -83,6 +83,10 @@ def pick(provider, task, ids):
     return [(n, "chat") for n in names[:5]]
 
 
+def nice(model):
+    return "whisper-large-v3" if model in (NVIDIA_WHISPER, "find-whisper") else model
+
+
 # ---------------------------------------------------------------- web calls
 def check_url(url):
     p = urlparse(url)
@@ -251,9 +255,9 @@ HINGLISH = "Hello bro, \u0906\u0917\u0947 \u0915\u0948\u0938\u0947 \u0915\u093e\
 
 
 class Router:
-    def __init__(self, folder, get_key, get_custom_url):
+    def __init__(self, folder, get_key, get_custom_url, get_choice=lambda task: {}):
         self.file = os.path.join(folder, "models.json")
-        self.get_key, self.get_custom_url = get_key, get_custom_url
+        self.get_key, self.get_custom_url, self.get_choice = get_key, get_custom_url, get_choice
         self.lock = threading.Lock()
         self.nvidia = Nvidia()
         self.rest, self.best = {}, {}         # paused models, last model that worked
@@ -289,8 +293,18 @@ class Router:
     def models(self, provider, task):
         ids = self.lists.get(self.cache_name(provider), {}).get("ids") or KNOWN[provider]
         found = pick(provider, task, ids) or pick(provider, task, KNOWN[provider])
+        mine = self.get_choice(task).get(provider)             # picked by the user, always first
+        if mine and mine not in [m for m, _ in found]: found = [(mine, "chat")] + found if task == "chat" else found
         best = self.best.get((provider, task))
-        return sorted(found, key=lambda m: m[0] != best)
+        return sorted(found, key=lambda m: (m[0] != mine, m[0] != best))
+
+    def options(self, provider):
+        """What the user can choose from: (total found, voice models, text models)."""
+        ids = self.lists.get(self.cache_name(provider), {}).get("ids") or []
+        voice = [m for m, _ in pick(provider, "speech", ids) if m != "find-whisper"] if ids else []
+        text = [m for m, _ in pick(provider, "chat", ids)]
+        rest = sorted(i[7:] if i.startswith("models/") else i for i in ids if not NOT_CHAT.search(i))
+        return len(ids), voice, text + [i for i in rest if i not in text]
 
     def run(self, task, providers, work, limit):
         """Tries model after model, provider after provider, until one works. Returns (result, provider, model)."""
@@ -345,20 +359,21 @@ class Router:
         if prompt and text.strip() and text.strip() in prompt: text = ""      # Whisper echoed the hint, not speech
         return text, who, model
 
-    def rewrite(self, providers, rules, raw, limit=9):
+    def rewrite(self, providers, rules, raw, limit=0):
+        slow = len(raw) / 200                          # longer speech gets more time
         def work(provider, url, key, model, how, left):
             text = chat(url, key, model, [
                 {"role": "system", "content": rules},
-                {"role": "user", "content": f"<dictation>{raw}</dictation>"}], min(left, 6), provider)
+                {"role": "user", "content": f"<dictation>{raw}</dictation>"}], min(left, 6 + slow), provider)
             text = re.sub(r"</?dictation>", "", text).strip()
             # Much longer than what was said means the AI answered instead of cleaning.
             if not text or len(text) > 2.5 * len(raw) + 60: raise Problem("Odd reply from AI", "bad")
             return text
-        return self.run("chat", providers, work, limit)
+        return self.run("chat", providers, work, limit or 10 + 2 * slow)
 
     def test(self, provider):
         """A real check with two tiny calls, so 'Working' on screen means it really works."""
         for slot in [s for s in self.rest if s[0] == provider]: del self.rest[slot]
         _, _, voice = self.transcribe([provider], bytes(32000), "", limit=25)
         _, _, text = self.rewrite([provider], "Fix the punctuation. Reply with the text only.", "kal milte hain", 15)
-        return ("whisper-large-v3" if voice in (NVIDIA_WHISPER, "find-whisper") else voice), text
+        return nice(voice), text

@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 setup-log.txt
 .env
+*.exe

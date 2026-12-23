@@ -72,6 +72,13 @@ stateDiagram-v2
 ```
 Rule: ek time par ek hi state. Working mein key dobara dabane se naya recording shuru nahi hota.
 
+**Pill ki animation asli data se chalti hai:**
+1. Bolte waqt: teri asli awaaz ki wave, recording light aur timer.
+2. Key chhodne par: roshni wave ko padhkar text ki lines banati hai.
+3. Whisper ka text aate hi: kachche words dikhte hain, "umm" gayab hote hain, roshni upar se guzarti hai.
+4. Aakhir mein: green tick aur saaf words ek ek karke. Paste animation ka intezaar nahi karta.
+Windows mein animations band hon toh Arvox bhi kam hilta hai.
+
 ## 6. Speed budget
 Ye andaza hai, 5 second ki speech aur 10 Mbps upload par. Asli number test se bharna hai.
 
@@ -105,7 +112,7 @@ Rule: **user ki boli hui baat kabhi na khoye** (graceful degradation, DML p.692)
 
 ### Automatic models aur fallback
 1. Har provider ki model list khud fetch hoti hai aur din mein ek baar refresh hoti hai.
-2. App khud sahi models chunta hai. User ko model ka naam nahi dekhna padta.
+2. App khud sahi models chunta hai (Auto). "Fetch models" button se user list dekh kar apna model bhi chun sakta hai. Chuna hua model fail ho toh fallback phir bhi chalta hai.
 3. Ek model fail ho toh usi provider ka agla model, phir doosri saved key wala provider.
 4. Limit khatam ho toh wo model thodi der ruk jata hai. Jo model chal gaya, agli baar wahi pehle try hota hai.
 5. Galat key par us provider ke baaki models try nahi hote.
@@ -139,7 +146,7 @@ Google ki free key par Google data ko apne products sudharne mein use kar sakta 
 
 **Keyboard hook:** shortcut ke liye app ko key events milte hain. Antivirus ise shak se dekh sakta hai, isliye code open source hona aur README mein saaf likhna zaroori hai.
 
-**Clipboard:** paste ke time text kuch der clipboard mein rehta hai. Purana text wapas rakh dete hain, par copy ki hui image wapas nahi aati. Final app mein theek karna hai.
+**Clipboard:** paste ke time text kuch der clipboard mein rehta hai. Uske baad purana text ya image wapas rakh dete hain.
 
 ## 9. Privacy
 - **PC par:** settings file, aur key alag se Credential Manager mein. Audio sirf memory mein.
@@ -155,13 +162,20 @@ Google ki free key par Google data ko apne products sudharne mein use kar sakta 
 | Evals | 20 sentences, model ya prompt badalne par har baar (DML p.716) | Eval script |
 | Manual | WhatsApp, Gmail, Word, VS Code, Chrome | Asli laptop |
 
-## 11. Tech
-| | Stage 1 | Final app |
-|---|---|---|
-| App | Python + tkinter | Tauri (Rust + React) |
-| Base | Apna code | Handy (MIT), credit aur license ke saath |
-| Install | Start Arvox.bat | Signed .exe installer |
-| Build | Haath se | GitHub Actions |
+## 11. Tech aur installer
+| Hissa | Kya use hua |
+|---|---|
+| App | Python 3.12, Qt (PySide6 6.8 LTS), Nunito font |
+| Launcher | `Arvox.exe`, chhota C program. App isi ke andar chalti hai, isliye Windows mein naam "Arvox" dikhta hai |
+| Installer | NSIS. Ek file, admin rights nahi, internet nahi chahiye |
+| Kahan install hota hai | `%LOCALAPPDATA%\Programs\Arvox` |
+| Settings | `%LOCALAPPDATA%\Arvox\settings.json`. Keys Credential Manager mein |
+
+Installer ka raasta: double click, files copy, shortcuts, app apne aap khulti hai. Update par purana Arvox khud band hota hai. Uninstall poochta hai ki settings aur keys hatani hain ya nahi.
+
+Files: `arvox.py` (window aur pill), `ai.py` (providers aur fallback), `rules.py` (styles), `mic.py` (mic), `build/` (installer).
+
+Tauri abhi zaroori nahi. Installer 23 MB ka hai aur app soft dikhti hai. Mac version ya bahut chhota size chahiye tab sochenge.
 
 ## 12. Khule sawaal
 1. Hinglish accuracy: kya whisper-large-v3-turbo kaafi hai? Jawab 20 sentences se aayega.
