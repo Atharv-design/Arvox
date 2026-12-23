@@ -1199,7 +1199,7 @@ class Arvox:
                 clean = job.clean if job and job.plan else time.time() - t
                 while shortcut.modifiers_held() and time.time() - t < 3: time.sleep(.01)
                 shortcut.allow_front()
-                commands.run(kind, target)
+                commands.run(kind, target, raw)
                 self.events.put(("did", note))
                 self.note_speed(do=1, audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                                 wait=time.time() - t0, early=bool(job))

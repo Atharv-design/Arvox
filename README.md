@@ -87,6 +87,8 @@ Hold **Ctrl + Shift + A**, say what you want, and let go.
 | *"GitHub open karo"* | The website opens |
 | *"Mumbai ka weather search karo"* | Google opens with your search |
 
+**Already on YouTube?** Just say a name, like *"CarryMinati"*. It plays in the same tab. Say *"new tab mein"* when you want a new one.
+
 Commands only open, search and play. They can never delete, send or buy anything.
 
 <img src="assets/commands.png" width="420" alt="The Commands page with its shortcut and examples">

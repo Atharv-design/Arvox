@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.5.3
+- On YouTube, just say a name: "CarryMinati"
+- Videos open in the same tab, not a new one
+- Chrome comes to the front if it is already open
+
 ## 0.5.2
 - Suggestions from About open ready to send by email
 - Say it, and Arvox does it. Hold Ctrl + Shift + A

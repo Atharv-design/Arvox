@@ -1,9 +1,10 @@
 {
- "version": "0.5.2",
- "size": 23757235,
- "sha256": "864a35eae9715c5834c800257fef0d787ea968fced2ac9d5ac288e2723f5da01",
+ "version": "0.5.3",
+ "size": 23761976,
+ "sha256": "e267b398a515d82b4fb36f82f4e135d3ecc32ef86e2066c0ee91c88ca6c9f20c",
  "news": [
-  "Suggestions from About open ready to send by email",
-  "Say it, and Arvox does it. Hold Ctrl + Shift + A"
+  "On YouTube, just say a name: \"CarryMinati\"",
+  "Videos open in the same tab, not a new one",
+  "Chrome comes to the front if it is already open"
  ]
 }

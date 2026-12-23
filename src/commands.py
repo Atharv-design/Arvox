@@ -11,6 +11,7 @@ from urllib.parse import quote_plus
 
 import requests
 
+import screen
 from ai import Problem, chat
 from roman import romanize
 
@@ -23,13 +24,18 @@ Reply with one JSON object only: {"do": ..., "what": ...}
 "site": open a website. what = its domain, like "github.com". Use this for YouTube, Gmail and other sites when nothing should be played or searched.
 "google": search the web. what = the search words.
 "youtube": find and play a video, song or film on YouTube. what = the search words with correct spelling of names. This is the choice whenever something should be played or watched, even if Chrome or YouTube is also mentioned.
+A <screen> tag before the command names the site the user is looking at. The command then belongs to that site unless it clearly says otherwise: on YouTube, a bare name of a creator, channel, song or topic means "youtube"; on Google, bare words mean "google".
+When YouTube is mentioned but no video, creator or topic is named, use "site" with "youtube.com". Never invent something to play.
 "none": anything else, such as deleting, sending, buying, or plain talk. what = "".
 Write "what" in English letters. Never add words that were not said."""
-EXAMPLES = [("क्रोम ओपन करो", "app", "Chrome"),
-            ("chrome open karke youtube pe arijit singh ka kesariya chala do", "youtube", "Arijit Singh Kesariya"),
-            ("यूट्यूब खोलो", "site", "youtube.com"),
-            ("google pe search karo mumbai ka weather", "google", "Mumbai weather"),
-            ("saari files delete kar do", "none", "")]
+EXAMPLES = [("", "क्रोम ओपन करो", "app", "Chrome"),
+            ("", "chrome open karke youtube pe arijit singh ka kesariya chala do", "youtube", "Arijit Singh Kesariya"),
+            ("", "chrome open kar aur youtube search kar", "site", "youtube.com"),
+            ("YouTube", "कैरी मिनाटी", "youtube", "CarryMinati"),
+            ("YouTube", "mr beast ka naya video", "youtube", "MrBeast latest video"),
+            ("Google", "react js free course", "google", "React JS free course"),
+            ("", "google pe search karo mumbai ka weather", "google", "Mumbai weather"),
+            ("YouTube", "saari files delete kar do", "none", "")]
 # Commands said most often need no AI at all.
 SITES = {"youtube": "youtube.com", "gmail": "mail.google.com", "google": "google.com", "github": "github.com",
          "instagram": "instagram.com", "facebook": "facebook.com", "linkedin": "linkedin.com", "chatgpt": "chatgpt.com"}
@@ -48,8 +54,8 @@ def quick(raw):
     """Plain 'open Chrome' in any common wording. Returns None when the AI should read it."""
     t = " ".join(re.sub(r"[^\w\s]", " ", romanize(raw).lower()).split())
     for wrong, right in HEARD.items(): t = re.sub(rf"\b{wrong}\b", right, t)
-    if not re.search(r"\b(open|khol\w*)\b", t): return None
     name = " ".join(re.sub(FILLER, " ", t).split())
+    if t != name and not re.search(r"\b(open|khol\w*)\b", t): return None              # a bare "YouTube" is enough
     if name in SITES: return "site", SITES[name]
     if name in PROGRAMS: return "app", name.capitalize() if name != "whatsapp" else "WhatsApp"
     return None
@@ -66,14 +72,15 @@ def read_form(text):
     return do, " ".join(romanize(what).split())[:120]
 
 
-def understand(router, order, raw):
+def understand(router, order, raw, where=""):
     found = quick(raw)
     if found: return found
     messages = [{"role": "system", "content": RULES}]
-    for said, do, what in EXAMPLES:
-        messages += [{"role": "user", "content": f"<command>{said}</command>"},
+    def ask(site, said): return (f"<screen>{site}</screen>" if site else "") + f"<command>{said}</command>"
+    for site, said, do, what in EXAMPLES:
+        messages += [{"role": "user", "content": ask(site, said)},
                      {"role": "assistant", "content": json.dumps({"do": do, "what": what})}]
-    messages.append({"role": "user", "content": f"<command>{raw[:400]}</command>"})
+    messages.append({"role": "user", "content": ask(where, raw[:400])})
     form, _, _ = router.run("chat", order, lambda provider, url, key, model, how, left:
                             read_form(chat(url, key, model, messages, min(left, 6), provider)), 10)
     return form
@@ -91,7 +98,8 @@ def first_video(page):
 
 def prepare(router, order, raw):
     """Everything that can be done before the key is let go. Returns (kind, target, words to show)."""
-    do, what = understand(router, order, raw)
+    do, what = understand(router, order, raw, screen.showing())
+    if do == "youtube" and what.lower() in ("", "youtube", "video", "videos"): do, what = "site", "youtube.com"
     if do == "none" or not what: raise Problem(CAN, "bad")
     if do == "app": return "app", what, "Opening " + what
     if do == "site":
@@ -150,16 +158,21 @@ def match(name, names):
     return all_[near[0]] if near else None
 
 
-def open_url(url):
-    """Opens in Chrome when it is installed, otherwise in the user's own browser."""
+def open_url(url, new=False):
+    """Uses the current tab when nothing is lost by it, otherwise a new tab in Chrome or the user's own browser."""
+    window = 0 if new else screen.browser()
+    if window and screen.same_tab(screen.tab(screen.title(window)), url) and screen.go(window, url): return
     chrome = program("chrome.exe")
     if chrome: subprocess.Popen([chrome, url])
     else: webbrowser.open(url)
 
 
-def run(kind, target):
-    if kind == "url": open_url(target); return
+def run(kind, target, raw=""):
+    if kind == "url": open_url(target, bool(re.search(r"\b(new|nyoo|naya|naye|nayi|dusre|doosre) tab\b", romanize(raw).lower()))); return
     name = plain(target)
+    if name in ("chrome", "google chrome"):
+        window = next((x for x in screen.windows() if screen.program_of(x) == "chrome.exe"), 0)
+        if window and screen.bring(window): return                          # already open, so no second window
     if name in ("chrome", "google chrome") and program("chrome.exe"): subprocess.Popen([program("chrome.exe")]); return
     apps = start_menu(); found = match(target, apps)
     if found: os.startfile(apps[found]); return

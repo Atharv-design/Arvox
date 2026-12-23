@@ -36,6 +36,7 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/roman.py` | Turns Hindi, Urdu and other Indian scripts into Roman spelling without AI |
 | `src/shortcut.py` | The two hold-to-talk shortcuts |
 | `src/suggest.py` | Sends suggestions from the About page through the user's own email app |
+| `src/screen.py` | Knows which window and site is in front, and opens links in the current tab |
 | `src/commands.py` | Spoken commands: open, search, play |
 | `src/mic.py` | Recording and voice detection |
 | `src/update.py` | Finds and installs updates from the main branch |
@@ -84,6 +85,7 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 
 - Keys are stored in Windows Credential Manager, never in a file or log.
 - Spoken commands: the AI only fills in a form with an action and a name. `commands.py` allows four actions: open a Start menu app, open an https website, search Google, play on YouTube. There is no action that deletes, sends, buys or runs a typed command.
+- The current site is read from the window title, so a bare name works on YouTube and Google. The current tab is reused only when it is empty, a Google page, or YouTube for another video. Anything else opens in a new tab, so unsaved work is never lost.
 - For a video, Arvox asks YouTube for the results page and opens the first normal video. If that fails, the results page opens.
 - Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
 - The keyboard hook looks only for the shortcut. Nothing typed is stored or logged.
