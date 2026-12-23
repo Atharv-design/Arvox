@@ -35,9 +35,7 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/rules.py` | The Chill, Clean and Boss rules, and punctuation |
 | `src/roman.py` | Turns Hindi, Urdu and other Indian scripts into Roman spelling without AI |
 | `src/shortcut.py` | The two hold-to-talk shortcuts |
-| `src/suggest.py` | Sends suggestions from the About page |
-| `server/api/suggest.js` | Runs on Vercel and emails each suggestion through Resend. Set `RESEND_API_KEY` and `TO_EMAIL` there, never in code |
-| `server/address.txt` | The address of that server. While it is empty, the user's own email app opens instead |
+| `src/suggest.py` | Sends suggestions from the About page through the user's own email app |
 | `src/commands.py` | Spoken commands: open, search, play |
 | `src/mic.py` | Recording and voice detection |
 | `src/update.py` | Finds and installs updates from the main branch |

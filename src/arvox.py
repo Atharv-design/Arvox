@@ -729,7 +729,7 @@ class Window(QWidget):
         def done(result):
             self.send.setEnabled(True); self.send.setText("Send")
             if result == "sent": self.idea.clear(); tell(f"Sent. Thank you, {name}!", GREEN)
-            elif result == "wait": tell("That is a lot of ideas! Please try again in an hour.")
+            elif result != "mail": tell(result, RED)
             else: webbrowser.open(suggest.mail_link(name, text)); tell("Your email app is opening. Press send there.")
 
         def run():

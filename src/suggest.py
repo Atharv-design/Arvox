@@ -1,11 +1,12 @@
-"""Sends a suggestion to Atharv. The mail key is on the server, never in this app."""
-import re
+"""Sends a suggestion to Atharv, through the user's own email app.
+On Atharv's PC a private key file lets it go out directly. That file is outside the project, so it is never on GitHub."""
+import os
 from urllib.parse import quote
 
 import requests
 
 EMAIL = "atharvgupta790@gmail.com"
-ADDRESS = "https://raw.githubusercontent.com/Atharv-design/Arvox/main/server/address.txt"
+KEY_FILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "Arvox", "mail-key.txt")
 
 
 def mail_link(name="", text=""):
@@ -14,11 +15,17 @@ def mail_link(name="", text=""):
 
 
 def send(name, text):
-    """'sent', 'mail' when the user's own email app should be used, or 'wait' after too many in an hour."""
+    """'sent', 'mail' when the user's own email app should be used, or what went wrong."""
     try:
-        r = requests.get(ADDRESS, timeout=6)
-        server = r.text.strip() if r.status_code == 200 else ""
-        if not re.fullmatch(r"https://[a-z0-9-]+\.vercel\.app", server): return "mail"
-        r = requests.post(server + "/api/suggest", json={"name": name, "text": text}, timeout=12, allow_redirects=False)
-        return "sent" if r.status_code == 200 else "wait" if r.status_code == 429 else "mail"
-    except requests.RequestException: return "mail"
+        with open(KEY_FILE, encoding="utf-8-sig") as f: key = f.read().strip()
+    except OSError: return "mail"
+    if not key: return "mail"
+    name = " ".join(name.split())[:60]
+    try:
+        r = requests.post("https://api.resend.com/emails", timeout=12, allow_redirects=False, headers={"Authorization": "Bearer " + key},
+                          json={"from": "Arvox <onboarding@resend.dev>", "to": [EMAIL], "subject": f"Arvox suggestion from {name}",
+                                "text": f"{text[:1000]}\n\nFrom: {name}"})
+    except (requests.RequestException, ValueError): return "No internet, or the key file is wrong."
+    if r.status_code == 200: return "sent"
+    return {401: "Resend did not accept the key.", 403: "Resend only mails the address of its own account.",
+            429: "Resend's limit is reached, try later."}.get(r.status_code, f"Resend said {r.status_code}.")

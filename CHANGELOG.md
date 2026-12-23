@@ -1,5 +1,9 @@
 # What's new in Arvox
 
+## 0.5.2
+- Suggestions from About open ready to send by email
+- Say it, and Arvox does it. Hold Ctrl + Shift + A
+
 ## 0.5.1
 - Say it, and Arvox does it. Hold Ctrl + Shift + A
 - Open apps and sites, or play any video on YouTube

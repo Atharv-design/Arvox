@@ -139,7 +139,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 - The mic is on only while you hold the key or test it.
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
-- A suggestion you send from **About** goes to my email with the name you typed, and nothing else about you.
+- A suggestion you send from **About** opens in your own email app, so you see it before it goes.
 
 ## 🔄 Update or remove
 

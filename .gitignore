@@ -5,3 +5,4 @@ setup-log.txt
 *.exe
 build/work/
 !/Arvox-Setup.exe
+mail-key.txt

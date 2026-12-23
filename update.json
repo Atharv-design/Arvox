@@ -1,10 +1,9 @@
 {
- "version": "0.5.1",
- "size": 23758719,
- "sha256": "b0a3f5f04f74e1fd3fd8a5a4d087fefe992428eb48ddca40719b2b0d82f68d06",
+ "version": "0.5.2",
+ "size": 23757235,
+ "sha256": "864a35eae9715c5834c800257fef0d787ea968fced2ac9d5ac288e2723f5da01",
  "news": [
-  "Say it, and Arvox does it. Hold Ctrl + Shift + A",
-  "Open apps and sites, or play any video on YouTube",
-  "Tell me in About which paid app to make free next"
+  "Suggestions from About open ready to send by email",
+  "Say it, and Arvox does it. Hold Ctrl + Shift + A"
  ]
 }
