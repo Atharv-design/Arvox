@@ -1,9 +1,10 @@
 {
- "version": "0.4.4",
- "size": 23758954,
- "sha256": "d9a336537a38a524ca371b30f558621c4762c7f89518886602807dd431ce2a99",
+ "version": "0.5.1",
+ "size": 23758719,
+ "sha256": "b0a3f5f04f74e1fd3fd8a5a4d087fefe992428eb48ddca40719b2b0d82f68d06",
  "news": [
-  "Much faster: works while you are still speaking",
-  "No fixed wait after you let go of the key"
+  "Say it, and Arvox does it. Hold Ctrl + Shift + A",
+  "Open apps and sites, or play any video on YouTube",
+  "Tell me in About which paid app to make free next"
  ]
 }

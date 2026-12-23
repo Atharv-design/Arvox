@@ -76,6 +76,21 @@ The little pill at the bottom of your screen is Arvox.
 | Right click the pill | Settings, Copy last text, Try again, Quit |
 | Press Esc while talking | It forgets that recording |
 
+## 🪄 Say it, and Arvox does it
+
+Hold **Ctrl + Shift + A**, say what you want, and let go.
+
+| Say something like | And this happens |
+|---|---|
+| *"Chrome kholo"* | Chrome opens. Any app in your Start menu works |
+| *"YouTube par Kesariya chala do"* | Arvox finds the video and opens it |
+| *"GitHub open karo"* | The website opens |
+| *"Mumbai ka weather search karo"* | Google opens with your search |
+
+Commands only open, search and play. They can never delete, send or buy anything.
+
+<img src="assets/commands.png" width="420" alt="The Commands page with its shortcut and examples">
+
 ## ✨ Pick your style
 
 You say: *"umm bro I can't come tomorrow, not feeling well"*
@@ -115,6 +130,8 @@ Open **Preferences** to:
 | **Not cleaned** | The cleanup step failed, so you got your exact words instead of losing them |
 | The first word is missing | Wait for the bars to appear before you speak |
 
+**What should be free next?** Tell me in **About** inside Arvox, or write to [atharvgupta790@gmail.com](mailto:atharvgupta790@gmail.com).
+
 Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and tell me what happened. I read them.
 
 ## 🔒 Your privacy
@@ -122,6 +139,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 - The mic is on only while you hold the key or test it.
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
+- A suggestion you send from **About** goes to my email with the name you typed, and nothing else about you.
 
 ## 🔄 Update or remove
 

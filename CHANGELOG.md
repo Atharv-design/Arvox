@@ -1,5 +1,15 @@
 # What's new in Arvox
 
+## 0.5.1
+- Say it, and Arvox does it. Hold Ctrl + Shift + A
+- Open apps and sites, or play any video on YouTube
+- Tell me in About which paid app to make free next
+
+## 0.5.0
+- New: say it, and Arvox does it. Hold Ctrl + Shift + A
+- Open apps and websites, and search Google by voice
+- Say a song or video, and it plays on YouTube
+
 ## 0.4.4
 - Much faster: works while you are still speaking
 - No fixed wait after you let go of the key

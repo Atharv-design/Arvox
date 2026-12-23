@@ -1,4 +1,4 @@
-"""The hold-to-talk shortcut: Ctrl or Shift (or both), then any key."""
+"""The two hold-to-talk shortcuts, for typing and for commands: Ctrl or Shift (or both), then any key."""
 import ctypes
 import sys
 
@@ -16,6 +16,7 @@ NAMES = {0x08: "Backspace", 0x09: "Tab", 0x0D: "Enter", 0x13: "Pause", 0x14: "Ca
 # Shortcuts people use all day. Taking these over would break other apps.
 BUSY = {"C": "copying", "V": "pasting", "X": "cutting", "Z": "undo", "Y": "redo", "A": "selecting all", "S": "saving"}
 SUGGESTED = ["Ctrl + Shift + Space", "Ctrl + Shift + D", "Ctrl + F8"]
+COMMANDS = ["Ctrl + Shift + A", "Ctrl + Shift + E", "Ctrl + F9"]
 
 
 def key_name(vk):
@@ -55,13 +56,13 @@ class Shortcut:
     """Watches the keyboard. Runs in the hook thread, so it only reports events and never works itself.
     The shortcut's own key is kept away from other apps, so it never types a letter by accident."""
 
-    def __init__(self, text, send):
-        self.set(text); self.send = send
+    def __init__(self, text, do, send):
+        self.set(text, do); self.send, self.combo = send, None
         self.active, self.eaten, self.capture = False, set(), False
         options = {"win32_event_filter": self._windows} if WIN else {}
         self.listener = keyboard.Listener(**options)
 
-    def set(self, text): self.combo = parse(text) or parse(SUGGESTED[0])
+    def set(self, text, do): self.combos = {parse(do): "do", parse(text): "type"}
     def start(self): self.listener.start()
     def stop(self): self.listener.stop()
 
@@ -88,8 +89,9 @@ class Shortcut:
             self.eaten.add(vk); self.send("captured", (ctrl, shift, vk)); return True
         if self.active and vk == ESC:
             self.eaten.add(vk); self.active = False; self.send("cancel", None); return True
-        if (ctrl, shift, vk) == self.combo and not alt and not win:
-            self.eaten.add(vk); self.active = True; self.send("down", None); return True
+        if (ctrl, shift, vk) in self.combos and not alt and not win and not self.active:
+            self.combo = (ctrl, shift, vk)
+            self.eaten.add(vk); self.active = True; self.send("down", self.combos[self.combo]); return True
         return False
 
 
@@ -102,3 +104,9 @@ def settle():
 def modifiers_held():
     if not WIN: return False
     return any(ctypes.windll.user32.GetAsyncKeyState(v) & 0x8000 for v in CTRL | SHIFT | ALT | WINKEY)
+
+
+def allow_front():
+    """Lets the app that is about to open come to the front, instead of only blinking in the taskbar."""
+    settle()
+    if WIN: ctypes.windll.user32.AllowSetForegroundWindow(-1)

@@ -24,7 +24,7 @@ flowchart LR
   G --> P[Paste at cursor]
 ```
 
-Data leaves the PC in two places only: speech to text and AI cleanup. Both use HTTPS or encrypted gRPC and go straight to the provider the user chose.
+Speech leaves the PC in two places only: speech to text, and AI cleanup or command reading. A command also contacts the site it opens. Both use HTTPS or encrypted gRPC and go straight to the provider the user chose.
 
 ## Parts
 
@@ -34,7 +34,11 @@ Data leaves the PC in two places only: speech to text and AI cleanup. Both use H
 | `src/ai.py` | Providers, model lists, fallback |
 | `src/rules.py` | The Chill, Clean and Boss rules, and punctuation |
 | `src/roman.py` | Turns Hindi, Urdu and other Indian scripts into Roman spelling without AI |
-| `src/shortcut.py` | The hold-to-talk shortcut |
+| `src/shortcut.py` | The two hold-to-talk shortcuts |
+| `src/suggest.py` | Sends suggestions from the About page |
+| `server/api/suggest.js` | Runs on Vercel and emails each suggestion through Resend. Set `RESEND_API_KEY` and `TO_EMAIL` there, never in code |
+| `server/address.txt` | The address of that server. While it is empty, the user's own email app opens instead |
+| `src/commands.py` | Spoken commands: open, search, play |
 | `src/mic.py` | Recording and voice detection |
 | `src/update.py` | Finds and installs updates from the main branch |
 
@@ -81,6 +85,8 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 ## Security
 
 - Keys are stored in Windows Credential Manager, never in a file or log.
+- Spoken commands: the AI only fills in a form with an action and a name. `commands.py` allows four actions: open a Start menu app, open an https website, search Google, play on YouTube. There is no action that deletes, sends, buys or runs a typed command.
+- For a video, Arvox asks YouTube for the results page and opens the first normal video. If that fails, the results page opens.
 - Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
 - The keyboard hook looks only for the shortcut. Nothing typed is stored or logged.
 - Arvox never asks for admin rights.
