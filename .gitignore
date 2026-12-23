@@ -4,3 +4,4 @@ setup-log.txt
 .env
 *.exe
 build/work/
+!/Arvox-Setup.exe

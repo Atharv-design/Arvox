@@ -42,7 +42,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0]}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True}
 NAMES = {"Google": "Google AI"}
 
 
@@ -511,8 +511,8 @@ class Pill(QWidget):
 
 # ---------------------------------------------------------------- the update popup
 class Popup(QWidget):
-    """Slides in above the pill when a new version is out. It never takes the cursor away from the user's work."""
-    def __init__(self, app, new):
+    """Tells the user about a new version, or that there is none. It never takes the cursor away from their work."""
+    def __init__(self, app, new, title="A new Arvox is ready"):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
                          | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.app, self.new = app, new
@@ -520,14 +520,17 @@ class Popup(QWidget):
         self.setWindowTitle("Arvox update"); self.setFixedWidth(372)
         out = QVBoxLayout(self); out.setContentsMargins(30, 26, 30, 32); out.setSpacing(7)
         row = QHBoxLayout(); row.setSpacing(12); self.logo = Logo(38); row.addWidget(self.logo)
-        names = QVBoxLayout(); names.setSpacing(0); names.addWidget(label("A new Arvox is ready", 16, 800))
-        names.addWidget(label(f"Version {new['version']}, {new['size'] / 1e6:.0f} MB", 12, 400, SOFT)); row.addLayout(names, 1)
+        names = QVBoxLayout(); names.setSpacing(0); names.addWidget(label(title, 16, 800))
+        size = f"Version {new['version']}, {new['size'] / 1e6:.0f} MB" if new else f"You have version {VERSION}"
+        names.addWidget(label(size, 12, 400, SOFT)); row.addLayout(names, 1)
         out.addLayout(row)
-        for line in new.get("news") or ["Your keys and settings stay as they are."]:
+        for line in (new.get("news") or ["Your keys and settings stay as they are."]) if new else []:
             t = label("\u2022  " + line, 13, 400, INK, True); t.setTextFormat(Qt.PlainText); out.addWidget(t)
         row = QHBoxLayout(); row.setSpacing(8); row.setContentsMargins(0, 6, 0, 0)
-        wait = button("Later", "soft", self.later, 14); wait.setFixedHeight(36); row.addWidget(wait, 1)
-        go = MainButton("Update now", self.go); go.setFixedHeight(36); row.addWidget(go, 2); out.addLayout(row)
+        wait = button("Later" if new else "OK", "soft", self.later if new else self.close, 14)
+        wait.setFixedHeight(36); row.addWidget(wait, 1)
+        if new: go = MainButton("Update now", self.go); go.setFixedHeight(36); row.addWidget(go, 2)
+        out.addLayout(row)
 
     def appear(self):
         self.adjustSize()
@@ -535,6 +538,9 @@ class Popup(QWidget):
         x = max(area.left(), min(pill.center().x() - self.width() // 2, area.right() - self.width()))
         y = pill.top() - self.height() + 26
         if y < area.top(): y = pill.bottom() - 20                  # the pill sits at the top of the screen
+        w = self.app.window
+        if w and w.isVisible() and not w.isMinimized():
+            mid = w.frameGeometry().center(); x, y = mid.x() - self.width() // 2, mid.y() - self.height() // 2
         self.move(x, y); self.show()
         glide(self, b"pos", QPointF(x, y + 26).toPoint(), QPointF(x, y).toPoint(), 380, QEasingCurve.OutBack)
 
@@ -632,17 +638,17 @@ class Window(QWidget):
         self.hot = label(cfg["hotkey"], 14, 800); row.addWidget(self.hot)
         self.change = button("Change", "soft", self.catch_key); row.addWidget(self.change); c.box.addLayout(row)
         self.hot_chips = Chips(shortcut.SUGGESTED, cfg["hotkey"], self.set_hotkey, 12); c.box.addWidget(self.hot_chips)
-        self.hot_text = label("", 12, 400, SOFT, True); c.box.addWidget(self.hot_text)
+        self.hot_text = label("", 12, 400, SOFT, True); self.hot_text.hide(); c.box.addWidget(self.hot_text)
         row = QHBoxLayout(); row.addWidget(label("I speak", 14, 600)); row.addStretch()
         lang = Chips(list(LANGS), cfg["language"], lambda v: app.put(language=v)); lang.setFixedWidth(200)
         row.addWidget(lang); c.box.addLayout(row)
         col.addWidget(c)
 
-        c = Card(9); c.box.addWidget(label("Writing style", 14, 600))
+        c = Card(10); row = QHBoxLayout(); row.addWidget(label("Writing style", 14, 600)); row.addStretch()
+        self.style_text = label("", 12, 400, SOFT); row.addWidget(self.style_text); c.box.addLayout(row)
         self.style_chips = Chips(STYLES, cfg["style"], self.pick_style); c.box.addWidget(self.style_chips)
-        self.style_text = label("", 12, 400, SOFT); c.box.addWidget(self.style_text)
         c.box.addWidget(label("Names and words you use", 14, 600))
-        words = QLineEdit(cfg["words"]); words.setFont(font(13)); words.setPlaceholderText("Atharv, RedKross, GitHub")
+        words = QLineEdit(cfg["words"]); words.setFont(font(13)); words.setPlaceholderText("Names, brands, places")
         words.setMaxLength(400); words.textEdited.connect(lambda v: app.put(words=v.strip())); c.box.addWidget(words)
         col.addWidget(c)
 
@@ -652,7 +658,15 @@ class Window(QWidget):
                 ("Open Arvox when Windows starts", starts_with_windows(), lambda v: starts_with_windows(v))]:
             row = QHBoxLayout(); row.addWidget(label(text, 14, 400)); row.addStretch()
             row.addWidget(Switch(on, text, change)); c.box.addLayout(row)
-        col.addWidget(c); col.addStretch()
+        col.addWidget(c)
+
+        c = Card(8); row = QHBoxLayout(); row.setSpacing(10)
+        words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Update notifications", 14, 600))
+        self.news_text = label("Get a popup when new features are out.", 12, 400, SOFT); words.addWidget(self.news_text)
+        row.addLayout(words, 1)
+        self.look = button("Check now", "soft", lambda: app.look_for_update(True), 12); row.addWidget(self.look)
+        row.addWidget(Switch(cfg["notify"], "Update notifications", lambda v: app.put(notify=v)))
+        c.box.addLayout(row); col.addWidget(c); col.addStretch()
         self.style_hint(cfg["style"])
         return page
 
@@ -683,6 +697,8 @@ class Window(QWidget):
         """Keeps the big button and the version text in step with the update."""
         new = self.app.new
         self.ver.setText(note or f"Version {VERSION}")
+        self.news_text.setText(f"Arvox {new['version']} is ready." if new else "Get a popup when new features are out.")
+        self.look.setText("See update" if new else "Check now")
         if not self.main.busy: self.main.show_progress(f"Update to Arvox {new['version']}" if new else "Start using Arvox", 0, False)
 
     # -- models
@@ -824,7 +840,7 @@ class Window(QWidget):
 
     # -- shortcut
     def hot_hint(self, text="", color=SOFT):
-        self.hot_text.setText(text or "Pick one, or press Change to make your own.")
+        self.hot_text.setText(text); self.hot_text.setVisible(bool(text))
         self.hot_text.setStyleSheet(f"color: {color};")
 
     def set_hotkey(self, text):
@@ -891,7 +907,7 @@ class Arvox:
     def open(self):
         if not self.window: self.window = Window(self)
         self.window.load_provider(); self.window.refresh()
-        if time.time() - self.looked > 1800: self.look_for_update()
+        if time.time() - self.looked > 60: self.look_for_update()
         self.window.show(); self.window.raise_(); self.window.activateWindow()
         QTimer.singleShot(250, self.make_room)
 
@@ -914,27 +930,29 @@ class Arvox:
         if asked and self.window: self.window.show_update("Checking...")
 
         def run():
-            try: new, note = update.check(), "You have the newest version"
+            try: new, note = update.check(), "You are up to date"
             except UpdateError as e: new, note = self.new, str(e)
             except Exception: log_error(sys.exc_info()); new, note = self.new, "Could not check"
 
             def done():
                 self.new = new
-                self.offer()
-                if not self.window: return
-                self.window.show_update(note if asked and not new else "")
-                if asked and not new: QTimer.singleShot(3500, self.window.show_update)
+                if self.window: self.window.show_update()
+                self.offer(asked, note)
             self.events.put(("call", done))
         threading.Thread(target=run, daemon=True).start()
 
-    def offer(self):
-        """Shows the popup when the user is free: not while talking, in full screen, or after pressing Later."""
+    def offer(self, asked=False, note=""):
+        """Shows the popup at once when the user asked. Otherwise it waits until they are free, and respects
+        Later and the switch in Preferences."""
         new = self.new
-        if not new or self.updating or self.state != "idle" or fullscreen_app(): return
-        if self.popup and self.popup.isVisible(): return
-        version, until = self.cfg["later"]
-        if version == new["version"] and time.time() < until: return
-        self.popup = Popup(self, new); self.popup.appear()
+        if self.updating: return
+        if not asked:
+            version, until = self.cfg["later"]
+            if not new or not self.cfg["notify"] or self.state != "idle" or fullscreen_app(): return
+            if (version == new["version"] and time.time() < until) or (self.popup and self.popup.isVisible()): return
+        if self.popup: self.popup.close()
+        self.popup = Popup(self, new) if new else Popup(self, None, note)
+        self.popup.appear()
 
     def start_update(self):
         if self.updating or not self.new: return
@@ -1098,7 +1116,7 @@ class Arvox:
         if self.until and now > self.until: self.show("idle")
         self.n += 1
         if self.n % 900 == 0:                                      # about twice a minute
-            if now - self.looked > 3600: self.look_for_update()
+            if now - self.looked > 900: self.look_for_update()
             elif self.new: self.offer()
         if self.n % 90 == 0 and self.state == "idle": self.pill.setVisible(not fullscreen_app())
         elif self.state != "idle" and not self.pill.isVisible(): self.pill.show()

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Atharv-design/Arvox/releases/latest/download/Arvox-Setup.exe"><img src="assets/download.svg" height="62" alt="Download Arvox for Windows"></a>
+  <a href="https://github.com/Atharv-design/Arvox/raw/main/Arvox-Setup.exe"><img src="assets/download.svg" height="62" alt="Download Arvox for Windows"></a>
 </p>
 
 <p align="center">Windows 10 and 11 · Free · No account · About 24 MB</p>
@@ -28,7 +28,7 @@ It takes about two minutes, and you only do it once.
 
 ### 1. Download and open
 
-**[Download Arvox-Setup.exe](https://github.com/Atharv-design/Arvox/releases/latest/download/Arvox-Setup.exe)** and double click it. Arvox installs itself and opens on its own. No admin password needed.
+**[Download Arvox-Setup.exe](https://github.com/Atharv-design/Arvox/raw/main/Arvox-Setup.exe)** and double click it. Arvox installs itself and opens on its own. No admin password needed.
 
 > [!NOTE]
 > Windows may say "Windows protected your PC". That appears because Arvox is new and not signed yet. Click **More info**, then **Run anyway**. The full code is right here if you want to check it first.
@@ -125,7 +125,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 
 ## 🔄 Update or remove
 
-**Update:** when a new version is ready, a small popup appears above the pill. Click **Update now**, and Arvox does the rest. Your keys and settings stay. Busy? Click **Later**, and it asks again the next day.
+**Update:** when a new version is ready, a small popup appears above the pill. Click **Update now**, and Arvox does the rest. Your keys and settings stay. Busy? Click **Later**, and it asks again the next day. You can also check yourself, or turn the popups off, in **Preferences > Update notifications**.
 
 **Remove:** open Windows Settings, then Apps, find Arvox and choose Uninstall. It deletes the app, your settings and your saved keys.
 

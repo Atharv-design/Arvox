@@ -1,0 +1,10 @@
+{
+ "version": "0.4.2",
+ "size": 23751947,
+ "sha256": "41ad1804cdb1e89e0aa81056f49d838797e073b446f4e5a7eb2552c8145e7c11",
+ "news": [
+  "Only Hinglish and English, never Hindi script",
+  "Update popups, with a switch in Preferences",
+  "Shortcuts start with Ctrl or Shift"
+ ]
+}

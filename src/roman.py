@@ -46,8 +46,17 @@ def word(w):
     return out.replace("chchh", "cch")
 
 
+# The other Indian scripts follow the same order as Hindi, 128 places apart.
+SAME = {base + i: 0x900 + i for base in range(0x980, 0xD80, 0x80) for i in range(0x70)}
+URDU = str.maketrans(dict(zip("ابپتٹثجچحخدڈذرڑزژسشصضطظعغفقکكگلمنںوہهھءیيےئآؤ۔،؟",
+                              "a b p t t s j ch h kh d d z r d z zh s sh s z t z a g f q k k g l m n n o h h h  i i e i aa o . , ?".split(" ")))) \
+    | {i: None for i in range(0x64B, 0x660)}
+
+
 def romanize(text):
+    text = text.translate(SAME).translate(URDU)
     for a, b in SPLIT.items(): text = text.replace(a, b)
     text = text.replace("\u0964", ".").replace("\u0965", ".").translate({0x966 + i: str(i) for i in range(10)})
     text = re.sub(r"[\u0900-\u0963\u0970-\u097F]+", lambda m: word(m.group()), text)
+    text = re.sub(r"[\u0600-\u06FF\u0900-\u0DFF]", "", text)            # nothing may slip through
     return re.sub(r"\s+([.,?!])", r"\1", text)

@@ -33,10 +33,10 @@ Data leaves the PC in two places only: speech to text and AI cleanup. Both use H
 | `src/arvox.py` | Window, floating pill, keyboard, clipboard |
 | `src/ai.py` | Providers, model lists, fallback |
 | `src/rules.py` | The Chill, Clean and Boss rules, and punctuation |
-| `src/roman.py` | Turns Hindi script into Roman spelling without AI |
+| `src/roman.py` | Turns Hindi, Urdu and other Indian scripts into Roman spelling without AI |
 | `src/shortcut.py` | The hold-to-talk shortcut |
 | `src/mic.py` | Recording and voice detection |
-| `src/update.py` | Updates from GitHub Releases |
+| `src/update.py` | Finds and installs updates from the main branch |
 
 ## Choosing models
 
@@ -82,8 +82,8 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 - Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
 - The keyboard hook looks only for the shortcut. Nothing typed is stored or logged.
 - Arvox never asks for admin rights.
-- Arvox checks for a new release when it starts and once an hour. A popup offers it, but never while the user is talking or in full screen.
-- An update must come from this repository and match the SHA-256 that GitHub publishes.
+- Arvox checks `update.json` on GitHub when it starts and every 15 minutes. A popup offers a new version, but never while the user is talking or in full screen. Users can turn it off.
+- An update must come from this repository and match the SHA-256 in `update.json`.
 - Error logs hold no speech, text or keys.
 
 ## Installing, updating, removing
@@ -92,7 +92,7 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 - An update is unpacked next to the old version first. The old one is removed only after that succeeds.
 - Keys and settings live outside the app folder, so updates keep them. Uninstalling deletes them.
 
-To publish a version, raise the number in `VERSION`, build the installer, and attach `Arvox-Setup.exe` to a GitHub release tagged with the same number, such as `v0.3.1`. Keep the file name, because the Update button looks for it.
+To publish a version: raise the number in `VERSION`, write what is new in `CHANGELOG.md`, run `build/build.sh`, and push. The build puts `Arvox-Setup.exe` and `update.json` in the top folder. Both must be pushed together. A push without a new installer changes nothing for users.
 
 ## Known limits
 

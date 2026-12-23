@@ -1,4 +1,5 @@
-"""Updates from GitHub Releases. Settings and keys live outside the app folder, so they always stay."""
+"""Updates straight from the main branch on GitHub: pushing a new Arvox-Setup.exe and update.json is all it takes.
+Settings and keys live outside the app folder, so they always stay."""
 import hashlib
 import os
 import re
@@ -8,8 +9,9 @@ import subprocess
 import requests
 
 REPO = "Atharv-design/Arvox"
-LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
-FILES = f"https://github.com/{REPO}/releases/download/"
+MAIN = f"https://raw.githubusercontent.com/{REPO}/main/"
+LATEST = MAIN + "update.json"
+FILE = MAIN + "Arvox-Setup.exe"
 NAME = "Arvox-Setup.exe"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,35 +29,25 @@ def parts(version):
     return tuple(map(int, m.groups())) if m else (0, 0, 0)
 
 
-def news(body):
-    """Up to three short lines from the release notes, as plain text."""
-    lines = [re.sub(r"[*_`#>]|\[|\]\([^)]*\)", "", x).strip(" -\t") for x in str(body or "").splitlines()
-             if x.strip().startswith(("- ", "* "))]
-    return [x if len(x) < 58 else x[:55].rstrip() + "..." for x in lines if x and "http" not in x][:3]
-
-
 def check():
-    """The newest release as a dict, or None when this version is already the newest."""
+    """The newest version as a dict, or None when this one is already the newest."""
     try:
-        r = requests.get(LATEST, timeout=8, headers={"Accept": "application/vnd.github+json"})
+        r = requests.get(LATEST, timeout=8, headers={"Cache-Control": "no-cache"})
     except requests.RequestException:
         raise UpdateError("No internet")
-    if r.status_code == 404: return None                       # nothing released yet
+    if r.status_code == 404: return None                       # nothing published yet
     if r.status_code != 200: raise UpdateError("GitHub is busy, try later")
-    try: data = r.json()
-    except ValueError: raise UpdateError("GitHub is busy, try later")
-    if parts(data.get("tag_name")) <= parts(VERSION): return None
-    for a in data.get("assets") or []:
-        digest = str(a.get("digest") or "")
-        if a.get("name") == NAME and str(a.get("browser_download_url")).startswith(FILES) \
-                and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            return {"version": data["tag_name"].lstrip("v"), "url": a["browser_download_url"],
-                    "size": int(a.get("size") or 0), "sha256": digest[7:], "news": news(data.get("body"))}
-    return None                                                # the installer is still being uploaded
+    try:
+        new = r.json(); version, digest, size = str(new["version"]), str(new["sha256"]), int(new["size"])
+        news = [str(x)[:57] for x in new.get("news") or []][:3]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UpdateError("GitHub is busy, try later")
+    if parts(version) <= parts(VERSION) or not re.fullmatch(r"[0-9a-f]{64}", digest): return None
+    return {"version": version, "url": f"{FILE}?v={version}", "size": size, "sha256": digest, "news": news}
 
 
 def download(new, folder, progress):
-    """Saves the installer and proves that it is exactly the file GitHub published."""
+    """Saves the installer and proves that it is exactly the file named in update.json."""
     clean(folder)
     os.makedirs(folder, exist_ok=True)
     path, seen, done = os.path.join(folder, NAME), hashlib.sha256(), 0
@@ -69,7 +61,7 @@ def download(new, folder, progress):
     except (requests.RequestException, OSError):
         clean(folder); raise UpdateError("Download stopped, try again")
     if seen.hexdigest() != new["sha256"]:
-        clean(folder); raise UpdateError("The file was damaged, try again")
+        clean(folder); raise UpdateError("Not ready yet, try in 5 minutes")   # GitHub still serves the old copy
     return path
 
 
