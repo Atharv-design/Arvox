@@ -866,6 +866,16 @@ class Window(QWidget):
 
 
 # ---------------------------------------------------------------- the app
+FREE = ("Groq", "NVIDIA")              # early work costs extra requests, so it is only done where they are free
+
+
+class Early:
+    """Text made during a pause, while the key is still down. If nothing more is said, it is ready at release."""
+    def __init__(self, heard):
+        self.heard, self.done, self.wanted = heard, threading.Event(), False
+        self.raw, self.who, self.text, self.why, self.listen, self.clean = "", "", "", "", 0, 0
+
+
 class Arvox:
     def __init__(self, qt, server=None, quiet=False):
         self.qt, self.server, self.cfg = qt, server, load_config()
@@ -873,6 +883,7 @@ class Arvox:
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
         self.window = None
+        self.turn, self.early, self.used, self.no_early = 0, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
         self.router = Router(FOLDER, get_key, lambda: self.cfg["custom_url"],
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
@@ -1017,12 +1028,49 @@ class Arvox:
         if self.window: self.window.stop_mic()
         shortcut.settle()
         self.show("held"); self.held_at, self.fail = time.time(), None
-        self.opening = threading.Thread(target=self.open_mic, daemon=True); self.opening.start()
+        self.turn += 1; self.early = None
+        self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
 
-    def open_mic(self):
+    def open_mic(self, cfg, turn):
+        t = time.time()
         try: self.rec.start()
-        except Exception: self.fail = Problem("Mic is off")
+        except Exception: self.fail = Problem("Mic is off"); return
+        self.mic_time = time.time() - t
+        if (providers(cfg) or [""])[0] in FREE:
+            threading.Thread(target=self.work_ahead, args=(cfg, turn), daemon=True).start()
+
+    def allowed(self, what, most):
+        """Early work stays well inside the free limits: only so many per minute."""
+        now = time.time()
+        self.used = [u for u in self.used if now - u[1] < 60]
+        if now < self.no_early or sum(u[0] == what for u in self.used) >= most: return False
+        self.used.append((what, now)); return True
+
+    def work_ahead(self, cfg, turn):
+        """While the key is down, every pause is used to turn the speech so far into text."""
+        rec, order, after, seen = self.rec, providers(cfg), 0, 0
+        here = lambda: self.turn == turn and self.state == "held"
+        while here():
+            time.sleep(.02)
+            if rec.heard < 5 or rec.heard <= seen + 1 or rec.silence() < .24 or time.time() < after: continue
+            if not self.allowed("listen", 8): continue
+            seen, t = rec.heard, time.time()
+            pcm = rec.so_far()
+            job = self.early = Early(seen)
+            try:
+                job.raw, job.who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", cfg["words"])
+                job.listen = time.time() - t
+                quiet = here() and rec.heard <= seen + 1
+                if re.search(r"\w", job.raw) and (job.wanted or (quiet and self.allowed("clean", 4))):
+                    t = time.time()
+                    job.text, job.why = cleanup(self.router, order, job.raw, cfg["style"], cfg["words"])
+                    job.clean = time.time() - t
+            except Problem as p:
+                if p.kind == "limit": self.no_early = time.time() + 300
+            except Exception: log_error(sys.exc_info())
+            finally: job.done.set()
+            after = time.time() + max(1.0, len(pcm) / 32000 * .3)          # long speech is not sent again and again
 
     def warm_up(self):
         """Opens the connection while the user is still speaking, which saves time later."""
@@ -1047,27 +1095,51 @@ class Arvox:
         try:
             self.opening.join()
             if self.fail: raise self.fail
-            if keep: time.sleep(.2)                # keeps the last syllable when the key is let go early
+            if keep: self.rec.finish_word()
             pcm, spoke = self.rec.stop()
             if not keep: return
             if not spoke: self.events.put(("quiet", None)); return
-            self.think(cfg, window, pcm, t0)
+            job = self.early
+            if job and self.rec.heard <= job.heard + 1: job.wanted = True; job.done.wait()
+            else: job = None
+            self.think(cfg, window, pcm, t0, job)
         except Problem as p: self.events.put(("problem", str(p)))
         except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
 
-    def think(self, cfg, window, pcm, t0):
+    def think(self, cfg, window, pcm, t0, job=None):
         try:
             order = providers(cfg)
             self.unsent = pcm
-            raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", cfg["words"])
+            t = time.time()
+            if job and job.raw: raw, who, listen = job.raw, job.who, job.listen
+            else:
+                job = None
+                raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", cfg["words"])
+                listen = time.time() - t
             self.unsent = None
             if not re.search(r"\w", raw): self.events.put(("quiet", None)); return
             self.events.put(("heard", romanize(raw)))
-            text, why = cleanup(self.router, order, raw, cfg["style"], cfg["words"])
+            t = time.time()
+            if job and job.text: text, why, clean = job.text, job.why, job.clean
+            else:
+                text, why = cleanup(self.router, order, raw, cfg["style"], cfg["words"]); clean = time.time() - t
             self.via = NAMES.get(who, who)
             self.events.put(("text", (text, why, window, time.time() - t0)))
+            self.note_speed(audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
+                            wait=time.time() - t0, early=bool(job))
         except Problem as p: self.events.put(("problem", str(p)))
         except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
+
+    def note_speed(self, **numbers):
+        """Keeps the timing of the last 30 dictations on this PC. Only numbers, never words."""
+        path = os.path.join(FOLDER, "speed.json")
+        try:
+            try:
+                with open(path, encoding="utf-8") as f: rows = json.load(f)
+            except (OSError, ValueError): rows = []
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(rows[-29:] + [{k: round(v, 2) for k, v in numbers.items()}], f)
+        except (OSError, TypeError): pass
 
     def paste(self, text, why, window, took):
         self.last, self.took = text, took
@@ -1082,7 +1154,7 @@ class Arvox:
         board.setText(text)
         def after():
             if keep.formats(): QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
-        QTimer.singleShot(40, lambda: self.press_paste(after, time.time() + 3))
+        QTimer.singleShot(15, lambda: self.press_paste(after, time.time() + 3))
         if self.window and self.window.isActiveWindow(): self.window.s3.set(True)
         if why: self.show("label", "Not cleaned: " + why.lower(), 3)
         else: self.show("done", "", 1.9)
@@ -1090,7 +1162,7 @@ class Arvox:
     def press_paste(self, after, limit):
         """Waits until Ctrl and Shift are let go, because Ctrl + Shift + V means something else in many apps."""
         if shortcut.modifiers_held() and time.time() < limit:
-            QTimer.singleShot(25, lambda: self.press_paste(after, limit)); return
+            QTimer.singleShot(10, lambda: self.press_paste(after, limit)); return
         with self.keys_out.pressed(keyboard.Key.ctrl): self.keys_out.press("v"); self.keys_out.release("v")
         after()
 
@@ -1124,7 +1196,8 @@ class Arvox:
         if not settled or self.pill.last != self.pill.scene(): self.pill.step()
         if self.window: self.window.step()
         busy = not settled or (self.window and self.window.mic_test)
-        if self.timer.interval() != (16 if busy else 33): self.timer.setInterval(16 if busy else 33)
+        pace = 8 if self.state == "work" else 16 if busy or self.state == "held" else 33
+        if self.timer.interval() != pace: self.timer.setInterval(pace)
 
 
 def ask_running(word):

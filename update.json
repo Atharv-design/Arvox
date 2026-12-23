@@ -1,9 +1,9 @@
 {
- "version": "0.4.3",
- "size": 23754301,
- "sha256": "93b208abd3a566239cd6a28512c478d3f895f247a6086340471c3ee064775665",
+ "version": "0.4.4",
+ "size": 23758954,
+ "sha256": "d9a336537a38a524ca371b30f558621c4762c7f89518886602807dd431ce2a99",
  "news": [
-  "Update news within about 2 minutes of a release",
-  "Updates start right from the popup or Preferences"
+  "Much faster: works while you are still speaking",
+  "No fixed wait after you let go of the key"
  ]
 }

@@ -1,5 +1,6 @@
 """Microphone: opens only while it is needed, keeps audio in memory only."""
 import math
+import time
 from array import array
 
 import sounddevice as sd
@@ -13,7 +14,7 @@ class Recorder:
         self.level, self.speaking, self.live = 0.0, False, False
 
     def start(self):
-        self.data, self.heard, self.floor = [], 0, None
+        self.data, self.heard, self.last, self.floor = [], 0, 0, None
         self.level, self.speaking, self.live = 0.0, False, False
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", latency="low",
                                         blocksize=BLOCK, callback=self._block)
@@ -28,8 +29,19 @@ class Recorder:
         if self.floor is None: self.floor = min(rms, 400)
         self.floor = rms if rms < self.floor else self.floor * 1.003
         self.speaking = rms > max(130, self.floor * 2.5)
-        self.heard += self.speaking
+        if self.speaking: self.heard += 1; self.last = len(self.data)
         self.level = min(1.0, rms / 3500) if self.speaking else 0.0
+
+    def silence(self):
+        """Seconds since the last voice."""
+        return (len(self.data) - self.last) * BLOCK / RATE
+
+    def so_far(self): return louder(b"".join(list(self.data)))
+
+    def finish_word(self, limit=.2):
+        """Keeps the last syllable when the key is let go early. Returns at once if the voice already stopped."""
+        end = time.time() + limit
+        while time.time() < end and self.silence() < .15: time.sleep(.01)
 
     def stop(self):
         try:

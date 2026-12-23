@@ -56,6 +56,8 @@ Data leaves the PC in two places only: speech to text and AI cleanup. Both use H
 ## Speed
 
 - The connection opens while the user is still speaking.
+- When the user pauses with the key down, Arvox already makes the text (`work_ahead`). If nothing more is said, it is ready at release. This runs only on Groq and NVIDIA, where requests are free, at most 8 times a minute.
+- `speed.json` keeps the timing of the last 30 dictations on the PC. It holds numbers only.
 - Very short text skips the cleanup step when no translation or script change is needed.
 - Pasting never waits for the animation.
 

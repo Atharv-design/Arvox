@@ -1,5 +1,9 @@
 # What's new in Arvox
 
+## 0.4.4
+- Much faster: works while you are still speaking
+- No fixed wait after you let go of the key
+
 ## 0.4.3
 - Update news within about 2 minutes of a release
 - Updates start right from the popup or Preferences
