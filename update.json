@@ -1,10 +1,9 @@
 {
- "version": "0.4.2",
- "size": 23751947,
- "sha256": "41ad1804cdb1e89e0aa81056f49d838797e073b446f4e5a7eb2552c8145e7c11",
+ "version": "0.4.3",
+ "size": 23754301,
+ "sha256": "93b208abd3a566239cd6a28512c478d3f895f247a6086340471c3ee064775665",
  "news": [
-  "Only Hinglish and English, never Hindi script",
-  "Update popups, with a switch in Preferences",
-  "Shortcuts start with Ctrl or Shift"
+  "Update news within about 2 minutes of a release",
+  "Updates start right from the popup or Preferences"
  ]
 }

@@ -1116,7 +1116,7 @@ class Arvox:
         if self.until and now > self.until: self.show("idle")
         self.n += 1
         if self.n % 900 == 0:                                      # about twice a minute
-            if now - self.looked > 900: self.look_for_update()
+            if now - self.looked > 120: self.look_for_update()
             elif self.new: self.offer()
         if self.n % 90 == 0 and self.state == "idle": self.pill.setVisible(not fullscreen_app())
         elif self.state != "idle" and not self.pill.isVisible(): self.pill.show()

@@ -1,5 +1,9 @@
 # What's new in Arvox
 
+## 0.4.3
+- Update news within about 2 minutes of a release
+- Updates start right from the popup or Preferences
+
 ## 0.4.2
 - Only Hinglish and English, never Hindi script
 - Update popups, with a switch in Preferences

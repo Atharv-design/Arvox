@@ -9,9 +9,8 @@ import subprocess
 import requests
 
 REPO = "Atharv-design/Arvox"
-MAIN = f"https://raw.githubusercontent.com/{REPO}/main/"
-LATEST = MAIN + "update.json"
-FILE = MAIN + "Arvox-Setup.exe"
+REFS = f"https://github.com/{REPO}.git/info/refs?service=git-upload-pack"
+RAW = f"https://raw.githubusercontent.com/{REPO}/"
 NAME = "Arvox-Setup.exe"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,10 +28,18 @@ def parts(version):
     return tuple(map(int, m.groups())) if m else (0, 0, 0)
 
 
+def newest_push():
+    """The id of the last push. Files asked for by this id are never an old copy, so an update shows at once."""
+    r = requests.get(REFS, timeout=8)
+    found = re.search(r"([0-9a-f]{40}) refs/heads/main\n", r.text) if r.status_code == 200 else None
+    return found.group(1) if found else "main"
+
+
 def check():
     """The newest version as a dict, or None when this one is already the newest."""
     try:
-        r = requests.get(LATEST, timeout=8, headers={"Cache-Control": "no-cache"})
+        base = RAW + newest_push() + "/"
+        r = requests.get(base + "update.json", timeout=8)
     except requests.RequestException:
         raise UpdateError("No internet")
     if r.status_code == 404: return None                       # nothing published yet
@@ -43,7 +50,7 @@ def check():
     except (ValueError, KeyError, TypeError, AttributeError):
         raise UpdateError("GitHub is busy, try later")
     if parts(version) <= parts(VERSION) or not re.fullmatch(r"[0-9a-f]{64}", digest): return None
-    return {"version": version, "url": f"{FILE}?v={version}", "size": size, "sha256": digest, "news": news}
+    return {"version": version, "url": base + "Arvox-Setup.exe", "size": size, "sha256": digest, "news": news}
 
 
 def download(new, folder, progress):
