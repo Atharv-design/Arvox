@@ -6,3 +6,4 @@ setup-log.txt
 build/work/
 !/Arvox-Setup.exe
 mail-key.txt
+private/
