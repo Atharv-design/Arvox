@@ -20,9 +20,11 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QFontMe
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
+import shortcut
 import update
 from ai import PROVIDERS, Problem, Router, nice
 from mic import Recorder
+from roman import romanize
 from rules import LANGS, STYLES, cleanup
 from update import VERSION, UpdateError
 
@@ -38,19 +40,13 @@ FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.l
 CONFIG = os.path.join(FOLDER, "settings.json")
 CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE5D8"
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
-DEFAULTS = {"provider": "Groq", "hotkey": "ctrl_r", "language": "Hinglish", "style": "Clean", "roman": True,
+DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
             "voice_model": {}, "text_model": {}, "version": ""}
-OK_KEYS = {"ctrl_r", "shift_r", "insert", "pause", "scroll_lock", "menu"} | {f"f{i}" for i in range(1, 21)}
 NAMES = {"Google": "Google AI"}
 
 
 # ---------------------------------------------------------------- settings
-def nice_key(name):
-    return {"ctrl_r": "Right Ctrl", "shift_r": "Right Shift", "menu": "Menu key"}.get(
-        name, name.replace("_", " ").title())
-
-
 def load_config():
     cfg = dict(DEFAULTS)
     try:
@@ -61,7 +57,7 @@ def load_config():
     if cfg["provider"] not in PROVIDERS: cfg["provider"] = "Groq"
     if cfg["language"] not in LANGS: cfg["language"] = "Hinglish"
     if cfg["style"] not in STYLES: cfg["style"] = "Clean"
-    if cfg["hotkey"] not in OK_KEYS: cfg["hotkey"] = "ctrl_r"
+    if not shortcut.parse(cfg["hotkey"]): cfg["hotkey"] = shortcut.SUGGESTED[0]      # also moves old single keys over
     return cfg
 
 
@@ -593,12 +589,13 @@ class Window(QWidget):
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
         c = Card(10)
         row = QHBoxLayout(); row.addWidget(label("Hold to talk", 14, 600)); row.addStretch()
-        self.hot = label(nice_key(cfg["hotkey"]), 14, 800); row.addWidget(self.hot)
-        row.addWidget(button("Change", "soft", self.catch_key)); c.box.addLayout(row)
+        self.hot = label(cfg["hotkey"], 14, 800); row.addWidget(self.hot)
+        self.change = button("Change", "soft", self.catch_key); row.addWidget(self.change); c.box.addLayout(row)
+        self.hot_chips = Chips(shortcut.SUGGESTED, cfg["hotkey"], self.set_hotkey, 12); c.box.addWidget(self.hot_chips)
+        self.hot_text = label("", 12, 400, SOFT, True); c.box.addWidget(self.hot_text)
         row = QHBoxLayout(); row.addWidget(label("I speak", 14, 600)); row.addStretch()
-        lang = Combo(); lang.setFont(font(14)); lang.addItems(list(LANGS)); lang.setCurrentText(cfg["language"])
-        lang.setFixedWidth(180); lang.view().setFont(font(14)); lang.setAccessibleName("Language")
-        lang.currentTextChanged.connect(lambda v: app.put(language=v)); row.addWidget(lang); c.box.addLayout(row)
+        lang = Chips(list(LANGS), cfg["language"], lambda v: app.put(language=v)); lang.setFixedWidth(200)
+        row.addWidget(lang); c.box.addLayout(row)
         col.addWidget(c)
 
         c = Card(9); c.box.addWidget(label("Writing style", 14, 600))
@@ -611,8 +608,7 @@ class Window(QWidget):
 
         c = Card(11)
         for text, on, change in [
-            ('Write Hindi like "kal milte hain"', cfg["roman"], lambda v: app.put(roman=v)),
-            ("If a key fails, use my other keys", cfg["backup"], lambda v: app.put(backup=v)),
+                ("If a key fails, use my other keys", cfg["backup"], lambda v: app.put(backup=v)),
                 ("Open Arvox when Windows starts", starts_with_windows(), lambda v: starts_with_windows(v))]:
             row = QHBoxLayout(); row.addWidget(label(text, 14, 400)); row.addStretch()
             row.addWidget(Switch(on, text, change)); c.box.addLayout(row)
@@ -636,7 +632,7 @@ class Window(QWidget):
 
     # -- behaviour
     def show_tab(self, name):
-        self.pages.setCurrentIndex(["Set up", "Preferences", "About"].index(name)); self.app.capture = None; self.refresh()
+        self.pages.setCurrentIndex(["Set up", "Preferences", "About"].index(name)); self.end_catch(); self.refresh()
         page = self.pages.currentWidget(); fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
         glide(fade, b"opacity", 0.0, 1.0, 200).finished.connect(lambda: page.setGraphicsEffect(None))
 
@@ -693,15 +689,16 @@ class Window(QWidget):
     def refresh(self):
         cfg = self.app.cfg
         self.s1.set(cfg["mic_ok"] and not mic_blocked()); self.s2.set(bool(providers(cfg)))
-        self.try_text.setText(f"Hold {nice_key(cfg['hotkey'])} and speak")
-        self.hot.setText(nice_key(cfg["hotkey"])); self.style_chips.paint(cfg["style"]); self.style_hint(cfg["style"])
+        self.try_text.setText(f"Hold {cfg['hotkey']} and speak")
+        self.hot_chips.paint(cfg["hotkey"]); self.style_chips.paint(cfg["style"]); self.style_hint(cfg["style"])
+        if not self.app.keys.capture: self.hot.setText(cfg["hotkey"]); self.hot_hint()
         if self.s1.done and not self.mic_test:
             self.mic_text.setText("Your mic works."); self.mic_btn.setText("Test")
         for n, b in self.prov.items.items(): b.setText(NAMES.get(n, n) + (" \u2022" if get_key(n) else ""))
 
     def style_hint(self, name):
         self.style_text.setText({"Chill": "all lowercase, like a chat message", "Clean": "Your own words, neat punctuation.",
-                                 "Boss": "Any language in, professional English out."}[name])
+                                 "Boss": "Hinglish in, professional English out."}[name])
 
     def pick_style(self, name): self.app.put(style=name); self.style_hint(name)
 
@@ -785,16 +782,31 @@ class Window(QWidget):
             self.app.events.put(("call", done))
         threading.Thread(target=run, daemon=True).start()
 
-    def catch_key(self):
-        self.hot.setText("Press a key...")
+    # -- shortcut
+    def hot_hint(self, text="", color=SOFT):
+        self.hot_text.setText(text or "Pick one, or press Change to make your own.")
+        self.hot_text.setStyleSheet(f"color: {color};")
 
-        def got(name):
-            if name not in OK_KEYS: self.hot.setText("Use Right Ctrl or F1-F12"); return
-            self.app.capture = None; self.app.put(hotkey=name); self.refresh()
-        self.app.capture = got
+    def set_hotkey(self, text):
+        self.end_catch(); self.app.put(hotkey=text); self.app.keys.set(text); self.refresh()
+
+    def catch_key(self):
+        if self.app.keys.capture: self.end_catch(); self.refresh(); return
+        self.app.keys.capture = True; self.hot_chips.paint(""); self.change.setText("Cancel")
+        self.hot.setText("Press keys..."); self.hot_hint("Hold Ctrl or Shift, then press any key.")
+
+    def end_catch(self): self.app.keys.capture = False; self.change.setText("Change")
+
+    def trying(self, ctrl, shift): self.hot.setText(shortcut.join(ctrl, shift) + " + ..." if ctrl or shift else "Press keys...")
+
+    def caught(self, ctrl, shift, vk):
+        if vk == shortcut.ESC and not (ctrl or shift): self.end_catch(); self.refresh(); return
+        why = shortcut.problem(ctrl, shift, vk)
+        if why: self.hot.setText("Press keys..."); self.hot_hint(why + ".", RED); return
+        self.set_hotkey(shortcut.join(ctrl, shift, shortcut.key_name(vk))); self.hot_hint("Saved. Try it now.", GREEN)
 
     def closeEvent(self, e):
-        self.app.capture = None; self.stop_mic(); self.app.pill.place(); e.accept()
+        self.end_catch(); self.stop_mic(); self.app.pill.place(); e.accept()
 
 
 # ---------------------------------------------------------------- the app
@@ -804,14 +816,13 @@ class Arvox:
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
-        self.capture, self.window = None, None
+        self.window = None
         self.last, self.took, self.via, self.unsent = "", None, "", None
         self.router = Router(FOLDER, get_key, lambda: self.cfg["custom_url"],
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
         self.keys_out = keyboard.Controller()
         self.pill = Pill(self); self.pill.show()
-        self.listener = keyboard.Listener(on_press=lambda k: self.on_key(k, True), on_release=lambda k: self.on_key(k, False))
-        self.listener.start()
+        self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
@@ -851,7 +862,7 @@ class Arvox:
             self.pill.move(area.right() - self.pill.width() + 120, area.bottom() - self.pill.height() - 8)
 
     def quit(self):
-        self.listener.stop()
+        self.keys.stop()
         if self.window: self.window.stop_mic()
         if self.server: self.server.close()
         self.qt.quit()
@@ -922,13 +933,9 @@ class Arvox:
         m.addAction("Settings", self.open); m.addAction("Quit Arvox", self.quit)
         m.exec(where)
 
-    # -- keyboard (runs in the hook thread, so it only queues)
-    def on_key(self, key, down):
-        name = getattr(key, "name", None)
-        if self.capture:
-            if down: self.events.put(("captured", name))
-        elif name == self.cfg["hotkey"]: self.events.put(("down" if down else "up", front_window()))
-        elif name == "esc" and down: self.events.put(("cancel", None))
+    def on_key(self, name, value):
+        """Called from the keyboard hook, so it only queues."""
+        self.events.put((name, front_window() if name == "up" else value))
 
     # -- talking
     def show(self, state, note="", seconds=0.0):
@@ -939,6 +946,7 @@ class Arvox:
         if self.state in ("held", "work"): return          # key repeat, or still busy
         if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
         if self.window: self.window.stop_mic()
+        shortcut.settle()
         self.show("held"); self.held_at, self.fail = time.time(), None
         self.opening = threading.Thread(target=self.open_mic, daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
@@ -985,8 +993,8 @@ class Arvox:
             raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", cfg["words"])
             self.unsent = None
             if not re.search(r"\w", raw): self.events.put(("quiet", None)); return
-            self.events.put(("heard", raw))
-            text, why = cleanup(self.router, order, raw, cfg["style"], cfg["roman"], cfg["words"])
+            self.events.put(("heard", romanize(raw)))
+            text, why = cleanup(self.router, order, raw, cfg["style"], cfg["words"])
             self.via = NAMES.get(who, who)
             self.events.put(("text", (text, why, window, time.time() - t0)))
         except Problem as p: self.events.put(("problem", str(p)))
@@ -1003,14 +1011,19 @@ class Arvox:
         if old.hasUrls(): keep.setUrls(old.urls())
         if old.hasImage(): keep.setImageData(old.imageData())
         board.setText(text)
-        QTimer.singleShot(40, self.press_paste)
-        if keep.formats(): QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
+        def after():
+            if keep.formats(): QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
+        QTimer.singleShot(40, lambda: self.press_paste(after, time.time() + 3))
         if self.window and self.window.isActiveWindow(): self.window.s3.set(True)
         if why: self.show("label", "Not cleaned: " + why.lower(), 3)
         else: self.show("done", "", 1.9)
 
-    def press_paste(self):
+    def press_paste(self, after, limit):
+        """Waits until Ctrl and Shift are let go, because Ctrl + Shift + V means something else in many apps."""
+        if shortcut.modifiers_held() and time.time() < limit:
+            QTimer.singleShot(25, lambda: self.press_paste(after, limit)); return
         with self.keys_out.pressed(keyboard.Key.ctrl): self.keys_out.press("v"); self.keys_out.release("v")
+        after()
 
     # -- main loop
     def tick(self):
@@ -1024,7 +1037,8 @@ class Arvox:
                 elif name == "quiet": self.show("idle")
                 elif name == "text": self.paste(*value)
                 elif name == "problem": self.show("error", value, 3)
-                elif name == "captured" and self.capture: self.capture(value)
+                elif name in ("captured", "trying") and self.window and self.keys.capture:
+                    (self.window.caught if name == "captured" else self.window.trying)(*value)
                 elif name == "call": value()
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())

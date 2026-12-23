@@ -359,15 +359,16 @@ class Router:
         if prompt and text.strip() and text.strip() in prompt: text = ""      # Whisper echoed the hint, not speech
         return text, who, model
 
-    def rewrite(self, providers, rules, raw, limit=0):
+    def rewrite(self, providers, rules, raw, limit=0, examples=(), check=None):
         slow = len(raw) / 200                          # longer speech gets more time
         def work(provider, url, key, model, how, left):
             text = chat(url, key, model, [
-                {"role": "system", "content": rules},
+                {"role": "system", "content": rules}, *examples,
                 {"role": "user", "content": f"<dictation>{raw}</dictation>"}], min(left, 6 + slow), provider)
             text = re.sub(r"</?dictation>", "", text).strip()
             # Much longer than what was said means the AI answered instead of cleaning.
             if not text or len(text) > 2.5 * len(raw) + 60: raise Problem("Odd reply from AI", "bad")
+            if check: check(text)
             return text
         return self.run("chat", providers, work, limit or 10 + 2 * slow)
 

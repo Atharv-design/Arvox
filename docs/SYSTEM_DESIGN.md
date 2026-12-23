@@ -32,7 +32,9 @@ Data leaves the PC in two places only: speech to text and AI cleanup. Both use H
 |---|---|
 | `src/arvox.py` | Window, floating pill, keyboard, clipboard |
 | `src/ai.py` | Providers, model lists, fallback |
-| `src/rules.py` | The Chill, Clean and Boss rules |
+| `src/rules.py` | The Chill, Clean and Boss rules, and punctuation |
+| `src/roman.py` | Turns Hindi script into Roman spelling without AI |
+| `src/shortcut.py` | The hold-to-talk shortcut |
 | `src/mic.py` | Recording and voice detection |
 | `src/update.py` | Updates from GitHub Releases |
 
@@ -57,12 +59,20 @@ Data leaves the PC in two places only: speech to text and AI cleanup. Both use H
 - Very short text skips the cleanup step when no translation or script change is needed.
 - Pasting never waits for the animation.
 
+## Hinglish and punctuation
+
+Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi script. Users never see it:
+
+1. The AI is told to use English letters only and is shown worked examples.
+2. Every reply is checked. If it contains Hindi script or almost no punctuation, the next model gets a try.
+3. If every AI fails, `roman.py` converts the script and basic punctuation is added on the PC.
+
 ## Words are never lost
 
 | Problem | What happens |
 |---|---|
-| Cleanup fails | The exact words are pasted |
-| The AI answers instead of cleaning | The reply is rejected by length, and the exact words are pasted |
+| Cleanup fails | The words are pasted in English letters with basic punctuation |
+| The AI answers instead of cleaning | The reply is rejected by length, and the next model is tried |
 | Every voice model fails | The recording stays in memory for "Try again" |
 | The user changed windows | The text waits on the clipboard |
 
@@ -70,6 +80,7 @@ Data leaves the PC in two places only: speech to text and AI cleanup. Both use H
 
 - Keys are stored in Windows Credential Manager, never in a file or log.
 - Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
+- The keyboard hook looks only for the shortcut. Nothing typed is stored or logged.
 - Arvox never asks for admin rights.
 - An update must come from this repository and match the SHA-256 that GitHub publishes.
 - Error logs hold no speech, text or keys.

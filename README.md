@@ -18,7 +18,7 @@
 
 Typing is slow. Talking is easy. **Hold a key, say what you mean, let go**, and Arvox writes it neatly wherever your cursor is: WhatsApp, Gmail, Word, your browser, even your code editor.
 
-<p align="center"><img src="assets/demo.gif" width="720" alt="Someone holds Right Ctrl and says: umm are we meeting at 2, actually 3 tomorrow. Arvox types: Are we meeting at 3 tomorrow?"></p>
+<p align="center"><img src="assets/demo.gif" width="720" alt="Someone holds Ctrl, Shift and Space and says: umm are we meeting at 2, actually 3 tomorrow. Arvox types: Are we meeting at 3 tomorrow?"></p>
 
 Did you see that? The "umm" disappeared, "2, actually 3" became 3, and the question mark showed up by itself.
 
@@ -56,14 +56,14 @@ Free keys have daily limits. Add two or three, and Arvox moves to the next one w
 
 ### 4. Say something
 
-Click in the box, hold **Right Ctrl**, speak, and let go. That's it, you're ready.
+Click in the box, hold **Ctrl + Shift + Space**, speak, and let go. That's it, you're ready.
 
-<img src="assets/step-3-speak.png" width="520" alt="Step 3: Hold Right Ctrl and speak, with the finished text in the box">
+<img src="assets/step-3-speak.png" width="520" alt="Step 3: Hold Ctrl + Shift + Space and speak, with the finished text in the box">
 
 ## 🎤 Use it
 
 1. **Click** where you want to write.
-2. **Hold Right Ctrl** and wait for the bars.
+2. **Hold Ctrl + Shift + Space** and wait for the bars.
 3. **Talk** the way you normally do.
 4. **Let go.** Your words appear.
 
@@ -86,13 +86,19 @@ You say: *"umm bro I can't come tomorrow, not feeling well"*
 | **Clean** | Bro, I can't come tomorrow. Not feeling well. | Everyday writing |
 | **Boss** | I won't be able to come tomorrow, as I'm not feeling well. | Email and work |
 
-Boss also turns other languages into English, so you can speak Hindi and send a polished English email.
+Boss always writes English, so you can speak Hinglish and send a polished English email.
+
+**Languages:** Hinglish and English for now. Hinglish is always written in English letters, like *"kal milte hain"*.
 
 <details>
 <summary><b>Make it yours: shortcut, language and your own words</b></summary>
 <br>
 
-Open **Preferences** to change the key you hold, choose your language, and add names Arvox should spell correctly.
+Open **Preferences** to:
+
+- **Pick a shortcut.** Choose a suggestion, or press **Change** and make your own. Start with Ctrl or Shift, then press almost any key, like `Ctrl + Shift + D` or `Ctrl + F8`.
+- **Choose Hinglish or English.**
+- **Add names** Arvox should spell correctly.
 
 <img src="assets/preferences.png" width="420" alt="The Preferences page with shortcut, language, style and switches">
 
