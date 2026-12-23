@@ -42,7 +42,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": ""}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0]}
 NAMES = {"Google": "Google AI"}
 
 
@@ -57,6 +57,7 @@ def load_config():
     if cfg["provider"] not in PROVIDERS: cfg["provider"] = "Groq"
     if cfg["language"] not in LANGS: cfg["language"] = "Hinglish"
     if cfg["style"] not in STYLES: cfg["style"] = "Clean"
+    if not (isinstance(cfg["later"], list) and len(cfg["later"]) == 2 and isinstance(cfg["later"][1], (int, float))): cfg["later"] = ["", 0]
     if not shortcut.parse(cfg["hotkey"]): cfg["hotkey"] = shortcut.SUGGESTED[0]      # also moves old single keys over
     return cfg
 
@@ -508,6 +509,45 @@ class Pill(QWidget):
         p.drawText(box, Qt.AlignCenter, self.app.note)
 
 
+# ---------------------------------------------------------------- the update popup
+class Popup(QWidget):
+    """Slides in above the pill when a new version is out. It never takes the cursor away from the user's work."""
+    def __init__(self, app, new):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                         | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.app, self.new = app, new
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setWindowTitle("Arvox update"); self.setFixedWidth(372)
+        out = QVBoxLayout(self); out.setContentsMargins(30, 26, 30, 32); out.setSpacing(7)
+        row = QHBoxLayout(); row.setSpacing(12); self.logo = Logo(38); row.addWidget(self.logo)
+        names = QVBoxLayout(); names.setSpacing(0); names.addWidget(label("A new Arvox is ready", 16, 800))
+        names.addWidget(label(f"Version {new['version']}, {new['size'] / 1e6:.0f} MB", 12, 400, SOFT)); row.addLayout(names, 1)
+        out.addLayout(row)
+        for line in new.get("news") or ["Your keys and settings stay as they are."]:
+            t = label("\u2022  " + line, 13, 400, INK, True); t.setTextFormat(Qt.PlainText); out.addWidget(t)
+        row = QHBoxLayout(); row.setSpacing(8); row.setContentsMargins(0, 6, 0, 0)
+        wait = button("Later", "soft", self.later, 14); wait.setFixedHeight(36); row.addWidget(wait, 1)
+        go = MainButton("Update now", self.go); go.setFixedHeight(36); row.addWidget(go, 2); out.addLayout(row)
+
+    def appear(self):
+        self.adjustSize()
+        pill, area = self.app.pill.geometry(), self.app.pill.screen().availableGeometry()
+        x = max(area.left(), min(pill.center().x() - self.width() // 2, area.right() - self.width()))
+        y = pill.top() - self.height() + 26
+        if y < area.top(): y = pill.bottom() - 20                  # the pill sits at the top of the screen
+        self.move(x, y); self.show()
+        glide(self, b"pos", QPointF(x, y + 26).toPoint(), QPointF(x, y).toPoint(), 380, QEasingCurve.OutBack)
+
+    def later(self): self.app.put(later=[self.new["version"], time.time() + 86400]); self.close()
+    def go(self): self.close(); self.app.start_update()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setPen(Qt.NoPen)
+        box = QRectF(self.rect()).adjusted(12, 10, -12, -16)
+        for i in range(12, 0, -1): p.setBrush(QColor(0, 0, 0, 4)); p.drawRoundedRect(box.adjusted(-i, -i + 4, i, i + 4), 20 + i, 20 + i)
+        p.setBrush(QColor(CARD)); p.setPen(QPen(QColor("#EBDCCB"), 1)); p.drawRoundedRect(box, 20, 20)
+
+
 # ---------------------------------------------------------------- the window
 class Window(QWidget):
     def __init__(self, app):
@@ -826,13 +866,13 @@ class Arvox:
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
-        self.n, self.new, self.looked, self.updating = 0, None, 0, False
+        self.n, self.new, self.looked, self.updating, self.popup = 0, None, 0, False, None
         threading.Thread(target=update.clean, args=(os.path.join(FOLDER, "update"),), daemon=True).start()
         old = self.cfg["version"]
         if old != VERSION:
             self.put(version=VERSION)
             if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
-        self.look_for_update()
+        self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
         if not quiet or not order: self.open()
 
@@ -880,14 +920,25 @@ class Arvox:
 
             def done():
                 self.new = new
+                self.offer()
                 if not self.window: return
                 self.window.show_update(note if asked and not new else "")
                 if asked and not new: QTimer.singleShot(3500, self.window.show_update)
             self.events.put(("call", done))
         threading.Thread(target=run, daemon=True).start()
 
+    def offer(self):
+        """Shows the popup when the user is free: not while talking, in full screen, or after pressing Later."""
+        new = self.new
+        if not new or self.updating or self.state != "idle" or fullscreen_app(): return
+        if self.popup and self.popup.isVisible(): return
+        version, until = self.cfg["later"]
+        if version == new["version"] and time.time() < until: return
+        self.popup = Popup(self, new); self.popup.appear()
+
     def start_update(self):
         if self.updating or not self.new: return
+        if self.popup: self.popup.close()
         self.open(); self.updating = True
         new, bar, tell = self.new, self.window.main, lambda f: self.events.put(("call", f))
         bar.show_progress("Starting download...", 0)
@@ -1046,7 +1097,9 @@ class Arvox:
         if self.state == "held" and now - self.held_at > MAX_SECONDS: self.up(front_window())
         if self.until and now > self.until: self.show("idle")
         self.n += 1
-        if self.n % 3000 == 0 and now - self.looked > 43200: self.look_for_update()
+        if self.n % 900 == 0:                                      # about twice a minute
+            if now - self.looked > 3600: self.look_for_update()
+            elif self.new: self.offer()
         if self.n % 90 == 0 and self.state == "idle": self.pill.setVisible(not fullscreen_app())
         elif self.state != "idle" and not self.pill.isVisible(): self.pill.show()
         settled = not self.pill.moving()

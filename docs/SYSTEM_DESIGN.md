@@ -82,6 +82,7 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 - Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
 - The keyboard hook looks only for the shortcut. Nothing typed is stored or logged.
 - Arvox never asks for admin rights.
+- Arvox checks for a new release when it starts and once an hour. A popup offers it, but never while the user is talking or in full screen.
 - An update must come from this repository and match the SHA-256 that GitHub publishes.
 - Error logs hold no speech, text or keys.
 

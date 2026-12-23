@@ -27,6 +27,13 @@ def parts(version):
     return tuple(map(int, m.groups())) if m else (0, 0, 0)
 
 
+def news(body):
+    """Up to three short lines from the release notes, as plain text."""
+    lines = [re.sub(r"[*_`#>]|\[|\]\([^)]*\)", "", x).strip(" -\t") for x in str(body or "").splitlines()
+             if x.strip().startswith(("- ", "* "))]
+    return [x if len(x) < 58 else x[:55].rstrip() + "..." for x in lines if x and "http" not in x][:3]
+
+
 def check():
     """The newest release as a dict, or None when this version is already the newest."""
     try:
@@ -43,7 +50,7 @@ def check():
         if a.get("name") == NAME and str(a.get("browser_download_url")).startswith(FILES) \
                 and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             return {"version": data["tag_name"].lstrip("v"), "url": a["browser_download_url"],
-                    "size": int(a.get("size") or 0), "sha256": digest[7:]}
+                    "size": int(a.get("size") or 0), "sha256": digest[7:], "news": news(data.get("body"))}
     return None                                                # the installer is still being uploaded
 
 

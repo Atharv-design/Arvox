@@ -125,7 +125,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 
 ## 🔄 Update or remove
 
-**Update:** when a new version is ready, the big button in Arvox becomes **Update**. One click, and your keys and settings stay.
+**Update:** when a new version is ready, a small popup appears above the pill. Click **Update now**, and Arvox does the rest. Your keys and settings stay. Busy? Click **Later**, and it asks again the next day.
 
 **Remove:** open Windows Settings, then Apps, find Arvox and choose Uninstall. It deletes the app, your settings and your saved keys.
 
