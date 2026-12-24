@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Turns Hindi script into everyday Roman spelling, without any AI. Used so Hindi script never reaches the user."""
 import re
 

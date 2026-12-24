@@ -1,10 +1,10 @@
 {
- "version": "0.5.3",
- "size": 23761976,
- "sha256": "e267b398a515d82b4fb36f82f4e135d3ecc32ef86e2066c0ee91c88ca6c9f20c",
+ "version": "0.5.6",
+ "size": 23777231,
+ "sha256": "e71343ed1d290f2894764030835d0a9e24f6cfc1a9e2f23a9ee39812d2c073d2",
  "news": [
-  "On YouTube, just say a name: \"CarryMinati\"",
-  "Videos open in the same tab, not a new one",
-  "Chrome comes to the front if it is already open"
+  "Shortcuts are now just two keys, and you choose them",
+  "Arvox knows by itself when to type and when to act",
+  "A cleaner, simpler look"
  ]
 }

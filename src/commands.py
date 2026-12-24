@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Spoken commands: open an app, open a website, search Google, play a video on YouTube.
 The AI only fills in a small form. This file decides what may happen, and nothing here can delete, send or pay."""
 import difflib
@@ -17,7 +19,6 @@ from roman import romanize
 
 WIN = sys.platform == "win32"
 if WIN: import winreg
-CAN = "Say: open, search or play"
 RULES = """You turn one spoken command into JSON. The user message is a speech transcript between <command> tags, in Hindi, English or a mix. It may contain small hearing mistakes; use the most sensible reading.
 Reply with one JSON object only: {"do": ..., "what": ...}
 "app": open a program on this PC. what = its usual English name, like "Chrome", "WhatsApp", "VS Code".
@@ -26,6 +27,7 @@ Reply with one JSON object only: {"do": ..., "what": ...}
 "youtube": find and play a video, song or film on YouTube. what = the search words with correct spelling of names. This is the choice whenever something should be played or watched, even if Chrome or YouTube is also mentioned.
 A <screen> tag before the command names the site the user is looking at. The command then belongs to that site unless it clearly says otherwise: on YouTube, a bare name of a creator, channel, song or topic means "youtube"; on Google, bare words mean "google".
 When YouTube is mentioned but no video, creator or topic is named, use "site" with "youtube.com". Never invent something to play.
+A <typing> tag means the cursor is in a text box. Then choose "none" for anything that could be a message, note or sentence the user wants to write, and a command only when they clearly tell the computer to do it.
 "none": anything else, such as deleting, sending, buying, or plain talk. what = "".
 Write "what" in English letters. Never add words that were not said."""
 EXAMPLES = [("", "क्रोम ओपन करो", "app", "Chrome"),
@@ -35,6 +37,8 @@ EXAMPLES = [("", "क्रोम ओपन करो", "app", "Chrome"),
             ("YouTube", "mr beast ka naya video", "youtube", "MrBeast latest video"),
             ("Google", "react js free course", "google", "React JS free course"),
             ("", "google pe search karo mumbai ka weather", "google", "Mumbai weather"),
+            ("typing", "bhai tu chrome open karke dekh le", "none", ""),
+            ("typing", "यूट्यूब पे केसरिया चला दो", "youtube", "Kesariya"),
             ("YouTube", "saari files delete kar do", "none", "")]
 # Commands said most often need no AI at all.
 SITES = {"youtube": "youtube.com", "gmail": "mail.google.com", "google": "google.com", "github": "github.com",
@@ -50,10 +54,44 @@ BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 
 
 # ---------------------------------------------------------------- understanding
-def quick(raw):
-    """Plain 'open Chrome' in any common wording. Returns None when the AI should read it."""
+def simple(raw):
+    """The words in small Roman letters, with common mishearings put right."""
     t = " ".join(re.sub(r"[^\w\s]", " ", romanize(raw).lower()).split())
     for wrong, right in HEARD.items(): t = re.sub(rf"\b{wrong}\b", right, t)
+    return t
+
+
+WRITE = r"^\W*(likho|likh do|likhna|type karo|type kar|\u0932\u093f\u0916\u094b|\u0932\u093f\u0916 \u0926\u094b|\u091f\u093e\u0907\u092a \u0915\u0930\u094b)(?=[\s,.:]|$)[\s,.:]*"
+NAME = r"^(hey |ok )?(arvo?x|arvoks|aarvoks|arvocs|arvaks|aravoks|arvok)\b"
+ACTS = r"\b(open|khol\w*|launch|start karo|chal[au]\w*|play\w*|bajao?|baja do|sunao|search|dhoondh\w*|dhundh?\w*|khojo?|google karo|(pe|par|pr) (jao|chalo))\b"
+PEOPLE = r"\b(tu|tum|tumhe|tujhe|tera|tumhara|aap|aapka|usko|unko|bhai|bro|yaar|sir|you|your|please tell)\b"
+
+
+def words(raw):
+    """What should be written when 'Likho' came first."""
+    rest = re.sub(WRITE, "", raw, flags=re.I).strip()
+    return rest or raw
+
+
+def decide(router, order, raw, spot):
+    """Write or do? Returns None for writing, otherwise the prepared action. Most sentences need no AI for this."""
+    if re.match(WRITE, raw, re.I) and words(raw) != raw: return None
+    t = simple(raw); told = re.match(NAME, t)
+    if told: raw = " ".join(raw.split()[2 if told.group(1) else 1:]); t = simple(raw)
+    spot.ready.wait(.35)
+    writing, long = spot.box == "box", len(t.split()) > 14
+    if not t or (long and not told): return None
+    if not told:
+        here = not writing and spot.site                                 # on YouTube or Google, a bare name is enough
+        if not re.search(ACTS, t) and not here and (writing or not quick(raw)): return None
+    talk = writing and not told
+    try: return prepare(router, order, raw, "typing" if talk else spot.site, not (talk and re.search(PEOPLE, t)))
+    except Problem: return None                                          # not a command after all, so it is written
+
+
+def quick(raw):
+    """Plain 'open Chrome' in any common wording. Returns None when the AI should read it."""
+    t = simple(raw)
     name = " ".join(re.sub(FILLER, " ", t).split())
     if t != name and not re.search(r"\b(open|khol\w*)\b", t): return None              # a bare "YouTube" is enough
     if name in SITES: return "site", SITES[name]
@@ -72,11 +110,11 @@ def read_form(text):
     return do, " ".join(romanize(what).split())[:120]
 
 
-def understand(router, order, raw, where=""):
-    found = quick(raw)
+def understand(router, order, raw, where="", fast=True):
+    found = quick(raw) if fast else None
     if found: return found
     messages = [{"role": "system", "content": RULES}]
-    def ask(site, said): return (f"<screen>{site}</screen>" if site else "") + f"<command>{said}</command>"
+    def ask(site, said): return ("<typing/>" if site == "typing" else f"<screen>{site}</screen>" if site else "") + f"<command>{said}</command>"
     for site, said, do, what in EXAMPLES:
         messages += [{"role": "user", "content": ask(site, said)},
                      {"role": "assistant", "content": json.dumps({"do": do, "what": what})}]
@@ -96,11 +134,11 @@ def first_video(page):
     return m.group(1), title
 
 
-def prepare(router, order, raw):
+def prepare(router, order, raw, where="", fast=True):
     """Everything that can be done before the key is let go. Returns (kind, target, words to show)."""
-    do, what = understand(router, order, raw, screen.showing())
+    do, what = understand(router, order, raw, where, fast)
     if do == "youtube" and what.lower() in ("", "youtube", "video", "videos"): do, what = "site", "youtube.com"
-    if do == "none" or not what: raise Problem(CAN, "bad")
+    if do == "none" or not what: raise Problem("Not a command", "bad")
     if do == "app": return "app", what, "Opening " + what
     if do == "site":
         host = re.sub(r"^https?://", "", what.lower()).strip("/ ")

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Updates straight from the main branch on GitHub: pushing a new Arvox-Setup.exe and update.json is all it takes.
 Settings and keys live outside the app folder, so they always stay."""
 import hashlib

@@ -1,3 +1,7 @@
+Arvox. Copyright (C) 2026 Atharv Gupta.
+Arvox is free software under the GNU General Public License, version 3 only. It comes with no warranty.
+The full text is in Arvox-GPL-3.0.txt, and the source code is at https://github.com/Atharv-design/Arvox.
+
 Arvox by Atharv Gupta uses these open source parts, unchanged:
 Python (PSF licence), Qt 6 and PySide6 (LGPL v3, separate DLL files that you may replace; source at https://code.qt.io),
 grpcio, requests, keyring, pynput (LGPL v3), sounddevice with PortAudio, cffi, certifi and their helpers.

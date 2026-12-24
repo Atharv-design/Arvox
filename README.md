@@ -33,7 +33,7 @@ It takes about two minutes, and you only do it once.
 > [!NOTE]
 > Windows may say "Windows protected your PC". That appears because Arvox is new and not signed yet. Click **More info**, then **Run anyway**. The full code is right here if you want to check it first.
 
-### 2. Turn on your mic
+### 2. Turn on your microphone
 
 Click **Turn on** and say hello. When the bars dance, your mic works.
 
@@ -56,14 +56,14 @@ Free keys have daily limits. Add two or three, and Arvox moves to the next one w
 
 ### 4. Say something
 
-Click in the box, hold **Ctrl + Shift + Space**, speak, and let go. That's it, you're ready.
+Click in the box, hold **Ctrl + Space**, speak, and let go. That's it, you're ready.
 
-<img src="assets/step-3-speak.png" width="520" alt="Step 3: Hold Ctrl + Shift + Space and speak, with the finished text in the box">
+<img src="assets/step-3-speak.png" width="520" alt="Step 3: Hold Ctrl + Space and speak, with the finished text in the box">
 
 ## 🎤 Use it
 
 1. **Click** where you want to write.
-2. **Hold Ctrl + Shift + Space** and wait for the bars.
+2. **Hold Ctrl + Space** and wait for the bars.
 3. **Talk** the way you normally do.
 4. **Let go.** Your words appear.
 
@@ -78,7 +78,11 @@ The little pill at the bottom of your screen is Arvox.
 
 ## 🪄 Say it, and Arvox does it
 
-Hold **Ctrl + Shift + A**, say what you want, and let go.
+Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox works out whether to write or to act.
+
+- **Cursor in a text box?** Arvox writes. A clear command like *"Chrome kholo"* still works.
+- **No text box?** Say what you want and it happens.
+- **It guessed wrong?** Start with *"Likho"* to always write, or with *"Arvox"* to always act.
 
 | Say something like | And this happens |
 |---|---|
@@ -113,9 +117,9 @@ Boss always writes English, so you can speak Hinglish and send a polished Englis
 
 Open **Preferences** to:
 
-- **Pick a shortcut.** Choose a suggestion, or press **Change** and make your own. Start with Ctrl or Shift, then press almost any key, like `Ctrl + Shift + D` or `Ctrl + F8`.
+- **Pick a shortcut.** Choose a suggestion, or press **Change** and make your own. It is always two keys: Ctrl or Shift, then almost any other key, like `Ctrl + D` or `Shift + F8`.
 - **Choose Hinglish or English.**
-- **Add names** Arvox should spell correctly.
+- **Add custom words**, like names Arvox should spell correctly.
 
 <img src="assets/preferences.png" width="420" alt="The Preferences page with shortcut, language, style and switches">
 
@@ -178,3 +182,18 @@ python src/arvox.py
 ```
 
 </details>
+
+## 📜 License
+
+Copyright © 2026 Atharv Gupta. Arvox is free software under the [GNU GPL v3.0](LICENSE), with no warranty.
+
+- **You may** use it, study it, change it and share it.
+- **If you share your own version,** keep the copyright notice, say what you changed, and share its full source code under the same license.
+- **The name and logo are not included.** Please give your version its own. The rules are in [TRADEMARK.md](TRADEMARK.md).
+
+> [!IMPORTANT]
+> Sharing Arvox without following these terms is copyright infringement. I report it, including with DMCA takedown requests to GitHub and other hosts.
+
+Found a security problem? See [SECURITY.md](SECURITY.md). Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Arvox also uses other open source parts, listed in [licenses](licenses/README.txt).

@@ -1,5 +1,8 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Microphone: opens only while it is needed, keeps audio in memory only."""
 import math
+import threading
 import time
 from array import array
 
@@ -11,16 +14,19 @@ BLOCK = 480            # 30 ms
 
 class Recorder:
     def __init__(self):
-        self.level, self.speaking, self.live = 0.0, False, False
+        self.level, self.speaking, self.live, self.closing = 0.0, False, False, None
 
     def start(self):
         self.data, self.heard, self.last, self.floor = [], 0, 0, None
         self.level, self.speaking, self.live = 0.0, False, False
+        if self.closing: self.closing.join()                   # never open and close at the same moment
+        data = self.data
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", latency="low",
-                                        blocksize=BLOCK, callback=self._block)
+                                        blocksize=BLOCK, callback=lambda *block: self._block(data, *block))
         self.stream.start()
 
-    def _block(self, raw, frames, when, status):
+    def _block(self, data, raw, frames, when, status):
+        if data is not self.data: return                       # the last sounds of an earlier recording
         raw = bytes(raw)
         self.data.append(raw)
         self.live = True
@@ -44,11 +50,16 @@ class Recorder:
         while time.time() < end and self.silence() < .15: time.sleep(.01)
 
     def stop(self):
-        try:
-            self.stream.stop(); self.stream.close()
-        finally:
-            self.level, self.speaking, self.live = 0.0, False, False
-        return louder(b"".join(self.data)), self.heard >= 5      # at least 150 ms of voice
+        """Hands over the sound at once. Closing the microphone takes Windows a moment, so that happens on the side."""
+        stream, data, heard = self.stream, self.data, self.heard
+        self.data = []
+
+        def close():
+            try: stream.stop(); stream.close()
+            except Exception: pass                                 # it was already gone
+        self.closing = threading.Thread(target=close); self.closing.start()
+        self.level, self.speaking, self.live = 0.0, False, False
+        return louder(b"".join(data)), heard >= 5                  # at least 150 ms of voice
 
 
 def louder(pcm):

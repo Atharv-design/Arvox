@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Copies the finished installer to the top folder and describes it in update.json. Pushing both reaches every user."""
 import hashlib
 import json

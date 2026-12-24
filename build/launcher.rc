@@ -8,6 +8,7 @@ BEGIN
   VALUE "CompanyName", "Atharv Gupta"
   VALUE "FileDescription", "Arvox"
   VALUE "ProductName", "Arvox"
+  VALUE "LegalCopyright", "(C) 2026 Atharv Gupta, GPL-3.0"
   VALUE "FileVersion", VER_TEXT
   VALUE "ProductVersion", VER_TEXT
  END END

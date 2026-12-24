@@ -1,5 +1,19 @@
 # What's new in Arvox
 
+## 0.5.6
+- Shortcuts are now just two keys, and you choose them
+- Arvox knows by itself when to type and when to act
+- A cleaner, simpler look
+
+## 0.5.5
+- One key for everything: typing and commands
+- Arvox knows by itself when to write and when to act
+- Text appears a little faster after you let go
+
+## 0.5.4
+- Arvox is now officially open source, under GPL-3.0
+- See the license and copyright in About
+
 ## 0.5.3
 - On YouTube, just say a name: "CarryMinati"
 - Videos open in the same tab, not a new one

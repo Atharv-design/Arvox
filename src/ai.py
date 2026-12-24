@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Arvox AI engine: finds each provider's models by itself and falls back when one fails."""
 import base64
 import io

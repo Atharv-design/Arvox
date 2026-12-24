@@ -1,3 +1,5 @@
+; Copyright (C) 2026 Atharv Gupta
+; SPDX-License-Identifier: GPL-3.0-only
 Unicode true
 SetCompressor /SOLID lzma
 !include MUI2.nsh
@@ -17,7 +19,7 @@ VIAddVersionKey ProductName "Arvox"
 VIAddVersionKey CompanyName "Atharv Gupta"
 VIAddVersionKey FileDescription "Arvox Setup"
 VIAddVersionKey FileVersion "${VERSION}"
-VIAddVersionKey LegalCopyright "Atharv Gupta"
+VIAddVersionKey LegalCopyright "(C) 2026 Atharv Gupta, GPL-3.0"
 !define MUI_ICON "../assets/arvox.ico"
 !define MUI_UNICON "../assets/arvox.ico"
 !define MUI_BGCOLOR "FCF5EC"

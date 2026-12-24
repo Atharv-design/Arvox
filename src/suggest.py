@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Sends a suggestion to Atharv, through the user's own email app.
 On Atharv's PC a private key file lets it go out directly. That file is outside the project, so it is never on GitHub."""
 import os
@@ -25,7 +27,7 @@ def send(name, text):
         r = requests.post("https://api.resend.com/emails", timeout=12, allow_redirects=False, headers={"Authorization": "Bearer " + key},
                           json={"from": "Arvox <onboarding@resend.dev>", "to": [EMAIL], "subject": f"Arvox suggestion from {name}",
                                 "text": f"{text[:1000]}\n\nFrom: {name}"})
-    except (requests.RequestException, ValueError): return "No internet, or the key file is wrong."
+    except (requests.RequestException, ValueError): return "No internet, or a wrong key file."
     if r.status_code == 200: return "sent"
-    return {401: "Resend did not accept the key.", 403: "Resend only mails the address of its own account.",
+    return {401: "Resend did not accept the key.", 403: "Resend: wrong account email.",
             429: "Resend's limit is reached, try later."}.get(r.status_code, f"Resend said {r.status_code}.")

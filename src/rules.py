@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """How Arvox turns a raw transcript into clean Hinglish or English."""
 import re
 

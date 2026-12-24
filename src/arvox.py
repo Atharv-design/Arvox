@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Arvox by Atharv Gupta. Hold a key, speak, release: clean text lands at your cursor."""
 import ctypes
 import json
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFrame,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import commands
+import screen
 import shortcut
 import suggest
 import update
@@ -32,9 +35,10 @@ from update import VERSION, UpdateError
 
 APP, PORT, MAX_SECONDS = "Arvox", 47811, 120
 GITHUB = "https://github.com/Atharv-design/Arvox"
-STORY = ["I'm a growing developer, and I made Arvox free so that nobody has to pay for voice typing.",
-         "If it helps you, please give it a star on GitHub. It takes a few seconds, helps more people find my work, "
-         "and means a lot to me.",
+LICENSE = GITHUB + "/blob/main/LICENSE"
+STORY = ["I'm a growing developer, and I built Arvox so that nobody has to pay for voice typing.",
+         "If Arvox saves you some time or money, please give it a star. When you are just starting out, that recognition "
+         "means a lot, and it helps more people find my work.",
          "I will keep building more software like this that saves people money. Thank you for being here early."]
 WIN = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,13 +46,13 @@ FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.l
 CONFIG = os.path.join(FOLDER, "settings.json")
 CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE5D8"
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
-DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "do_key": shortcut.COMMANDS[0], "language": "Hinglish", "style": "Clean",
+DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
             "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True}
 NAMES = {"Google": "Google AI"}
 TABS = ["Set up", "Commands", "Preferences", "About"]
-SAY = [("Open any app", "\u201cChrome kholo\u201d"), ("Play a video", "\u201cYouTube par Kesariya chala do\u201d"),
-       ("Open a website", "\u201cGitHub open karo\u201d"), ("Search Google", "\u201cMumbai ka weather search karo\u201d")]
+SAY = [("\u201cOpen Chrome\u201d", "Opens any app"), ("\u201cPlay Kesariya\u201d", "Plays it on YouTube"),
+       ("\u201cSearch Mumbai weather\u201d", "Searches Google"), ("\u201cOpen GitHub\u201d", "Opens a website")]
 
 
 # ---------------------------------------------------------------- settings
@@ -63,9 +67,7 @@ def load_config():
     if cfg["language"] not in LANGS: cfg["language"] = "Hinglish"
     if cfg["style"] not in STYLES: cfg["style"] = "Clean"
     if not (isinstance(cfg["later"], list) and len(cfg["later"]) == 2 and isinstance(cfg["later"][1], (int, float))): cfg["later"] = ["", 0]
-    if not shortcut.parse(cfg["hotkey"]): cfg["hotkey"] = shortcut.SUGGESTED[0]      # also moves old single keys over
-    if not shortcut.parse(cfg["do_key"]) or cfg["do_key"] == cfg["hotkey"]:
-        cfg["do_key"] = next(k for k in shortcut.COMMANDS if k != cfg["hotkey"])
+    if not shortcut.parse(cfg["hotkey"]): cfg["hotkey"], cfg["moved"] = shortcut.SUGGESTED[0], True      # one key or three keys, from older versions
     return cfg
 
 
@@ -449,7 +451,7 @@ class Pill(QWidget):
         p.setPen(Qt.NoPen); p.setBrush(QColor(225, 106, 50, 255 if self.calm else int(175 + 80 * math.sin(t * 5))))
         p.drawEllipse(QPointF(box.left() + 18, y), 4, 4)            # recording light
         for i, v in enumerate(self.wave):
-            c = QColor((GREEN if self.app.mode == "do" else LOGO) if v else "#E3CDBB"); half = v * 13
+            c = QColor(LOGO if v else "#E3CDBB"); half = v * 13
             p.setPen(QPen(c, 3.4, Qt.SolidLine, Qt.RoundCap)); bx = self.bar_x(x - 5, i)
             p.drawLine(QPointF(bx, y - half), QPointF(bx, y + half + .01))
         s = int(t - self.app.held_at)
@@ -566,7 +568,7 @@ class Window(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.check_id, self.mic_test, self.catching = 0, None, "hotkey"
+        self.check_id, self.mic_test = 0, None
         self.setWindowTitle(APP); self.setStyleSheet(f"Window {{ background: {CREAM}; }}")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setFixedWidth(468)
@@ -581,9 +583,9 @@ class Window(QWidget):
         top.addWidget(self.tabs); out.addLayout(top)
         self.pages = QStackedWidget(); out.addWidget(self.pages)
         self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.do_page()); self.pages.addWidget(self.prefs_page()); self.pages.addWidget(self.about_page())
-        self.main = MainButton("Start using Arvox", self.main_clicked); out.addWidget(self.main)
+        self.main = MainButton("Done", self.main_clicked); out.addWidget(self.main)
         row = QHBoxLayout(); row.setContentsMargins(4, 0, 4, 0)
-        star = button("\u2605  Star on GitHub", "link", lambda: webbrowser.open(GITHUB)); star.setToolTip(GITHUB)
+        star = self.star = button("\u2605  Star on GitHub", "link", lambda: webbrowser.open(GITHUB)); star.setToolTip(GITHUB)
         row.addWidget(star); row.addStretch()
         self.ver = button("", "link", lambda: app.look_for_update(True)); self.ver.setToolTip("Check for updates")
         row.addWidget(self.ver); out.addLayout(row)
@@ -598,15 +600,15 @@ class Window(QWidget):
         c = Card(); row = QHBoxLayout(); row.setSpacing(11)
         self.s1 = Step(1); row.addWidget(self.s1)
         words = QVBoxLayout(); words.setSpacing(0)
-        words.addWidget(label("Turn on your mic", 15, 800))
-        self.mic_text = label("It listens only while you hold your key.", 13, 400, SOFT, True); words.addWidget(self.mic_text)
+        words.addWidget(label("Microphone", 15, 800))
+        self.mic_text = label("Listens only while you hold the shortcut.", 13, 400, SOFT, True); words.addWidget(self.mic_text)
         row.addLayout(words, 1)
         self.wave = Logo(34, tile=False); self.wave.wave = [.06] * 5; self.wave.hide(); row.addWidget(self.wave)
         self.mic_btn = button("Turn on", "soft", self.try_mic); row.addWidget(self.mic_btn)
         c.box.addLayout(row); col.addWidget(c)
 
         c = Card(9); row = QHBoxLayout(); row.setSpacing(11)
-        self.s2 = Step(2); row.addWidget(self.s2); row.addWidget(label("Add your AI key", 15, 800)); row.addStretch()
+        self.s2 = Step(2); row.addWidget(self.s2); row.addWidget(label("AI key", 15, 800)); row.addStretch()
         self.get = button("Get a free key", "link", lambda: webbrowser.open(PROVIDERS[self.app.cfg["provider"]]["keys"]))
         row.addWidget(self.get); c.box.addLayout(row)
         self.prov = Chips(list(PROVIDERS), self.app.cfg["provider"], self.pick_provider, 12); c.box.addWidget(self.prov)
@@ -631,29 +633,21 @@ class Window(QWidget):
         self.s3 = Step(3); row.addWidget(self.s3)
         self.try_text = label("", 15, 800); row.addWidget(self.try_text); row.addStretch(); c.box.addLayout(row)
         self.trial = QPlainTextEdit(); self.trial.setFont(font(14)); self.trial.setFixedHeight(66)
-        self.trial.setPlaceholderText("Click here first. Your words will appear here.")
+        self.trial.setPlaceholderText("Click here to try it.")
         self.trial.setTabChangesFocus(True); c.box.addWidget(self.trial); col.addWidget(c)
         col.addStretch()
         return page
 
     # -- page 2
     def do_page(self):
-        cfg = self.app.cfg
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(10); c.box.addWidget(label("Say it, and Arvox does it", 16, 800))
-        c.box.addWidget(label("Hold this shortcut, say what you want, then let go.", 13, 400, SOFT, True))
-        row = QHBoxLayout(); row.addWidget(label("Hold to command", 14, 600)); row.addStretch()
-        self.do_hot = label(cfg["do_key"], 14, 800); row.addWidget(self.do_hot)
-        self.do_change = button("Change", "soft", lambda: self.catch_key("do_key")); row.addWidget(self.do_change); c.box.addLayout(row)
-        self.do_chips = Chips(shortcut.COMMANDS, cfg["do_key"], lambda v: self.set_hotkey(v, "do_key"), 12); c.box.addWidget(self.do_chips)
-        self.do_text = label("", 12, 400, SOFT, True); self.do_text.hide(); c.box.addWidget(self.do_text)
-        col.addWidget(c)
-        c = Card(12); c.box.addWidget(label("Things you can say", 14, 600))
-        for what, words in SAY:
-            row = QHBoxLayout(); row.addWidget(label(what, 13, 400, SOFT)); row.addStretch(); row.addWidget(label(words, 13, 600)); c.box.addLayout(row)
-        col.addWidget(c)
-        c = Card(4); c.box.addWidget(label("It only opens, searches and plays", 14, 600))
-        c.box.addWidget(label("Commands can never delete, send or buy anything.", 13, 400, SOFT, True)); col.addWidget(c)
+        c = Card(13); c.box.addWidget(label("Voice commands", 16, 800))
+        self.one_key = label("", 13, 400, SOFT); c.box.addWidget(self.one_key)
+        for words, what in SAY:
+            row = QHBoxLayout(); row.addWidget(label(words, 14, 600)); row.addStretch(); row.addWidget(label(what, 13, 400, SOFT)); c.box.addLayout(row)
+        c.box.addWidget(label("Hinglish works too, like \u201cChrome kholo\u201d.", 13, 400, SOFT)); col.addWidget(c)
+        c = Card(6); c.box.addWidget(label("Anything else is typed for you", 14, 600))
+        c.box.addWidget(label("To type a sentence that sounds like a command, begin with \u201cLikho\u201d.", 13, 400, SOFT, True)); col.addWidget(c)
         col.addStretch()
         return page
 
@@ -662,12 +656,12 @@ class Window(QWidget):
         cfg, app = self.app.cfg, self.app
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
         c = Card(10)
-        row = QHBoxLayout(); row.addWidget(label("Hold to talk", 14, 600)); row.addStretch()
+        row = QHBoxLayout(); row.addWidget(label("Shortcut", 14, 600)); row.addStretch()
         self.hot = label(cfg["hotkey"], 14, 800); row.addWidget(self.hot)
         self.change = button("Change", "soft", self.catch_key); row.addWidget(self.change); c.box.addLayout(row)
         self.hot_chips = Chips(shortcut.SUGGESTED, cfg["hotkey"], self.set_hotkey, 12); c.box.addWidget(self.hot_chips)
         self.hot_text = label("", 12, 400, SOFT, True); self.hot_text.hide(); c.box.addWidget(self.hot_text)
-        row = QHBoxLayout(); row.addWidget(label("I speak", 14, 600)); row.addStretch()
+        row = QHBoxLayout(); row.addWidget(label("Language", 14, 600)); row.addStretch()
         lang = Chips(list(LANGS), cfg["language"], lambda v: app.put(language=v)); lang.setFixedWidth(200)
         row.addWidget(lang); c.box.addLayout(row)
         col.addWidget(c)
@@ -675,15 +669,15 @@ class Window(QWidget):
         c = Card(10); row = QHBoxLayout(); row.addWidget(label("Writing style", 14, 600)); row.addStretch()
         self.style_text = label("", 12, 400, SOFT); row.addWidget(self.style_text); c.box.addLayout(row)
         self.style_chips = Chips(STYLES, cfg["style"], self.pick_style); c.box.addWidget(self.style_chips)
-        c.box.addWidget(label("Names and words you use", 14, 600))
-        words = QLineEdit(cfg["words"]); words.setFont(font(13)); words.setPlaceholderText("Names, brands, places")
+        c.box.addWidget(label("Custom words", 14, 600))
+        words = QLineEdit(cfg["words"]); words.setFont(font(13)); words.setPlaceholderText("Names and brands Arvox should spell correctly")
         words.setMaxLength(400); words.textEdited.connect(lambda v: app.put(words=v.strip())); c.box.addWidget(words)
         col.addWidget(c)
 
         c = Card(11)
         for text, on, change in [
-                ("If a key fails, use my other keys", cfg["backup"], lambda v: app.put(backup=v)),
-                ("Open Arvox when Windows starts", starts_with_windows(), lambda v: starts_with_windows(v))]:
+                ("Switch to a backup key when one fails", cfg["backup"], lambda v: app.put(backup=v)),
+                ("Start with Windows", starts_with_windows(), lambda v: starts_with_windows(v))]:
             row = QHBoxLayout(); row.addWidget(label(text, 14, 400)); row.addStretch()
             row.addWidget(Switch(on, text, change)); c.box.addLayout(row)
         col.addWidget(c)
@@ -701,36 +695,38 @@ class Window(QWidget):
     # -- page 4
     def about_page(self):
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(8); c.box.addWidget(label("Hi, I'm Atharv.", 18, 800))
+        c = Card(8); c.box.addWidget(label("Hi, I'm Atharv.", 16, 800))
         for text in STORY:
             t = label(text, 13, 400, INK, True); c.box.addWidget(t)
         c.box.addWidget(button("\u2605  Star Arvox on GitHub", "soft", lambda: webbrowser.open(GITHUB), 14, 800))
         col.addWidget(c)
 
-        c = Card(8); c.box.addWidget(label("What should I make free next?", 16, 800))
-        self.idea_text = label("Which paid app do you wish was free?", 13, 400, SOFT); c.box.addWidget(self.idea_text)
+        c = Card(8); c.box.addWidget(label("What should be free next?", 16, 800))
         self.who = QLineEdit(); self.who.setFont(font(13)); self.who.setPlaceholderText("Your name"); self.who.setMaxLength(60)
-        self.idea = QPlainTextEdit(); self.idea.setFont(font(13)); self.idea.setFixedHeight(64); self.idea.setTabChangesFocus(True)
-        self.idea.setPlaceholderText("Your suggestion"); c.box.addWidget(self.who); c.box.addWidget(self.idea)
+        self.idea = QPlainTextEdit(); self.idea.setFont(font(13)); self.idea.setFixedHeight(52); self.idea.setTabChangesFocus(True)
+        self.idea.setPlaceholderText("A paid app you would like for free"); c.box.addWidget(self.who); c.box.addWidget(self.idea)
         row = QHBoxLayout(); mail = button(suggest.EMAIL, "link", lambda: webbrowser.open(suggest.mail_link()), 12)
-        mail.setToolTip("Write to Atharv"); row.addWidget(mail); row.addStretch()
+        mail.setToolTip("Write to Atharv"); row.addWidget(mail); self.mail = mail
+        self.idea_text = label("", 12, 400, SOFT); self.idea_text.hide(); row.addWidget(self.idea_text); row.addStretch()
         self.send = button("Send", "soft", self.send_idea, 13, 800); self.send.setMinimumWidth(96); row.addWidget(self.send); c.box.addLayout(row)
-        col.addWidget(c); col.addStretch()
+        col.addWidget(c)
+        col.addWidget(button("\u00a9 2026 Atharv Gupta. Free and open source, GPL-3.0", "link", lambda: webbrowser.open(LICENSE), 11), 0, Qt.AlignHCenter)
+        col.addStretch()
         return page
 
     def send_idea(self):
         name, text = self.who.text().strip(), self.idea.toPlainText().strip()[:1000]
 
         def tell(words, color=SOFT):
-            self.idea_text.setText(words); self.idea_text.setStyleSheet(f"color: {color};")
-        if not name or len(text) < 3: tell("Add your name and a suggestion first.", RED); return
+            self.idea_text.setText(words); self.idea_text.setStyleSheet(f"color: {color};"); self.mail.hide(); self.idea_text.show()
+        if not name or len(text) < 3: tell("Add your name and a suggestion.", RED); return
         self.send.setEnabled(False); self.send.setText("Sending...")
 
         def done(result):
             self.send.setEnabled(True); self.send.setText("Send")
             if result == "sent": self.idea.clear(); tell(f"Sent. Thank you, {name}!", GREEN)
             elif result != "mail": tell(result, RED)
-            else: webbrowser.open(suggest.mail_link(name, text)); tell("Your email app is opening. Press send there.")
+            else: webbrowser.open(suggest.mail_link(name, text)); tell("Press send in your email app.")
 
         def run():
             result = suggest.send(name, text)
@@ -740,6 +736,7 @@ class Window(QWidget):
     # -- behaviour
     def show_tab(self, name):
         self.pages.setCurrentIndex(TABS.index(name)); self.end_catch(); self.refresh()
+        self.star.setVisible(name != "About")                 # that page has its own star button
         page = self.pages.currentWidget(); fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
         glide(fade, b"opacity", 0.0, 1.0, 200).finished.connect(lambda: page.setGraphicsEffect(None))
 
@@ -752,7 +749,7 @@ class Window(QWidget):
         self.ver.setText(note or f"Version {VERSION}")
         self.news_text.setText(f"Arvox {new['version']} is ready." if new else "Get a popup when new features are out.")
         self.look.setText("See update" if new else "Check now")
-        if not self.main.busy: self.main.show_progress(f"Update to Arvox {new['version']}" if new else "Start using Arvox", 0, False)
+        if not self.main.busy: self.main.show_progress(f"Update to Arvox {new['version']}" if new else "Done", 0, False)
 
     # -- models
     def show_models(self):
@@ -799,17 +796,17 @@ class Window(QWidget):
         cfg = self.app.cfg
         self.s1.set(cfg["mic_ok"] and not mic_blocked()); self.s2.set(bool(providers(cfg)))
         self.try_text.setText(f"Hold {cfg['hotkey']} and speak")
-        self.hot_chips.paint(cfg["hotkey"]); self.do_chips.paint(cfg["do_key"]); self.style_chips.paint(cfg["style"]); self.style_hint(cfg["style"])
+        self.hot_chips.paint(cfg["hotkey"]); self.style_chips.paint(cfg["style"]); self.style_hint(cfg["style"])
         if not self.app.keys.capture:
-            self.hot.setText(cfg["hotkey"]); self.do_hot.setText(cfg["do_key"])
-            self.hot_hint("", SOFT, "do_key"); self.hot_hint("", SOFT, "hotkey")
+            self.hot.setText(cfg["hotkey"]); self.hot_hint()
+        self.one_key.setText(f"Hold {cfg['hotkey']} and say:")
         if self.s1.done and not self.mic_test:
-            self.mic_text.setText("Your mic works."); self.mic_btn.setText("Test")
+            self.mic_text.setText("Working"); self.mic_btn.setText("Test")
         for n, b in self.prov.items.items(): b.setText(NAMES.get(n, n) + (" \u2022" if get_key(n) else ""))
 
     def style_hint(self, name):
-        self.style_text.setText({"Chill": "all lowercase, like a chat message", "Clean": "Your own words, neat punctuation.",
-                                 "Boss": "Hinglish in, professional English out."}[name])
+        self.style_text.setText({"Chill": "All lowercase, for chats", "Clean": "Your words, with punctuation",
+                                 "Boss": "Professional English"}[name])
 
     def pick_style(self, name): self.app.put(style=name); self.style_hint(name)
 
@@ -894,38 +891,25 @@ class Window(QWidget):
         threading.Thread(target=run, daemon=True).start()
 
     # -- shortcut
-    def hot_parts(self, which=""):
-        """(shortcut text, hint, chips, Change button) of the typing or the command shortcut."""
-        if (which or self.catching) == "do_key": return self.do_hot, self.do_text, self.do_chips, self.do_change
-        return self.hot, self.hot_text, self.hot_chips, self.change
+    def hot_hint(self, text="", color=SOFT):
+        self.hot_text.setText(text); self.hot_text.setVisible(bool(text)); self.hot_text.setStyleSheet(f"color: {color};")
 
-    def hot_hint(self, text="", color=SOFT, which=""):
-        t = self.hot_parts(which)[1]
-        t.setText(text); t.setVisible(bool(text)); t.setStyleSheet(f"color: {color};")
+    def set_hotkey(self, text): self.end_catch(); self.app.put(hotkey=text); self.app.keys.set(text); self.refresh()
 
-    def set_hotkey(self, text, which="hotkey"):
-        self.end_catch(); self.catching = which
-        if text == self.app.cfg["do_key" if which == "hotkey" else "hotkey"]:
-            self.refresh(); self.hot_hint(f"{text} is already your other shortcut.", RED); return False
-        self.app.put(**{which: text}); self.app.keys.set(self.app.cfg["hotkey"], self.app.cfg["do_key"]); self.refresh()
-        return True
-
-    def catch_key(self, which="hotkey"):
+    def catch_key(self):
         if self.app.keys.capture: self.end_catch(); self.refresh(); return
-        self.catching = which; hot, _, chips, change = self.hot_parts()
-        self.app.keys.capture = True; chips.paint(""); change.setText("Cancel")
-        hot.setText("Press keys..."); self.hot_hint("Hold Ctrl or Shift, then press any key.")
+        self.app.keys.capture = True; self.hot_chips.paint(""); self.change.setText("Cancel")
+        self.hot.setText("Press keys..."); self.hot_hint("Two keys: hold Ctrl or Shift, then press another.")
 
-    def end_catch(self): self.app.keys.capture = False; self.change.setText("Change"); self.do_change.setText("Change")
+    def end_catch(self): self.app.keys.capture = False; self.change.setText("Change")
 
-    def trying(self, ctrl, shift):
-        self.hot_parts()[0].setText(shortcut.join(ctrl, shift) + " + ..." if ctrl or shift else "Press keys...")
+    def trying(self, ctrl, shift): self.hot.setText(shortcut.join(ctrl, shift) + " + ..." if ctrl or shift else "Press keys...")
 
     def caught(self, ctrl, shift, vk):
         if vk == shortcut.ESC and not (ctrl or shift): self.end_catch(); self.refresh(); return
         why = shortcut.problem(ctrl, shift, vk)
-        if why: self.hot_parts()[0].setText("Press keys..."); self.hot_hint(why + ".", RED); return
-        if self.set_hotkey(shortcut.join(ctrl, shift, shortcut.key_name(vk)), self.catching): self.hot_hint("Saved. Try it now.", GREEN)
+        if why: self.hot.setText("Press keys..."); self.hot_hint(why + ".", RED); return
+        self.set_hotkey(shortcut.join(ctrl, shift, shortcut.key_name(vk))); self.hot_hint("Saved. Try it now.", GREEN)
 
     def closeEvent(self, e):
         self.end_catch(); self.stop_mic(); self.app.pill.place(); e.accept()
@@ -940,7 +924,7 @@ class Early:
     def __init__(self, heard):
         self.heard, self.done, self.wanted = heard, threading.Event(), False
         self.raw, self.who, self.text, self.why, self.listen, self.clean = "", "", "", "", 0, 0
-        self.plan, self.problem = None, None
+        self.plan = None
 
 
 class Arvox:
@@ -949,14 +933,14 @@ class Arvox:
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
-        self.window, self.mode, self.said = None, "type", ""
+        self.window, self.spot, self.said = None, screen.Spot(False), ""
         self.turn, self.early, self.used, self.no_early = 0, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
         self.router = Router(FOLDER, get_key, lambda: self.cfg["custom_url"],
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
         self.keys_out = keyboard.Controller()
         self.pill = Pill(self); self.pill.show()
-        self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.cfg["do_key"], self.on_key); self.keys.start()
+        self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
@@ -966,6 +950,7 @@ class Arvox:
         if old != VERSION:
             self.put(version=VERSION)
             if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
+        if self.cfg.pop("moved", False): self.put(); self.show("label", f"Your shortcut is now {self.cfg['hotkey']}", 8)
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
         if not quiet or not order: self.open()
@@ -1026,7 +1011,7 @@ class Arvox:
         if self.updating: return
         if not asked:
             version, until = self.cfg["later"]
-            if not new or not self.cfg["notify"] or self.state != "idle" or fullscreen_app(): return
+            if not new or not self.cfg["notify"] or self.state in ("held", "work") or fullscreen_app(): return
             if (version == new["version"] and time.time() < until) or (self.popup and self.popup.isVisible()): return
         if self.popup: self.popup.close()
         self.popup = Popup(self, new) if new else Popup(self, None, note)
@@ -1089,9 +1074,9 @@ class Arvox:
         self.state, self.note = state, note
         self.until = time.time() + seconds if seconds else 0
 
-    def down(self, mode="type"):
+    def down(self):
         if self.state in ("held", "work"): return          # key repeat, or still busy
-        self.mode = mode
+        self.spot = screen.Spot()                          # a new look at where the cursor is
         if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
         if self.window: self.window.stop_mic()
         shortcut.settle()
@@ -1117,7 +1102,7 @@ class Arvox:
 
     def work_ahead(self, cfg, turn):
         """While the key is down, every pause is used to turn the speech so far into text."""
-        rec, order, after, seen, mode = self.rec, providers(cfg), 0, 0, self.mode
+        rec, order, after, seen, spot = self.rec, providers(cfg), 0, 0, self.spot
         here = lambda: self.turn == turn and self.state == "held"
         while here():
             time.sleep(.02)
@@ -1132,12 +1117,8 @@ class Arvox:
                 quiet = here() and rec.heard <= seen + 1
                 if re.search(r"\w", job.raw) and (job.wanted or (quiet and self.allowed("clean", 4))):
                     t = time.time()
-                    if mode == "do":                                       # only prepared here, done at release
-                        try: job.plan = commands.prepare(self.router, order, job.raw)
-                        except Problem as p:
-                            if str(p) != commands.CAN: raise
-                            job.problem = p
-                    else: job.text, job.why = cleanup(self.router, order, job.raw, cfg["style"], cfg["words"])
+                    job.plan = commands.decide(self.router, order, job.raw, spot)      # only prepared here, done at release
+                    if not job.plan: job.text, job.why = cleanup(self.router, order, commands.words(job.raw), cfg["style"], cfg["words"])
                     job.clean = time.time() - t
             except Problem as p:
                 if p.kind == "limit": self.no_early = time.time() + 300
@@ -1162,6 +1143,7 @@ class Arvox:
     def again(self):
         if self.state in ("held", "work") or not self.unsent: return
         self.heard = ""; self.show("work")
+        self.spot = screen.Spot(False)
         threading.Thread(target=self.think, args=(dict(self.cfg), "retry", self.unsent, time.time()), daemon=True).start()
 
     def work(self, cfg, window, keep, t0):
@@ -1193,20 +1175,22 @@ class Arvox:
             if not re.search(r"\w", raw): self.events.put(("quiet", None)); return
             self.events.put(("heard", romanize(raw)))
             t = time.time()
-            if self.mode == "do":
-                if job and job.problem: raise job.problem
-                kind, target, note = (job and job.plan) or commands.prepare(self.router, order, raw)
-                clean = job.clean if job and job.plan else time.time() - t
+            made = job and (job.plan or job.text)
+            plan = job.plan if made else commands.decide(self.router, order, raw, self.spot)
+            if plan:
+                clean = job.clean if made else time.time() - t
                 while shortcut.modifiers_held() and time.time() - t < 3: time.sleep(.01)
-                shortcut.allow_front()
-                commands.run(kind, target, raw)
-                self.events.put(("did", note))
-                self.note_speed(do=1, audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
-                                wait=time.time() - t0, early=bool(job))
-                return
-            if job and job.text: text, why, clean = job.text, job.why, job.clean
+                try:
+                    shortcut.allow_front(); commands.run(plan[0], plan[1], raw)
+                    self.events.put(("did", plan[2]))
+                    self.note_speed(do=1, audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
+                                    wait=time.time() - t0, early=bool(job))
+                    return
+                except Problem:
+                    if self.spot.box != "box": raise                 # in a text box, the words are written instead
+            if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
-                text, why = cleanup(self.router, order, raw, cfg["style"], cfg["words"]); clean = time.time() - t
+                text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
             self.via = NAMES.get(who, who)
             self.events.put(("text", (text, why, window, time.time() - t0)))
             self.note_speed(audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
@@ -1237,10 +1221,11 @@ class Arvox:
         if old.hasImage(): keep.setImageData(old.imageData())
         board.setText(text)
         def after():
-            if keep.formats(): QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
+            if keep.formats() and self.spot.box != "none": QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
         QTimer.singleShot(15, lambda: self.press_paste(after, time.time() + 3))
         if self.window and self.window.isActiveWindow(): self.window.s3.set(True)
         if why: self.show("label", "Not cleaned: " + why.lower(), 3)
+        elif self.spot.box == "none": self.show("label", "Copied. Press Ctrl+V to paste", 3)
         else: self.show("done", "", 1.9)
 
     def press_paste(self, after, limit):
@@ -1255,7 +1240,7 @@ class Arvox:
         try:
             while True:
                 name, value = self.events.get_nowait()
-                if name == "down": self.down(value)
+                if name == "down": self.down()
                 elif name == "did": self.said = value; self.show("done", "", 2.4)
                 elif name == "up": self.up(value)
                 elif name == "cancel": self.up(None, keep=False)

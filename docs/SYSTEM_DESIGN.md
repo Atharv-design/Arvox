@@ -34,10 +34,10 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/ai.py` | Providers, model lists, fallback |
 | `src/rules.py` | The Chill, Clean and Boss rules, and punctuation |
 | `src/roman.py` | Turns Hindi, Urdu and other Indian scripts into Roman spelling without AI |
-| `src/shortcut.py` | The two hold-to-talk shortcuts |
+| `src/shortcut.py` | The hold-to-talk shortcut |
 | `src/suggest.py` | Sends suggestions from the About page through the user's own email app |
-| `src/screen.py` | Knows which window and site is in front, and opens links in the current tab |
-| `src/commands.py` | Spoken commands: open, search, play |
+| `src/screen.py` | Knows which window and site is in front and whether the cursor is in a text box, and opens links in the current tab |
+| `src/commands.py` | Decides between writing and acting. Actions: open, search, play |
 | `src/mic.py` | Recording and voice detection |
 | `src/update.py` | Finds and installs updates from the main branch |
 
@@ -84,6 +84,7 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 ## Security
 
 - Keys are stored in Windows Credential Manager, never in a file or log.
+- One key writes and acts. At key down, Windows is asked what kind of element has the cursor, never what is written in it. In a text box, only a clear command acts, and the AI is asked when a sentence could be either. When unsure, Arvox writes. "Likho" forces writing and "Arvox" forces acting.
 - Spoken commands: the AI only fills in a form with an action and a name. `commands.py` allows four actions: open a Start menu app, open an https website, search Google, play on YouTube. There is no action that deletes, sends, buys or runs a typed command.
 - The current site is read from the window title, so a bare name works on YouTube and Google. The current tab is reused only when it is empty, a Google page, or YouTube for another video. Anything else opens in a new tab, so unsaved work is never lost.
 - For a video, Arvox asks YouTube for the results page and opens the first normal video. If that fails, the results page opens.

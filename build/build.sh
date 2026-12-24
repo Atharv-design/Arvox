@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 # Builds Arvox-Setup.exe on Linux. Needs: python3 with pip, curl, nsis, mingw-w64.
 set -euo pipefail
 cd "$(dirname "$0")"

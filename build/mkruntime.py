@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
 """Puts a private Windows Python, the libraries and the app into build/work/stage."""
 import glob
 import os
@@ -52,6 +54,7 @@ for f in ["arvox.py", "commands.py", "screen.py", "ai.py", "rules.py", "roman.py
 shutil.copy(os.path.join(ROOT, "VERSION"), APP)
 shutil.copytree(os.path.join(ROOT, "src", "fonts"), os.path.join(APP, "fonts"))
 shutil.copytree(os.path.join(ROOT, "licenses"), os.path.join(STAGE, "licenses"))
+shutil.copy(os.path.join(ROOT, "LICENSE"), os.path.join(STAGE, "licenses", "Arvox-GPL-3.0.txt"))
 shutil.copy(os.path.join(PY, "LICENSE_PYTHON.txt"), os.path.join(STAGE, "licenses"))
 shutil.copy(os.path.join(ROOT, "src", "fonts", "OFL.txt"), os.path.join(STAGE, "licenses", "Nunito-OFL.txt"))
 shutil.copy(os.path.join(ROOT, "assets", "arvox.ico"), STAGE)

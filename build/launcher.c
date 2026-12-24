@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Atharv Gupta
+// SPDX-License-Identifier: GPL-3.0-only
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <shellapi.h>

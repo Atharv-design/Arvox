@@ -1,4 +1,6 @@
-"""The two hold-to-talk shortcuts, for typing and for commands: Ctrl or Shift (or both), then any key."""
+# Copyright (C) 2026 Atharv Gupta
+# SPDX-License-Identifier: GPL-3.0-only
+"""The hold-to-talk shortcut: two keys, Ctrl or Shift and then any key the user likes."""
 import ctypes
 import sys
 
@@ -15,8 +17,7 @@ NAMES = {0x08: "Backspace", 0x09: "Tab", 0x0D: "Enter", 0x13: "Pause", 0x14: "Ca
          0xBD: "-", 0xBE: ".", 0xBF: "/", 0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'"}
 # Shortcuts people use all day. Taking these over would break other apps.
 BUSY = {"C": "copying", "V": "pasting", "X": "cutting", "Z": "undo", "Y": "redo", "A": "selecting all", "S": "saving"}
-SUGGESTED = ["Ctrl + Shift + Space", "Ctrl + Shift + D", "Ctrl + F8"]
-COMMANDS = ["Ctrl + Shift + A", "Ctrl + Shift + E", "Ctrl + F9"]
+SUGGESTED = ["Ctrl + Space", "Ctrl + D", "Ctrl + F8"]
 
 
 def key_name(vk):
@@ -34,7 +35,7 @@ def join(ctrl, shift, name=""):
 
 
 def parse(text):
-    """'Ctrl + Shift + D' as (ctrl, shift, key code), or None when it is not a valid shortcut."""
+    """'Ctrl + D' as (ctrl, shift, key code), or None when it is not a valid shortcut."""
     bits = str(text).split(" + ")
     ctrl, shift, vk = "Ctrl" in bits[:-1], "Shift" in bits[:-1], CODES.get(bits[-1])
     if vk is None or problem(ctrl, shift, vk) or join(ctrl, shift, bits[-1]) != text: return None
@@ -45,9 +46,10 @@ def problem(ctrl, shift, vk):
     """Why this shortcut cannot be used, in plain words. Empty when it is fine."""
     name = key_name(vk)
     if not (ctrl or shift): return "Start with Ctrl or Shift"
+    if ctrl and shift: return "Use two keys only, like Ctrl + Space"
     if not name or vk in (ESC, 0x14, 0x90, 0x2C): return "That key cannot be used, try another"
-    if shift and not ctrl and not 0x70 <= vk <= 0x87: return f"Shift + {name} is needed for typing, add Ctrl too"
-    if ctrl and not shift and name in BUSY: return f"Ctrl + {name} is for {BUSY[name]}, try another"
+    if shift and not ctrl and not 0x70 <= vk <= 0x87: return f"Shift + {name} is needed for typing, use Ctrl instead"
+    if ctrl and name in BUSY: return f"Ctrl + {name} is for {BUSY[name]}, try another"
     if ctrl and vk in (0x08, 0x09, 0x0D, 0x2E, 0x25, 0x26, 0x27, 0x28): return f"{join(ctrl, shift, name)} is needed for editing"
     return ""
 
@@ -56,13 +58,13 @@ class Shortcut:
     """Watches the keyboard. Runs in the hook thread, so it only reports events and never works itself.
     The shortcut's own key is kept away from other apps, so it never types a letter by accident."""
 
-    def __init__(self, text, do, send):
-        self.set(text, do); self.send, self.combo = send, None
+    def __init__(self, text, send):
+        self.set(text); self.send = send
         self.active, self.eaten, self.capture = False, set(), False
         options = {"win32_event_filter": self._windows} if WIN else {}
         self.listener = keyboard.Listener(**options)
 
-    def set(self, text, do): self.combos = {parse(do): "do", parse(text): "type"}
+    def set(self, text): self.combo = parse(text) or parse(SUGGESTED[0])
     def start(self): self.listener.start()
     def stop(self): self.listener.stop()
 
@@ -89,9 +91,8 @@ class Shortcut:
             self.eaten.add(vk); self.send("captured", (ctrl, shift, vk)); return True
         if self.active and vk == ESC:
             self.eaten.add(vk); self.active = False; self.send("cancel", None); return True
-        if (ctrl, shift, vk) in self.combos and not alt and not win and not self.active:
-            self.combo = (ctrl, shift, vk)
-            self.eaten.add(vk); self.active = True; self.send("down", self.combos[self.combo]); return True
+        if (ctrl, shift, vk) == self.combo and not alt and not win:
+            self.eaten.add(vk); self.active = True; self.send("down", None); return True
         return False
 
 
