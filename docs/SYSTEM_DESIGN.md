@@ -46,6 +46,7 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/mic.py` | Recording and voice detection |
 | `src/wake.py` | "Hey Arvox": waits for the name, then lends the open microphone to the recorder |
 | `src/who.py` | Compares speech with the user's own voice before anything is sent |
+| `src/live.py` | Live mode: cuts a recording that never stops into parts |
 | `src/voice/` | The voice model (CAM++, 8-bit weights) and the C code that runs it with ONNX Runtime |
 | `src/ear/` | The small speech model behind it, in plain C |
 | `src/update.py` | Finds and installs updates from the main branch |
@@ -100,6 +101,13 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - "Hey Arvox" is checked before the pill opens. It is so short that it is compared with the sentences and with how the user says the name, which cut false entries from 10 to about 3 of 100 in tests with computer-made voices.
 - Measured on recordings of 60 real people it had never heard (AudioMNIST): with 1.5 seconds of speech, a stranger is taken for the user in about 4 of 100 tries, and the user is turned away in fewer than 1 of 100. In noise, the user is turned away in about 4 of 100. Different days, a cold or another microphone make it less exact.
 - It is not a password. Commands that delete or send still ask first.
+
+## Live mode
+
+- An extra setting, off by default. A tap on the shortcut or "Hey Arvox" starts a session (`live.py`), and holding the shortcut works as before.
+- `Cutter` takes a part out of the running recording after a pause of 0.4 seconds, or 0.7 seconds while writing. After 6 seconds of speech a tiny pause is enough.
+- One worker turns parts into text, a second one does them in order, and the microphone never stops. When the AI is slow, waiting parts are sent together, which also saves requests.
+- Each part is checked for the user's voice before it is sent. Talk that is no order and has no place to be written is ignored.
 
 ## Staying in the app
 

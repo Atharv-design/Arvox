@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Arvox AI engine: finds each provider's models by itself and falls back when one fails."""
 import base64
+import difflib
 import io
 import json
 import os
@@ -303,6 +304,13 @@ def sounds_english(text):
     return sum(w in ENGLISH for w in words) >= max(1, len(words) // 5) and not any(w in HINDI for w in words)
 
 
+def sounds_same(first, second):
+    """False when the second text is a translation. "Main library mein hoon" must not become "I am in the library"."""
+    import rules
+    a, b = ("".join(rules.bones(w) for w in rules.romanize(t).split()) for t in (first, second))
+    return difflib.SequenceMatcher(None, a, b).ratio() > .5
+
+
 class Router:
     def __init__(self, folder, get_key, get_custom_url, get_choice=lambda task: {}):
         self.file = os.path.join(folder, "models.json")
@@ -445,7 +453,7 @@ class Router:
                 if hinglish and provider == "Groq" and model == "whisper-large-v3" and (sure < -.45 or sounds_english(text)):
                     second = self.second_ear(url, key, wav, words, min(left, 4))
                     # A fully English sentence is heard better when Whisper is not told to expect Hindi.
-                    if second and second[2] in ("english", "en") and second[0] and second[1] > max(-.7, sure - .1): return second[0]
+                    if second and second[2] in ("english", "en") and second[0] and second[1] > max(-.7, sure - .1) and sounds_same(text, second[0]): return second[0]
                 return text
             text = chat(url, key, model, [
                 {"role": "system", "content": LISTEN + ("\nHow some words are spelled, only for when you clearly hear them: " + words if words else "")},

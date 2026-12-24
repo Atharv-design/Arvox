@@ -1,10 +1,10 @@
 {
- "version": "0.9.3",
- "size": 34705628,
- "sha256": "1e80df65ae27135ccecd656bd3cc8ed054ffe23a29e605cf039ab6d006c80956",
+ "version": "0.9.4",
+ "size": 34706704,
+ "sha256": "e43bc53eda8ccb037bea3e129ebe7f3d8862b4b3760dccb29151e7499f309f08",
  "news": [
-  "Works in the app you have open, not in Chrome",
-  "\"Search Riya\" searches in WhatsApp when that is open",
-  "\"Open Chrome, no no, open Notepad\" opens only Notepad"
+  "Live mode: keep talking, and each thing is done at once",
+  "Switch it on in Commands. The normal way stays as it is",
+  "Fixed: the first word was sometimes cut off"
  ]
 }

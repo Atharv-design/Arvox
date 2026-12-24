@@ -81,6 +81,8 @@ The little pill at the bottom of your screen is Arvox.
 
 Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox works out whether to write or to act.
 
+**Live mode.** Switch it on in Commands and tap your shortcut, or say "Hey Arvox". Then just keep talking: "open Chrome" ... "new tab" ... "volume down". Each thing is done while you say the next one, and the mic stays on. To stop, tap the shortcut again, say "bas", press **Esc** or click the stop button. After two minutes without your voice it stops by itself. Holding the shortcut works as always. Live mode sends a request for each thing you say, so a free AI limit is used up faster.
+
 **It stays where you are.** "Search Riya" in WhatsApp searches WhatsApp, and "new tab" in Notepad opens a Notepad tab. The browser is used only when you name it, or Google, YouTube or a website.
 
 **Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". Two seconds after your last word it stops by itself. To stop sooner, click the button beside the waves, or press **Esc** to drop it. The key keeps working too.

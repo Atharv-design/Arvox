@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.9.4
+- Live mode: keep talking, and each thing is done at once
+- Switch it on in Commands. The normal way stays as it is
+- Fixed: the first word was sometimes cut off
+- Fixed: Hinglish was sometimes turned into English
+- What you had copied stays safe, also after several texts in a row
+
 ## 0.9.3
 - Works in the app you have open, not in Chrome
 - "Search Riya" searches in WhatsApp when that is open

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDi
 import commands
 import files
 import guide
+import live
 import look
 import screen
 import shortcut
@@ -34,7 +35,7 @@ import wake
 import who
 import wishes
 from ai import PROVIDERS, Problem, Router, nice, plenty
-from mic import Recorder
+from mic import Recorder, louder
 from roman import romanize
 from rules import LANGS, STYLES, cleanup
 from update import VERSION, UpdateError
@@ -54,7 +55,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "voice_asked": False}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -399,7 +400,7 @@ class Pill(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton: return
         if self.moved: self.app.put(x=self.x(), y=self.y())
-        elif self.on_stop(e.position()): self.app.up(front_window())             # what was said so far is used. Esc drops it
+        elif self.on_stop(e.position()): self.app.stop_live() if self.app.live else self.app.up(front_window())             # what was said so far is used. Esc drops it
         elif self.app.state == "idle":
             self.app.set_style(STYLES[(STYLES.index(self.app.cfg["style"]) + 1) % 3])
         self.grab = None
@@ -411,7 +412,7 @@ class Pill(QWidget):
     # -- motion
     def scene(self):
         a = self.app
-        if a.state in ("held", "work") and not a.certain: return "idle"
+        if a.state in ("held", "work", "live") and not a.certain: return "idle"
         if a.state == "held": return "wave" if a.rec.live else "wait"
         if a.state == "work": return "clean" if a.heard else "read"
         if a.state == "done": return "words"
@@ -420,7 +421,7 @@ class Pill(QWidget):
     def size_for(self, sc):
         text = {"clean": self.app.heard, "words": self.app.said}.get(sc, self.app.note)
         wide = self.big.horizontalAdvance(text[-80:].replace("\n", " "))
-        return {"idle": (62, 30) if self.over else (54, 26), "wait": (74, 32), "wave": (222, 42), "read": (58, 44),
+        return {"idle": (62, 30) if self.over else (54, 26), "wait": (74, 32), "wave": (222, 42), "live": (330, 44), "read": (58, 44),
                 "clean": (min(340, wide + 66), 40), "words": (min(340, wide + 66), 40)}.get(sc, (min(340, wide + 38), 34))
 
     def moving(self):
@@ -430,11 +431,11 @@ class Pill(QWidget):
     def step(self):
         now, sc = time.time(), self.scene()
         if sc != self.last:
-            if sc == "wave": self.wave.extend([0.0] * self.BARS)
+            if sc in ("wave", "live"): self.wave.extend([0.0] * self.BARS)
             self.last, self.since = sc, now
         w, h = self.size_for(sc)
         self.w += (w - self.w) * .24; self.h += (h - self.h) * .24
-        if sc == "wave" and now - self.heard_at > .055:            # the real voice, moving right to left
+        if sc in ("wave", "live") and now - self.heard_at > .055:            # the real voice, moving right to left
             self.heard_at = now
             self.wave.append(max(.16, self.app.rec.level) ** .7 if self.app.rec.speaking else 0.0)
         self.update()
@@ -451,14 +452,14 @@ class Pill(QWidget):
             p.drawRoundedRect(b, b.height() / 2, b.height() / 2)
         body = QLinearGradient(box.topLeft(), box.bottomLeft())    # light falls from above
         body.setColorAt(0, QColor("#FFFFFF")); body.setColorAt(.55, QColor("#FEF9F2")); body.setColorAt(1, QColor("#F8ECDD"))
-        edge = "#E9B0A8" if sc == "error" else "#F0B48F" if sc in ("wave", "read", "clean") else "#E7D9C7"
+        edge = "#E9B0A8" if sc == "error" else "#F0B48F" if sc in ("wave", "read", "clean", "live") else "#E7D9C7"
         p.setPen(QPen(QColor(edge), 1)); p.setBrush(body); p.drawRoundedRect(box, r, r)
         clip = QPainterPath(); clip.addRoundedRect(box.adjusted(1, 1, -1, -1), r, r); p.setClipPath(clip)
         getattr(self, "draw_" + sc, self.draw_note)(p, box, x, y, t, age)
 
     def draw_idle(self, p, box, x, y, t, age):
         draw_logo(p, x, y, self.h * .56, LOGO)
-        if self.app.state == "held":                                   # the microphone is in use while the name is checked, and that is never hidden
+        if self.app.state in ("held", "live"):                                   # the microphone is in use while the name is checked, and that is never hidden
             p.setPen(Qt.NoPen); p.setBrush(QColor(CORAL)); p.drawEllipse(QPointF(box.right() - 10, y), 3, 3)
 
     def draw_wait(self, p, box, x, y, t, age):
@@ -480,8 +481,23 @@ class Pill(QWidget):
         c = self.stop_at(); p.setPen(Qt.NoPen); p.setBrush(QColor("#A8441A" if self.hot else CORAL)); p.drawEllipse(c, 14, 14)      # the stop button
         p.setBrush(QColor(CARD)); p.drawRoundedRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), 2.5, 2.5)
 
+    def draw_live(self, p, box, x, y, t, age):
+        """The voice on the left, what is being done in the middle, and the stop button. It stays while the user talks and Arvox works."""
+        p.setPen(Qt.NoPen); p.setBrush(QColor(225, 106, 50, 255 if self.calm else int(175 + 80 * math.sin(t * 5)))); p.drawEllipse(QPointF(box.left() + 17, y), 4, 4)
+        for i, v in enumerate(list(self.wave)[-9:]):
+            half = v * 12; bx = box.left() + 31 + i * 5.6; p.setPen(QPen(QColor(LOGO if v else "#E3CDBB"), 3, Qt.SolidLine, Qt.RoundCap)); p.drawLine(QPointF(bx, y - half), QPointF(bx, y + half + .01))
+        s, left = self.app.live, 92; state, note, _ = s.news() if s else ("", "", 0)
+        if s and s.doing: self.ring(p, box.left() + 96, y, 6.5, 2, t); left, text, color = 112, s.doing, "#9A8F82"
+        elif state == "done": tick(p, box.left() + 97, y, .8, GREEN, 2.4); left, text, color = 112, note, INK
+        elif state: text, color = note, RED if state == "error" else INK
+        else: text, color = "Listening. Just talk", "#9A8F82"
+        room = QRectF(box.left() + left, box.top(), box.width() - left - 44, box.height()); p.setPen(QColor(color)); p.setFont(font(13, 600))
+        p.drawText(room, Qt.AlignVCenter | Qt.AlignLeft, QFontMetrics(font(13, 600)).elidedText(" ".join(text.split()), Qt.ElideRight if state else Qt.ElideLeft, int(room.width())))
+        c = self.stop_at(); p.setPen(Qt.NoPen); p.setBrush(QColor("#A8441A" if self.hot else CORAL)); p.drawEllipse(c, 14, 14)
+        p.setBrush(QColor(CARD)); p.drawRoundedRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), 2.5, 2.5)
+
     def stop_at(self): return QPointF(self.width() / 2 + self.w / 2 - 21, self.height() / 2)
-    def on_stop(self, spot): c = self.stop_at(); return self.last == "wave" and math.hypot(spot.x() - c.x(), spot.y() - c.y()) < 19
+    def on_stop(self, spot): c = self.stop_at(); return self.last in ("wave", "live") and math.hypot(spot.x() - c.x(), spot.y() - c.y()) < 19
 
     def ring(self, p, x, y, r, dot, t, start=None):
         """Eight dots turning in a circle. With start, they fly in from the places of the wave."""
@@ -674,16 +690,18 @@ class Window(QWidget):
     # -- page 2
     def do_page(self):
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(8); c.box.addWidget(label("Voice commands", 16, 800))
+        c = Card(7); c.box.addWidget(label("Voice commands", 16, 800))
         self.one_key = label("", 13, 400, SOFT); c.box.addWidget(self.one_key)
         for words, what in SAY:
             row = QHBoxLayout(); row.addWidget(label(words, 14, 600)); row.addStretch(); row.addWidget(label(what, 13, 400, SOFT)); c.box.addLayout(row)
-        c.box.addWidget(label("Hinglish works too, like \u201cChrome kholo\u201d. Press Esc to stop.", 13, 400, SOFT)); col.addWidget(c)
+        c.box.addWidget(label("Anything else is typed. To type a command, begin with \u201cLikho\u201d.", 13, 400, SOFT)); col.addWidget(c)
         c = Card(6); row = QHBoxLayout(); row.setSpacing(8); row.addWidget(label("Files by voice", 14, 600)); row.addStretch()
         self.more = button("Add folder", "soft", self.add_folder, 12); row.addWidget(self.more)
         row.addWidget(Switch(self.app.cfg["files"], "Files by voice", self.use_files)); c.box.addLayout(row)
         self.where = label("", 12, 400, SOFT, True); self.where.setTextFormat(Qt.PlainText); c.box.addWidget(self.where); col.addWidget(c); self.show_folders()
-        c = Card(6); c.box.addWidget(label("Anything else is typed for you. To type a sentence that sounds like a command, begin with \u201cLikho\u201d.", 13, 400, SOFT, True)); col.addWidget(c)
+        c = Card(6); row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Live mode", 14, 600))
+        self.live_text = label("", 12, 400, SOFT, True); words.addWidget(self.live_text); row.addLayout(words, 1)
+        row.addWidget(Switch(self.app.cfg["live"], "Live mode", self.app.use_live)); c.box.addLayout(row); col.addWidget(c)
         col.addStretch()
         return page
 
@@ -948,6 +966,7 @@ class Window(QWidget):
         if not self.app.keys.capture:
             self.hot.setText(cfg["hotkey"]); self.hot_hint()
         self.one_key.setText(f"Hold {cfg['hotkey']}" + (", or say \u201cHey Arvox\u201d, then:" if cfg["hey"] else " and say:"))
+        self.live_text.setText(f"Keep talking, and each thing is done at once. Tap {cfg['hotkey']} to start and to stop, or say \u201cbas\u201d.")
         if self.s1.done and not self.mic_test:
             self.mic_text.setText("Working"); self.mic_btn.setText("Test")
         for n, b in self.prov.items.items(): b.setText(NAMES.get(n, n) + (" \u2022" if get_key(n) else ""))
@@ -1232,6 +1251,11 @@ class Picker(QWidget):
     def paintEvent(self, e): Popup.paintEvent(self, e)
 
 
+def named_late(s):
+    """Only the name was said and nothing came after it, or it was not the name at all."""
+    return s.named and time.time() - s.began > 6
+
+
 class Early:
     """Text made during a pause, while the key is still down. If nothing more is said, it is ready at release."""
     def __init__(self, heard):
@@ -1257,7 +1281,7 @@ class Arvox:
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
-        self.ears, self.hands, self.asked, self.told, self.certain, self.woke, self.voice = None, False, 0, 0, True, 0, wake.load_voice(FOLDER); self.owner, self.called, self.refusals = wake.load_who(FOLDER), wake.load_who(FOLDER, "called"), 0
+        self.ears, self.hands, self.asked, self.live, self.told, self.certain, self.woke, self.voice = None, False, 0, None, 0, True, 0, wake.load_voice(FOLDER); self.kept = None; self.owner, self.called, self.refusals = wake.load_who(FOLDER), wake.load_who(FOLDER, "called"), 0
         self.window, self.spot, self.said = None, screen.Spot(False), ""
         self.turn, self.halt, self.early, self.used, self.no_early = 0, -1, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
@@ -1268,7 +1292,7 @@ class Arvox:
         self.follower, self.lesson, self.count, self.thinking, self.due, self.why, self.showing = None, None, 0, False, 0, "", False
         files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
-        self.keys.busy = lambda: self.showing or self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
+        self.keys.busy = lambda: self.showing or bool(self.live) or self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
@@ -1364,7 +1388,7 @@ class Arvox:
         if self.updating: return
         if not asked:
             version, until = self.cfg["later"]
-            if not new or not self.cfg["notify"] or self.state in ("held", "work") or fullscreen_app(): return
+            if not new or not self.cfg["notify"] or self.state in ("held", "work", "live") or fullscreen_app(): return
             if (version == new["version"] and time.time() < until) or (self.popup and self.popup.isVisible()): return
         if self.popup: self.popup.close()
         self.popup = Popup(self, new) if new else Popup(self, None, note)
@@ -1424,11 +1448,17 @@ class Arvox:
 
     # -- talking
     def show(self, state, note="", seconds=0.0):
+        if self.live and state != "live":                   # live mode goes on, and only its middle part changes
+            if state != "idle": self.live.say("" if state == "work" else state, note or self.said, seconds)
+            return
         self.state, self.note = state, note
         self.until = time.time() + seconds if seconds else 0
 
     def down(self, hands=False, how=1.0):
         """The key went down, or with hands=True, "Hey Arvox" was said."""
+        if self.live:
+            if not hands: self.stop_live()
+            return
         if self.state in ("held", "work"): return          # key repeat, or still busy
         if hands and (not providers(self.cfg) or self.keys.capture or (self.window and (self.window.mic_test or self.window.takes))): return
         self.spot = screen.Spot(); self.spot.hands = hands        # a new look at where the cursor is
@@ -1445,11 +1475,93 @@ class Arvox:
         self.rec.guard = who.Guard(self.owner) if self.owner and self.cfg["only_me"] else None
         self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
+        if hands and self.cfg["live"]: self.go_live(True)
+
+    # -- live mode
+    def use_live(self, on):
+        self.put(live=on)
+        if not on and self.live: self.stop_live()
+
+    def go_live(self, named):
+        """The recording that has just begun does not end. Two workers go on beside it: one listens, one does things."""
+        self.rec.guard = None                                                                             # each part is judged on its own
+        self.live = live.Session(named); self.show("live"); s = self.live
+        threading.Thread(target=self.live_hear, args=(s, dict(self.cfg), self.turn), daemon=True).start()
+        threading.Thread(target=self.live_do, args=(s, dict(self.cfg)), daemon=True).start()
+
+    def stop_live(self, drop=False, why="Stopped listening"):
+        """Ends live mode. What was already said is still done, except after Esc."""
+        s, self.live = self.live, None
+        if not s: return
+        s.drop = drop; s.on = False
+        if drop: self.halt = self.turn; commands.waiting.clear()
+        self.show("label" if self.certain else "idle", why, 1.4)
+
+    def live_hear(self, s, cfg, turn):
+        """Cuts the speech into parts and turns each into text, while the next one is already being said."""
+        rec, order, last_look = self.rec, providers(cfg), time.time(); cutter = live.Cutter(rec)
+        try:
+            self.opening.join()
+            if self.fail: raise self.fail
+            while True:
+                on = s.on
+                if not on and cutter.rec is rec: cutter.rec = live.Rest(rec.data, rec.loud); rec.stop()          # the microphone is free at once
+                part = cutter.next(s.box, not on)
+                if not part:
+                    if not on: break
+                    if time.time() - s.heard > live.QUIET: self.events.put(("call", lambda: self.live is s and self.stop_live())); break
+                    if named_late(s): self.events.put(("call", lambda: self.live is s and self.stop_live(True))); break
+                    if time.time() - last_look > 3:
+                        last_look = time.time()
+                        if wake.locked(): self.events.put(("call", lambda: self.live is s and self.stop_live(True))); break
+                    time.sleep(.03); continue
+                data, loud = part
+                while (more := cutter.next(s.box)): data, loud = data + more[0], loud + more[1]          # the AI was slow, so what came in the meantime goes along
+                if s.drop: break
+                if self.owner and cfg["only_me"]:
+                    out = who.Guard(self.owner).judge(data, loud)
+                    if out is None: continue                                                              # somebody else. Nothing is sent
+                    data = [b for i, b in enumerate(data) if not any(a <= i < z for a, z in out)]
+                began, pcm = time.time(), louder(b"".join(data))
+                try: raw, who_, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", ("Hey Arvox. " if s.named else "") + cfg["words"])
+                except Problem as p:
+                    self.events.put(("problem", str(p)))
+                    if p.kind in ("key", "net"): self.events.put(("call", lambda: self.live is s and self.stop_live(True, str(p)))); break
+                    continue
+                rest = wake.after_name(raw)
+                if s.named and rest is None and self.woke > .8: rest = wake.drop_name(raw)
+                if s.named and rest is None: self.events.put(("call", lambda: self.live is s and self.stop_live(True))); break       # it was not the name after all
+                if rest is not None: raw = rest
+                s.named, self.certain, s.heard = False, True, time.time()
+                if not re.search(r"\w", raw): continue
+                job = Early(0); job.raw, job.who, job.listen = raw, who_, time.time() - began; job.done.set()
+                s.todo.put((job, pcm, began))
+        except Problem as p: self.events.put(("call", lambda: self.live is s and self.stop_live(True, str(p))))
+        except Exception: log_error(sys.exc_info()); self.events.put(("call", lambda: self.live is s and self.stop_live(True, "Something broke")))
+        finally:
+            s.todo.put(None)
+            if cutter.rec is rec: rec.stop()
+
+    def live_do(self, s, cfg):
+        """Does one thing after the other, in the order they were said."""
+        while True:
+            got = s.todo.get()
+            if got is None or s.drop: return
+            job, pcm, began = got
+            try:
+                spot = self.spot = screen.Spot(); spot.ready.wait(.5); s.box = spot.box == "box"
+                t = commands.simple(job.raw)
+                if live.is_stop(t, s.box): self.events.put(("call", lambda: self.live is s and self.stop_live())); continue
+                s.doing = romanize(job.raw)
+                self.think(cfg, front_window(), pcm, began, job)
+            except Exception: log_error(sys.exc_info())
+            finally: s.doing = ""
+            s.done.clear(); self.events.put(("call", s.done.set)); s.done.wait(2)                       # shown and pasted, before the next one begins
 
     def open_mic(self, cfg, turn):
         t = time.time()
         try:
-            if not (self.ears and self.ears.lend(self.rec, wake.BACK if self.hands else .12)): self.rec.start()
+            if not (self.ears and self.ears.lend(self.rec, wake.BACK if self.hands else .4)): self.rec.start()
         except Exception: self.fail = Problem("Mic is off"); self.hands = False; return
         self.mic_time = time.time() - t
         if self.hands: threading.Thread(target=self.wait_for_end, args=(turn,), daemon=True).start()
@@ -1539,6 +1651,7 @@ class Arvox:
 
     def up(self, window, keep=True):
         if self.state != "held": return
+        if self.cfg["live"] and not self.hands and window is not False and keep and time.time() - self.held_at < .35: self.certain = True; self.go_live(False); return       # a tap starts live mode, holding works as always
         self.heard = ""
         self.show("work" if keep else "idle")
         threading.Thread(target=self.work, args=(dict(self.cfg), window, keep, time.time()), daemon=True).start()
@@ -1611,7 +1724,7 @@ class Arvox:
 
     def choose(self, n):
         """A line in the list of files was clicked instead of said."""
-        if self.state in ("held", "work") or "rows" not in commands.waiting: return
+        if self.state in ("held", "work", "live") or "rows" not in commands.waiting: return
         self.turn += 1; self.show("work"); my, order = self.turn, providers(self.cfg)
 
         def run():
@@ -1621,7 +1734,7 @@ class Arvox:
         threading.Thread(target=run, daemon=True).start()
 
     def again(self):
-        if self.state in ("held", "work") or not self.unsent: return
+        if self.state in ("held", "work", "live") or not self.unsent: return
         self.heard = ""; self.show("work")
         self.spot = screen.Spot(False)
         threading.Thread(target=self.think, args=(dict(self.cfg), "retry", self.unsent, time.time()), daemon=True).start()
@@ -1719,19 +1832,31 @@ class Arvox:
         if front_window() != window:                       # user moved to another app
             board.setText(text); self.show("label", "Press Ctrl+V to paste", 3); return
         nowhere = self.spot.box == "none" or (not self.spot.box and screen.showing() != "")          # a web page is not a place to write, so no tick
+        if self.live:
+            if nowhere: self.show("label", "Nothing to do for that", 2); return                       # talk that is no order is not copied
+            if self.live.wrote == window: text = " " + text
+            self.live.wrote = window
         old, keep = board.mimeData(), QMimeData()
-        if old.hasText(): keep.setText(old.text())
-        if old.hasHtml(): keep.setHtml(old.html())
-        if old.hasUrls(): keep.setUrls(old.urls())
-        if old.hasImage(): keep.setImageData(old.imageData())
-        board.setText(text)
+        if self.kept and board.text() == self.kept[0]: keep = self.kept[1]                           # the last text is still there, so what the user had copied is older
+        elif old.hasText(): keep.setText(old.text())
+        if not self.kept or keep is not self.kept[1]:
+            if old.hasHtml(): keep.setHtml(old.html())
+            if old.hasUrls(): keep.setUrls(old.urls())
+            if old.hasImage(): keep.setImageData(old.imageData())
+        self.kept = (text, keep); board.setText(text)
         def after():
-            if keep.formats() and not nowhere: QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
+            if keep.formats() and not nowhere: QTimer.singleShot(700, lambda: self.give_back(text, keep))
         QTimer.singleShot(15, lambda: self.press_paste(after, time.time() + 3))
         if self.window and self.window.isActiveWindow(): self.window.s3.set(True)
         if why: self.show("label", "Not cleaned: " + why.lower(), 3)
         elif nowhere: self.show("label", "Copied. Press Ctrl+V to paste", 3)
         else: self.show("done", "", 1.9)
+
+    def give_back(self, text, keep):
+        """Puts back what the user had copied, unless something newer is there."""
+        if self.kept and self.kept[0] != text: return                                                # another text followed, and it will do this
+        self.kept, board = None, self.qt.clipboard()
+        if board.text() == text: board.setMimeData(keep)
 
     def press_paste(self, after, limit):
         """Waits until Ctrl and Shift are let go, because Ctrl + Shift + V means something else in many apps."""
@@ -1754,8 +1879,9 @@ class Arvox:
                     if self.talk.isVisible() and not self.lesson: self.clear_stage()
                     self.said = value; self.show("done", "", 2.4)
                 elif name == "up": self.up(value)
-                elif name == "cancel": self.up(None, keep=False)
+                elif name == "cancel": self.stop_live(True) if self.live else self.up(None, keep=False)
                 elif name == "show": self.display(value)
+                elif name == "stop" and self.live: self.stop_live(True)
                 elif name == "stop" and self.state in ("idle", "label", "done", "error") and (self.talk.isVisible() or self.stage.isVisible()): self.clear_stage(); self.show("idle")
                 elif name == "stop" and self.state == "held" and self.hands: self.up(None, keep=False)
                 elif name == "stop" and self.state == "work": self.halt = self.turn; self.show("label", "Stopped", 1.2)
@@ -1769,7 +1895,7 @@ class Arvox:
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())
         now = time.time(); self.showing = self.talk.isVisible() or self.stage.isVisible()        # then Esc clears the screen
-        if self.due and now > self.due and self.state not in ("held", "work"): self.next_step(self.why)
+        if self.due and now > self.due and self.state not in ("held", "work", "live"): self.next_step(self.why)
         if self.badges.isVisible() and (now > commands.waiting.get("until", 0) or "things" not in commands.waiting): self.badges.hide()
         if self.picker.isVisible() and (now > commands.waiting.get("until", 0) or "rows" not in commands.waiting): self.picker.hide()
         if self.state == "held" and now - self.held_at > MAX_SECONDS: self.up(front_window())
@@ -1784,7 +1910,7 @@ class Arvox:
         if not settled or self.pill.last != self.pill.scene(): self.pill.step()
         if self.window: self.window.step()
         busy = not settled or (self.window and self.window.mic_test)
-        pace = 8 if self.state == "work" else 16 if busy or self.state == "held" else 33
+        pace = 8 if self.state == "work" else 16 if busy or self.state in ("held", "live") else 33
         if self.timer.interval() != pace: self.timer.setInterval(pace)
 
 
