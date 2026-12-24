@@ -128,6 +128,14 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Only words the user said can be typed, and only apps and websites the user named can be opened. Text on a page therefore cannot send Arvox somewhere else. It could still mislead the AI into pressing a harmless button.
 - "Done" is the AI's own reading of the screen. For switches and sliders, `hands.py` reads the state back from Windows instead.
 
+### Talking to it while it works
+
+- `meant` in `auto.py` sorts what is said during a job, on the PC and without AI: a change to the job, a small order of its own, text for the box the user is writing in, or nothing ("hmm, achha"). After a take-over in a text box, words are only written.
+- A change is added to the job with the step it came after, and the AI is told that the newest wish overrules older ones. An answer that the AI was still working out is thrown away, and a click that was about to happen is not made.
+- "Don't press X" is also checked by the code before each press, until the user takes it back.
+- For 90 seconds after the end, words such as "no, the light one" go on with the same job.
+- Typed words take the same way as spoken ones. The typing box remembers the window that was in front and brings it back first.
+
 ## Staying in the app
 
 - When the key goes down, Arvox notes which app or website is in front (`Spot`). The AI is told its name.

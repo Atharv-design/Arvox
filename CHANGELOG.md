@@ -1,5 +1,15 @@
 # What's new in Arvox
 
+## 0.11.0
+- Change your mind while it works: "no, the light one"
+- Add more on the way: "and turn on email alerts too"
+- Type instead of talking: click the pill while it works
+- "Volume down" in the middle is done at once, and the work goes on
+- A correction still counts in the 90 seconds after it is done
+- "Don't press Send" is kept to, whatever the AI wants
+- Change what a step by step lesson is about, in the middle of it
+- Right click the pill and choose "Type a command" at any time
+
 ## 0.10.0
 - Does whole tasks on its own, step by step
 - Esc or a move of your mouse stops it at once

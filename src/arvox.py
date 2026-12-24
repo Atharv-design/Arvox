@@ -393,7 +393,7 @@ class Pill(QWidget):
 
     def mouseMoveEvent(self, e):
         hot = self.on_stop(e.position())
-        if hot != self.hot: self.hot = hot; self.setToolTip("Stop" if hot else ""); self.update()
+        if hot != self.hot: self.hot = hot; self.setToolTip("Stop" if hot else "Click to type instead" if self.last in ("job", "live") else ""); self.update()
         if self.grab is None: return
         if (e.position().toPoint() - self.grab).manhattanLength() > 5: self.moved = True
         if self.moved: self.move(e.globalPosition().toPoint() - self.grab)
@@ -401,6 +401,7 @@ class Pill(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton: return
         if self.moved: self.app.put(x=self.x(), y=self.y())
+        elif self.last in ("job", "live") and not self.on_stop(e.position()): self.app.type_instead()
         elif self.on_stop(e.position()) and self.last == "job": self.app.end_job("Stopped")
         elif self.on_stop(e.position()): self.app.stop_live() if self.app.live else self.app.up(front_window())             # what was said so far is used. Esc drops it
         elif self.app.state == "idle" and not self.app.job:
@@ -626,6 +627,33 @@ class Popup(QWidget):
         box = QRectF(self.rect()).adjusted(12, 10, -12, -16)
         for i in range(12, 0, -1): p.setBrush(QColor(0, 0, 0, 4)); p.drawRoundedRect(box.adjusted(-i, -i + 4, i, i + 4), 20 + i, 20 + i)
         p.setBrush(QColor(CARD)); p.setPen(QPen(QColor("#EBDCCB"), 1)); p.drawRoundedRect(box, 20, 20)
+
+
+class Typing(QWidget):
+    """A small box beside the pill, for saying it without a voice. It hands the cursor back afterwards."""
+    def __init__(self, app):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.NoDropShadowWindowHint); self.app, self.back, self.over = app, 0, True
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setWindowTitle("Arvox typing"); self.setFixedWidth(420)
+        out = QVBoxLayout(self); out.setContentsMargins(26, 22, 26, 30); self.line = QLineEdit(); self.line.setFont(font(14)); self.line.setMaxLength(300); self.line.returnPressed.connect(self.send); out.addWidget(self.line)
+
+    def appear(self, words):
+        now = front_window(); self.back = now if now and screen.title(now) != "Arvox typing" else self.back; self.over = False
+        self.line.clear(); self.line.setPlaceholderText(words); self.adjustSize(); Popup.place(self); self.show(); self.raise_(); self.activateWindow(); self.line.setFocus()
+        if WIN: screen.bring(int(self.winId()))
+
+    def finish(self, text=""):
+        """Hides it and brings the user's window back, before anything is done in it."""
+        if self.over: return
+        self.over = True; self.hide()
+        if self.back and WIN: screen.bring(self.back)
+        self.app.typed_in(text)
+
+    def send(self): self.finish(self.line.text().strip())
+    def changeEvent(self, e):
+        if e.type() == e.Type.ActivationChange and self.isVisible() and not self.isActiveWindow(): QTimer.singleShot(150, lambda: self.isVisible() and not self.isActiveWindow() and self.leave())
+        super().changeEvent(e)
+    def leave(self): self.back = 0; self.finish()                              # the user went somewhere else, so nothing is brought back
+    def paintEvent(self, e): Popup.paintEvent(self, e)
 
 
 # ---------------------------------------------------------------- the window
@@ -1278,7 +1306,7 @@ class Early:
     def __init__(self, heard):
         self.heard, self.done, self.wanted = heard, threading.Event(), False
         self.raw, self.who, self.text, self.why, self.listen, self.clean = "", "", "", "", 0, 0
-        self.plan, self.other = None, False
+        self.plan, self.other, self.typed = None, False, False
 
 
 
@@ -1307,6 +1335,7 @@ class Arvox:
         self.keys_out = keyboard.Controller()
         self.pill = Pill(self); self.pill.show(); self.badges, self.picker, self.stage, self.talk = Badges(), Picker(self), Stage(), Talk(self)
         self.follower, self.lesson, self.count, self.thinking, self.due, self.why, self.showing = None, None, 0, False, 0, "", False
+        self.brief = False; self.typing, self.past = Typing(self), None                          # the typing box, and the job that has just ended
         self.job = None                                                     # something that Arvox does on its own, step by step
         files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
@@ -1454,6 +1483,7 @@ class Arvox:
         for s in STYLES:
             m.addAction(s + ("   \u2022" if s == self.cfg["style"] else ""), lambda s=s: self.set_style(s))
         m.addSeparator()
+        m.addAction("Type a command", self.type_instead); m.addSeparator()
         if self.took: m.addAction(f"Last: {self.took:.1f} s, {self.via}").setEnabled(False)
         if self.unsent: m.addAction("Try again", self.again)
         m.addAction("Copy last text", lambda: self.qt.clipboard().setText(self.last)).setEnabled(bool(self.last))
@@ -1569,7 +1599,7 @@ class Arvox:
             if got is None or s.drop: return
             job, pcm, began = got
             try:
-                spot = self.spot = screen.Spot(); spot.ready.wait(.5); s.box = spot.box == "box"
+                spot = self.spot = screen.Spot(); spot.hands = job.typed; spot.ready.wait(.5); s.box = spot.box == "box" and not job.typed
                 t = commands.simple(job.raw)
                 if self.job and auto.control(t, self.job): self.job_word(job.raw); continue
                 if live.is_stop(t, s.box): self.events.put(("call", lambda: self.live is s and self.stop_live())); continue
@@ -1613,7 +1643,8 @@ class Arvox:
             if fresh and job.other: self.note_speed(wake=self.woke, name=0); self.events.put(("cancel", None)); return               # somebody said something else
             wait = 2.0
             if fresh and job.raw: wait = (.65 if len(job.plan[0]) == 1 and commands.quick(job.raw) else .9) if job.plan else 2.0
-            if fresh and job.raw and self.job and auto.control(commands.simple(job.raw), self.job): wait = .5
+            if fresh and job.raw and self.job and not auto.control(commands.simple(job.raw), self.job): wait = 1.2
+            elif fresh and job.raw and self.job: wait = .5
             if quiet > wait: self.events.put(("up", front_window())); return
 
     def text_of(self, cfg, order, pcm, hands):
@@ -1652,7 +1683,7 @@ class Arvox:
                 if raw is not None: self.certain = True
                 job.listen = time.time() - t
                 quiet = here() and rec.heard <= seen + 1
-                if self.job and auto.control(commands.simple(job.raw), self.job): continue            # "wait", "continue": nothing to prepare
+                if self.job: continue                                              # first it is found out whether the words belong to the job
                 if re.search(r"\w", job.raw) and (job.wanted or (quiet and self.allowed("clean", 4))):
                     t = time.time()
                     job.plan = commands.decide(self.router, order, job.raw, spot)      # only prepared here, done at release
@@ -1695,7 +1726,7 @@ class Arvox:
         self.job = mine[0] = auto.Worker(goal, said, (self.router, providers(self.cfg)), tell); self.job.start()
 
     def job_news(self, kind, words):
-        if kind in ("done", "bad", "broke", "gone"): self.job = None
+        if kind in ("done", "bad", "broke", "gone"): self.past, self.job = self.job, None
         if kind == "broke": log_error((RuntimeError, RuntimeError(words), None)); kind, words = "bad", "Something broke"
         if kind == "done": self.said = words; self.show("done", "", 3.2)
         elif kind == "bad": self.show("error", words, 5); self.more_keys(words)
@@ -1706,18 +1737,53 @@ class Arvox:
         if job: job.stop()
         if job and note: self.show("label", note, 1.4)
 
+    def go_on(self, past, raw):
+        """Words that belong to a job that has just ended, such as "no, the light one"."""
+        if self.job: return
+        self.past = None; mine = [None]
+        past.tell = lambda kind, words: self.events.put(("call", lambda: self.job is mine[0] and self.job_news(kind, words)))
+        self.clear_stage(); self.job = mine[0] = past.after(raw); self.job.start()
+
+    # -- typing instead of talking
+    def type_instead(self):
+        """The same as talking, for a quiet room. A job waits until the words are there."""
+        if not providers(self.cfg): self.open(); return
+        if self.state in ("held", "work"): return
+        if self.job and (not self.job.paused() or self.job.why == "user"): self.job.why = ""; self.job.hold("listen", "Type what to change")
+        self.typing.appear("What should change?" if self.job else "What should Arvox do?")
+
+    def typed_in(self, text):
+        """What was typed goes the same way as what was said."""
+        if not text: self.heard_nothing(); return
+        job = Early(0); job.raw, job.who, job.typed = text, (providers(self.cfg) or [""])[0], True; job.done.set()
+        if self.live: self.live.todo.put((job, b"", time.time())); return
+        if self.state in ("held", "work"): self.show("label", "Still busy, try again", 2); self.heard_nothing(); return
+        self.turn += 1; self.hands = False; self.certain = True; self.spot = screen.Spot(); self.spot.hands = True; self.show("work"); self.heard = text
+        threading.Thread(target=self.think, args=(dict(self.cfg), front_window(), b"", time.time(), job), daemon=True).start()
+
     def heard_nothing(self):
         """The user said nothing after all, so the work goes on."""
         if self.job and self.job.why == "listen": self.job.go(self.job.single)
 
     def job_word(self, raw):
         """"Wait", "continue", "next step", "stop", "yes", or the answer to a question. True when it was one of these."""
-        job = self.job
-        if not job: return False
-        word = auto.control(commands.simple(raw), job)
+        job, t = self.job, commands.simple(raw); self.brief = False
+        self.spot.ready.wait(.35); writing = self.spot.box == "box" and not getattr(self.spot, "hands", False)
+        if not job:
+            if self.lesson and not self.lesson.done and re.search(auto.CHANGE, t) and not commands.quick(raw) and not writing:
+                self.lesson.change(romanize(raw)); self.events.put(("quiet", None)); self.events.put(("call", lambda: self.next_step("the user changed the goal"))); return True
+            past = self.past
+            if past and time.time() - past.ended < 90 and auto.follows(t) and not writing and not commands.quick(raw) and "steps" not in commands.waiting: self.events.put(("quiet", None)); self.events.put(("call", lambda: self.go_on(past, raw))); return True
+            return False
+        word = auto.control(t, job)
         if word or job.asked: self.events.put(("quiet", None))
         if not word and job.asked: job.go(answer=raw); return True
-        if not word: job.asking or job.hold("other"); return False                    # something else is done first, and the work waits
+        if not word:
+            told = re.match(commands.NAME, t); bare = " ".join(raw.split()[2 if told.group(1) else 1:]) if told else raw
+            what = auto.meant(commands.simple(bare), bare, job, commands.quick(bare) or wishes.by_hand(commands.simple(bare), bare), writing, bool(wishes.about_screen(commands.simple(bare), bare, self.spot.site, writing)))
+            if what == "add": self.events.put(("quiet", None)); job.add(bare); return True
+            if not what: self.events.put(("quiet", None)); return True
+            self.brief = not job.paused() or job.why == "listen"; job.hold("other"); return False          # something else is done first, and the work waits
         if word == "stop": self.events.put(("call", lambda: self.end_job("Stopped")))
         elif word == "pause": job.hold("pause")
         else: job.go(word == "next", word == "yes")
@@ -1727,6 +1793,7 @@ class Arvox:
     def display(self, what):
         """Puts an answer, marks or a lesson on the screen."""
         self.show("idle")
+        if what.get("work") and self.job: self.job.add(what["work"][1]); return             # a switch that is not visible belongs to the work that is going on
         if what.get("work"): self.begin_job(*what["work"]); return
         if what.get("copy"):
             self.kept = None; self.qt.clipboard().setText(what["copy"])
@@ -1842,9 +1909,10 @@ class Arvox:
             if not re.search(r"\w", raw or ""): self.events.put(("quiet", None)); return
             if self.job_word(raw): return
             self.events.put(("heard", romanize(raw)))
-            t = time.time()
+            t = time.time(); typed = bool(job and job.typed); later = self.job if self.job and self.brief else None
             made = job and (job.plan or job.text)
-            plan = job.plan if made else commands.decide(self.router, order, raw, self.spot)
+            plan = job.plan if made else commands.decide(self.router, order, "Arvox " + raw if typed else raw, self.spot)
+            if typed and not plan and not stopped(): raise Problem("I did not understand that", "bad")
             if stopped(): return
             if plan:
                 clean = job.clean if made else time.time() - t
@@ -1857,6 +1925,7 @@ class Arvox:
                         self.spot = screen.Spot(False); self.spot.box = screen.focus()
                         self.events.put(("text", (text, "", front_window(), time.time() - t0)))
                     else: self.events.put(("did", " \u2192 ".join(notes) or plan[1]))
+                    if later and later.why == "other" and all(x[0] in auto.SMALL for x in plan[0]): later.go(later.single)
                     self.note_speed(do=1, step=plan[0][0][0], audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                                     wait=time.time() - t0, early=bool(job), **look.last); look.last.clear()
                     return
@@ -1946,6 +2015,7 @@ class Arvox:
                 elif name == "cancel" and self.job and self.state == "held" and self.hands: self.up(None, keep=False); self.heard_nothing()
                 elif name == "cancel": self.stop_live(True) if self.live else self.up(None, keep=False)
                 elif name == "show": self.display(value)
+                elif name == "stop" and self.typing.isVisible(): self.typing.finish()
                 elif name == "stop" and self.job: self.end_job("Stopped"); self.state == "held" and self.up(None, keep=False)
                 elif name == "stop" and self.live: self.stop_live(True)
                 elif name == "stop" and self.state in ("idle", "label", "done", "error") and (self.talk.isVisible() or self.stage.isVisible()): self.clear_stage(); self.show("idle")
@@ -1960,7 +2030,7 @@ class Arvox:
                 elif name == "call": value()
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())
-        now = time.time(); self.showing = self.talk.isVisible() or self.stage.isVisible()        # then Esc clears the screen
+        now = time.time(); self.showing = self.talk.isVisible() or self.stage.isVisible() or self.typing.isVisible()        # then Esc clears the screen
         if self.due and now > self.due and self.state not in ("held", "work", "live"): self.next_step(self.why)
         if self.badges.isVisible() and (now > commands.waiting.get("until", 0) or "things" not in commands.waiting): self.badges.hide()
         if self.picker.isVisible() and (now > commands.waiting.get("until", 0) or "rows" not in commands.waiting): self.picker.hide()

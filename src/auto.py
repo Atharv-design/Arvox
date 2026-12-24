@@ -30,6 +30,7 @@ do is one of:
 "wait": the page is still loading.
 "done": the goal is reached and that can be seen now. n = the line that shows it. Never say done because a button was pressed.
 "ask": something only the user can decide or tell is missing. say = the question.
+A message under "The user said since then" is from the user. The newest one overrules the goal and every older one. When it corrects a step, take that step back if it can be done, and then do what they want now. When it adds something, do it as well before you are done. When it has nothing to do with this task, ignore it.
 "stuck": it cannot be done here. say = why, in one short sentence.
 say: what this step is, in 2 to 6 simple English words, like "Opening Appearance".
 Use only numbers from the list, and take the shortest way. If the last step changed nothing, try another way. If a menu, a dialog or a cookie message is in the way, close it first, and refuse cookies that are not needed.
@@ -45,6 +46,42 @@ YES = r"\b(ok|okay|yes|yep|sure|haan|continue|next|proceed|done|finish|go ahead|
 RISK = r"\b(delete[ds]?|permanent\w*|remove[ds]?|erase[ds]?|reset|discard|cannot be undone|can t be undone|lose|send|publish|post|uninstall|sign out|log out|unsubscribe|deactivate|hataye\w*|hatana)\b"
 MONEY = r"\b(pay now|place (?:your )?order|order total|amount payable|proceed to pay|total payable|complete purchase|confirm (?:and|your) (?:pay|order)|card number|cvv)\b"
 PRESSABLE = set(look.KINDS.values()) | {"row", "calendar"}
+
+
+CHANGE = (r"^(?:(?:arvox|bhai|are|arre|oh|ruko|stop|wait) )*(?:nahi|nahin|nai|no|galat|wrong|not that|not this|mera matlab|matlab|i mean|i meant|actually|instead|rather|uski jagah|iski jagah|iske bajay|uske bajay|sirf|only|also|iske alawa|saath me|sath me|and|aur|phir|uske baad|then|after that|before that|usse pehle|pehle|ab usme|usme|isme|isme bhi|undo that|wapas lo|change)\b(?= )"
+          r"|\b(?:ki jagah|ke bajay|instead|nahi balki|mat (?:karo|karna|kar|dabao|dabana|kholo|kholna|likho|likhna|chhuna|bhejna|hatana)|wo nahi|ye nahi|woh nahi|wahi|wala nahi|wali nahi|bhi (?:kar|karo|kar do|kar dena|karna|khol\w*|on|off)|usme bhi|don t|do not|galat (?:wala|wali|jagah|button))\b")
+FOLLOWS = r"^(?:(?:arvox|bhai|are|arre) )*(?:nahi|nahin|no|galat|wrong|not that|not this|wo nahi|ye nahi|mera matlab|i meant|iske alawa|saath me|sath me|ab usme|usme|isme|uske baad|also)\b(?= )"
+FILLER = r"(?:(?:haan|han|ha|hmm+|hm|achha|accha|acha|ok|okay|theek|thik|hai|good|great|nice|sahi|wah|very|shabash|perfect|thanks|thank|you|shukriya|bhai|arvox|yes|cool|arre|are|oh|um|uh) ?)+"
+SMALL = ("media", "set", "scroll")                                          # over in a moment, so the work goes on by itself afterwards
+
+
+def forbidden(text):
+    """What the user said must not be touched, as sets of words: "delete mat karna", "don't press Send"."""
+    out = []
+    for part in re.split(r"[,.;|]| (?:aur|and|but|lekin|par|bas) ", " " + clean_keep(text) + " "):
+        m = re.search(r"\b(?:don t|dont|do not|never|without)(?: (?:click|press|open|touch|use|do|ever|even|on|the|any|clicking|pressing))* (?P<x>[a-z0-9 ]+)", part) or re.search(r"(?P<x>[a-z0-9 ]+?)(?: (?:ko|pe|par|button|wala|wali|kuch))* mat (?:kar\w*|dab\w*|khol\w*|chhu\w*|bhej\w*|hata\w*|do|de\w*|click|press)\b", part)
+        words = {"send" if x.startswith("bhej") else "delete" if x.startswith(("hata", "mita")) else x for x in (m.group("x").split() if m else []) if len(x) > 2 and x not in ("ise", "isko", "usko", "abhi", "bhai", "the", "anything", "kuch", "bhi", "please", "that", "this", "arvox", "aur", "phir", "sirf", "button", "option", "link", "wala", "wali", "karke")}
+        if words and len(words) < 4: out.append(words)
+        verb = re.search(r"\bmat (bhej|hata)", part)
+        if verb: out.append({"send"} if verb.group(1) == "bhej" else {"delete"})
+    return out
+
+
+def clean_keep(text): return re.sub(r"[^a-z0-9,.;|]+", " ", romanize(text).lower())
+
+
+def meant(t, raw, worker, order, writing, looking=False):
+    """What words mean while a job runs: "add" (they change the job), "order" (something else, done first), "write" (text for the box the user is in), or "" (nothing)."""
+    if re.fullmatch(FILLER, t.strip()) and not worker.asking: return ""
+    if writing and worker.paused() and worker.why != "listen" and not worker.asked and not worker.asking: return "write"          # the user took over and is writing
+    if order and order[0][0] == "media" and not re.search(r"\b(nahi|mat|don t)\b", t): return "order"
+    if re.search(CHANGE, t) or (worker.asking and not order): return "add"
+    return "order" if order or looking else "add"
+
+
+def follows(t):
+    """True for words that can only belong to the job that has just ended, such as "no, the light one"."""
+    return bool(re.search(FOLLOWS, t)) and len(t.split()) < 25
 
 
 def control(t, worker):
@@ -86,6 +123,7 @@ class Worker:
         self.on, self.single, self.asking, self.why, self.say, self.kind = True, False, "", "", "Looking at the window", "step"
         self.steps, self.sure, self.count, self.same, self.answers, self.free = [], "", 0, 0, [], threading.Event(); self.free.set()
         self.mouse, self.acting, self.held_at, self.limit, self.seen, self.question = None, False, 0, MOST, None, False
+        self.news, self.never, self.ended, self.known = [], forbidden(said), 0, 0                  # what the user said since, with the step it came after; what may not be pressed; when it ended
 
     def start(self): threading.Thread(target=self.run, daemon=True).start(); return self
 
@@ -106,6 +144,18 @@ class Worker:
         if sure and self.asking: self.sure = self.asking
         if answer: self.answers.append(answer[:200])
         self.asking, self.why, self.single, self.mouse, self.question = "", "", single, None, False; self.show("step", "Going on"); self.free.set()
+
+    def add(self, words):
+        """New words for the job, at any moment. What the AI is thinking about right now is thrown away, because it does not know them yet."""
+        if not self.on: return
+        words = " ".join(romanize(words).split())[:300]; self.said = (self.said + ". " + words)[-1500:]; new = forbidden(words); now = set(clean(words).split())
+        self.never = [x for x in self.never if not x <= now or x in new] + new                         # "ok, press it" takes an older "don't press it" back
+        self.news.append((len(self.steps), words)); self.same, self.seen, self.limit = 0, None, max(self.limit, self.count + MOST // 2)
+        self.go(); self.show("step", "Got it: " + words[:60])
+
+    def after(self, words):
+        """A new job that goes on where this one ended."""
+        new = Worker(self.goal, self.said, self.ai, self.tell); new.steps, new.news, new.never, new.answers = self.steps + ["finished"], list(self.news), list(self.never), list(self.answers); new.limit = MOST; new.add(words); return new
 
     def touched(self):
         """The user typed something, so the computer is theirs."""
@@ -137,9 +187,10 @@ class Worker:
         def run():
             try: out["got"] = work()
             except Exception as e: out["bad"] = e
-        t = threading.Thread(target=run, daemon=True); t.start(); held = 0
+        known = len(self.news); t = threading.Thread(target=run, daemon=True); t.start(); held = 0
         while t.is_alive():
             t.join(.03); before = self.paused(); self.gate(); held += before
+            if len(self.news) != known: return None, True                             # the user said more, so the answer would be out of date
         if "bad" in out: raise out["bad"]
         self.gate(); return out["got"], bool(held)
 
@@ -156,11 +207,12 @@ class Worker:
         except Problem as p: self.end("bad", str(p))
         except Exception as e: self.end("broke", f"{type(e).__name__}: {e}")
 
-    def end(self, kind, words): self.on = False; self.kind, self.say = kind, words; self.tell(kind, words)
+    def end(self, kind, words): self.on, self.ended = False, time.time(); self.kind, self.say = kind, words; self.tell(kind, words)
 
     def ask(self, page, text):
         past = "\n".join(f"{i}. {s}" for i, s in enumerate(self.steps[-14:], max(1, len(self.steps) - 13))) or "none"
-        extra = "\nThe user also said: " + " | ".join(self.answers) if self.answers else ""
+        extra = "\nAnswers of the user: " + " | ".join(self.answers) if self.answers else ""
+        if self.news: extra += "\nThe user said since then, newest last:\n" + "\n".join(f"- (after step {n}) {w}" if n else f"- (at the start) {w}" for n, w in self.news[-8:])
 
         def check(row):
             do = str(row.get("do") or ""); n = row.get("n"); n = int(n) if isinstance(n, (int, float)) or str(n).isdigit() else 0
@@ -171,17 +223,18 @@ class Worker:
 
     def one(self):
         """One look and one step. Returns "over", "did", or "" when nothing was done yet."""
+        known = len(self.news)
         try: page, _ = self.aside(lambda: guide.read_page(1.6))
-        except Problem:
-            self.rest(1.0); page, _ = self.aside(lambda: guide.read_page(2.5))                    # it was just changing
+        except Problem: self.rest(1.0); page, _ = self.aside(lambda: guide.read_page(2.5))                    # it was just changing
+        if page is None: return ""
         text, rows = guide.as_text(page, 6500, press_only=True); seen = (page.title, text)
         if self.steps and self.seen == seen and not self.steps[-1].endswith("]"): self.steps[-1] += " [nothing changed]"; self.same += 1
         elif self.seen != seen: self.same = 0
         if self.same >= 3: self.end("bad", "I am stuck here. Please do this step yourself"); return "over"
         self.seen = seen
-        (do, n, words, say), changed = self.aside(lambda: self.ask(page, text))
-        if changed: self.count += 1; return ""                                                  # it was paused meanwhile, so everything is looked at again
-        thing = rows.get(n); self.count += 1
+        got, changed = self.aside(lambda: self.ask(page, text)); self.known = known
+        if changed or len(self.news) != known: self.count += 1; return ""                                                  # it was paused meanwhile, so everything is looked at again
+        do, n, words, say = got; thing = rows.get(n); self.count += 1
         if do == "done":
             if not self.steps and not thing: self.steps.append("said done without doing anything [not accepted, look again]"); self.same += 1; return ""
             self.end("done", say or "Done"); return "over"
@@ -204,27 +257,30 @@ class Worker:
             if not thing: raise again("that number is not in the list")
             if thing.kind not in PRESSABLE: raise again("that is only text and cannot be pressed")
             sure = self.sure == clean(thing.name or thing.hint) and bool(self.sure); self.sure = ""
+            named = set(clean(thing.name or thing.hint).split())
+            if any(x <= named for x in self.never): raise again("the user said not to touch it")
             weigh(thing, rows, sure or do in ("right", "type", "enter"))
             if do in ("type", "enter"):
                 if thing.kind not in ("text box", "list"): raise again("that is not a text box")
                 if not said_in(words, self.said + " " + " ".join(self.answers)): raise again("only words from the goal may be typed")
                 if re.search(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)", words): raise Problem("I never type card numbers", "bad")
                 if do == "enter" and not re.search(r"\b(search|find|address|url|filter|look up|go to|khoj\w*)\b", clean(f"{thing.name} {thing.help} {thing.hint}")): do = "type"         # Enter could send a message
-            self.gate(); self.acting = True; perform(do, thing, words, self.gate_quick)
-        elif do == "scroll": self.gate(); self.acting = True; screen.scroll(5 if words == "up" else -5)
+            self.gate(); self.gate_quick(); self.acting = True; perform(do, thing, words, self.gate_quick)
+        elif do == "scroll": self.gate(); self.gate_quick(); self.acting = True; screen.scroll(5 if words == "up" else -5)
         elif do == "key":
             if words not in ("escape", "back"): raise again("only escape and back can be pressed")
-            self.gate(); self.acting = True; screen.press(*((0x1B,) if words == "escape" else (0x25, screen.ALT)))
+            self.gate(); self.gate_quick(); self.acting = True; screen.press(*((0x1B,) if words == "escape" else (0x25, screen.ALT)))
         elif do in ("open", "site"):
             if not spoken(words, self.said) and not (do == "open" and words.lower() == "settings"): raise again("the goal does not name it, so it stays closed")
             if do == "site" and not re.fullmatch(r"(https?://)?([a-z0-9-]+\.)+[a-z]{2,}(/[\w./-]*)?", words.lower()): raise again("that is not a web address")
             import commands
-            self.gate(); self.acting = True
+            self.gate(); self.gate_quick(); self.acting = True
             if do == "open": commands.open_app(words)
             else: commands.open_url("https://" + re.sub(r"^https?://", "", words.lower()))
 
     def gate_quick(self):
         """Inside one action only the stop counts."""
+        if self.on and len(self.news) != self.known: raise Problem("the user said something new", "again")
         if not self.on or self.paused(): raise Ended if not self.on else Problem("the user paused it", "again")
 
 

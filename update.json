@@ -1,10 +1,10 @@
 {
- "version": "0.10.0",
- "size": 34707966,
- "sha256": "0b6ed31821743a1974eb21573516d82f56bc63b3e6d6363c11bde7c0166a965d",
+ "version": "0.11.0",
+ "size": 34727683,
+ "sha256": "3cd48fb4bb652d40374911a3484a029ccb32598263b697f5a5fa8d8a6261bcb0",
  "news": [
-  "Does whole tasks on its own, step by step",
-  "Esc or a move of your mouse stops it at once",
-  "Switches settings: \"Bluetooth off\", \"brightness 50\""
+  "Change your mind while it works: \"no, the light one\"",
+  "Add more on the way: \"and turn on email alerts too\"",
+  "Type instead of talking: click the pill while it works"
  ]
 }

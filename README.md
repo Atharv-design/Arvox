@@ -92,6 +92,9 @@ Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox w
 | Press **Esc**, click the stop button or say "stop" | It ends at once |
 | Move the mouse or type | It waits, and the PC is yours |
 | Say "wait", "continue" or "next step" | It waits, goes on, or does one step |
+| Say "no, the light one" or "and email alerts too" | It changes course, or does that as well |
+| Say "don't press Send" | It keeps its hands off that button |
+| Click the pill | You can type all of this instead |
 
 It asks before it sends, posts or deletes something. It never pays and never touches passwords. Each step is one request to your AI, so a free limit is used up faster. It can get stuck in a complicated app, and then it says so.
 

@@ -204,6 +204,10 @@ class Guide:
     """A lesson: the goal, what was done so far, and the step that is showing."""
     def __init__(self, goal, ai, language="Hinglish"): self.goal, self.ai, self.language, self.steps, self.done, self.thing, self.say = goal[:300], ai, language, [], False, None, ""
 
+    def change(self, words):
+        """The user wants something else, or something more, in the middle of the lesson."""
+        self.goal = f"{self.goal}. Newer wish, which overrules the older one: {words[:200]}"[-900:]; self.done = False
+
     def next(self, event=""):
         """Looks at the screen and works out the next step. Returns (words, control or None, finished)."""
         if len(self.steps) >= 20: self.done = True; return "That is 20 steps. Say your goal again to go on.", None, True
