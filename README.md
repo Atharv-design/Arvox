@@ -81,7 +81,7 @@ The little pill at the bottom of your screen is Arvox.
 
 Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox works out whether to write or to act.
 
-**Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". Two seconds after your last word it stops by itself. To stop sooner, click the button beside the waves, or press **Esc** to drop it. The key keeps working too.
+**Hands busy?** Turn on **Hey Arvox** in Preferences. Click **Teach** and say the name five times, so it knows your voice. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". Two seconds after your last word it stops by itself. To stop sooner, click the button beside the waves, or press **Esc** to drop it. The key keeps working too.
 
 - **Cursor in a text box?** Arvox writes. A clear command like *"Chrome kholo"* still works.
 - **No text box?** Say what you want and it happens.
@@ -190,7 +190,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 
 ## 🔒 Your privacy
 
-- The mic is on only while you hold the key or test it. If you turn on **Hey Arvox**, it stays on, but your own PC listens for the name. Nothing is saved or sent until it hears "Hey Arvox" or something very close to it. A small light on the pill shows that the mic is in use, and if the name was not there, the words are dropped.
+- The mic is on only while you hold the key or test it. If you turn on **Hey Arvox**, it stays on, but your own PC listens for the name. Nothing is saved or sent until it hears "Hey Arvox" or something very close to it. A small light on the pill shows that the mic is in use, and if the name was not there, the words are dropped. What it learns from **Teach** is a list of numbers in one file on your PC. The recordings are not kept, and **Forget** deletes the file.
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
 - To press a button, Arvox reads the names of the buttons in front of you. This happens on your PC, and no picture of your screen is ever made or sent. If your words do not match a button, the names go to your AI provider, which picks one.

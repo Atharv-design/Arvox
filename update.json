@@ -1,10 +1,10 @@
 {
- "version": "0.9.0",
- "size": 25427369,
- "sha256": "c3c063808604c686c84fd1847cfb4b496f4606a7fad8049e526daca258c2f937",
+ "version": "0.9.1",
+ "size": 25433503,
+ "sha256": "57ce165c58977d62228848866a13cc1ac6009f53ac409fbae4c3c669575fdcc0",
  "news": [
-  "Ask about your screen: \"Ye page samjhao\"",
-  "\"Dark mode kahan hai?\" It draws a circle around it",
-  "\"Chart kaise banau?\" It guides you step by step"
+  "Teach \"Hey Arvox\" your voice: say it five times",
+  "Two things at once: \"Pause the video and close Chrome\"",
+  "Faster: a slow AI no longer keeps you waiting"
  ]
 }

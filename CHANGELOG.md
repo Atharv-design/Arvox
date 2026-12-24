@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.9.1
+- Teach "Hey Arvox" your voice: say it five times
+- Two things at once: "Pause the video and close Chrome"
+- Faster: a slow AI no longer keeps you waiting
+- Open, close and resize apps without using your free AI limit
+- "Close YouTube" closes only that tab
+- Cleaner animation while Arvox works
+
 ## 0.9.0
 - Ask about your screen: "Ye page samjhao"
 - "Dark mode kahan hai?" It draws a circle around it

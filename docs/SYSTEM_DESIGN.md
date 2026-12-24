@@ -53,8 +53,9 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 1. Each provider's model list is fetched and kept for a day.
 2. Arvox ranks the models that suit voice and text. Users can pick their own.
 3. If a model fails, the next one is tried, then the next saved provider.
-4. A model that reached its limit rests for a while. The last one that worked goes first.
-5. A rejected key skips that whole provider.
+4. When a model is slow (after about 1.5 seconds), the next one starts beside it and the first answer wins. At most three run at once.
+5. A model that reached its limit rests for a while. The last one that worked goes first.
+6. A rejected key skips that whole provider.
 
 | Provider | Voice | Text |
 |---|---|---|
@@ -69,7 +70,9 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 ## Speed
 
 - The connection opens while the user is still speaking.
-- When the user pauses with the key down, Arvox already makes the text (`work_ahead`). If nothing more is said, it is ready at release. This runs only on Groq and NVIDIA, where requests are free, at most 6 times a minute, and not when fewer than 30 free requests are left for the day.
+- When the user pauses with the key down, Arvox already makes the text (`work_ahead`). If nothing more is said, it is ready at release. This runs only with free keys, at most 6 times a minute, and not when few free requests are left for the day.
+- Common commands are understood on the PC without AI, also several in one sentence (`several` in `commands.py`). The AI reads a sentence only when a part of it is not clear.
+- Noise cancellation was tried before speech to text (a neural one, a classic one, a half mix and a gate). None made Whisper more accurate in a reliable way, and some made it worse, so the sound is sent as it is.
 - `speed.json` keeps the timing of the last 30 dictations on the PC. It holds numbers only.
 - The microphone is opened through WASAPI, with the older way as a fallback. A slow microphone cuts off the first word.
 - Very short text skips the cleanup step when no translation or script change is needed.
@@ -79,6 +82,7 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 
 - Off until the user turns it on. A small model on the PC (`src/ear/ear.c`, about 1.7 MB) looks at 1.3 seconds of sound, 12 times a second. A quiet room costs no work.
 - A second check follows: the text must really begin with the name, in any of its common spellings. If not, the sound is dropped and nothing is written or done.
+- The user can teach it their voice. Five examples are turned into numbers, together with a noisy copy of each, and kept in `voice.json`. From then on two scores count together: how well the word fits, and how much it sounds like the user. On voices it had never heard, this raised recognition from 82 to 96 percent in a quiet room and from 71 to 91 percent in light noise, with fewer false starts. These were computer-made voices, so real numbers will differ.
 - The open microphone is lent to the recorder with the last two seconds, so the first word is never lost. Holding the key gains from this too.
 - A name heard clearly opens the pill at once. A doubtful one shows only a small light, and the pill opens when the written words really begin with the name. Otherwise everything is dropped.
 - The end is noticed by silence: at most 0.9 seconds after a finished command, 2 seconds in every other case, and 3.5 seconds when nothing follows the name. A voice much quieter than the user's, such as a TV, counts as silence.

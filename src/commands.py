@@ -101,7 +101,7 @@ HEARD = {"krom": "chrome", "kroma": "chrome", "crome": "chrome", "yutyub": "yout
          "you tube": "youtube", "vhatsaep": "whatsapp", "whats app": "whatsapp", "sarch": "search", "sarcha": "search", "serch": "search", "surch": "search", "ple": "play", "skrol": "scroll", "scrol": "scroll", "daaun": "down", "ap": "up", "taib": "tab", "taeb": "tab", "nyu": "new", "nyoo": "new",
          "laaik": "like", "laik": "like", "sabsakraaib": "subscribe", "sabskraaib": "subscribe", "sabskraib": "subscribe", "sheyar": "share", "sheyara": "share", "seting": "settings", "setings": "settings", "setting": "settings", "nambars": "numbers", "nambarsa": "numbers", "batan": "button", "batana": "button", "link": "link", "linka": "link", "pres": "press", "taip": "tap",
          "daaunlods": "downloads", "daaunlodas": "downloads", "daaunlod": "download", "pest": "paste", "andu": "undo", "pholdar": "folder", "foldar": "folder", "phaails": "files", "faailen": "files", "phaailen": "files", "phaailon": "files", "faail": "file", "rijyoom": "resume", "rijyoome": "resume", "rezyoome": "resume", "rejyoome": "resume", "peedeeeph": "pdf", "peedeeef": "pdf", "skreenshot": "screenshot", "skreenshots": "screenshots", "deskatop": "desktop", "dokyooments": "documents", "dokyuments": "documents", "daakyooments": "documents", "dokyooment": "document", "dokyument": "document", "dileet": "delete", "dilit": "delete", "reenem": "rename", "rinem": "rename", "moov": "move", "kopi": "copy", "kaapi": "copy", "kat": "cut", "selekt": "select", "silekt": "select", "orgenaaij": "organize", "organaaij": "organize", "orgenaaiz": "organize", "foto": "photo", "photoj": "photos", "imej": "image", "imejes": "images", "nots": "notes", "pikchars": "pictures", "phaaind": "find", "kriet": "create", "prejenteshan": "presentation", "eksel": "excel", "letest": "latest", "asaainment": "assignment", "det": "date", "nem": "name", "saaij": "size",
-         "skipa": "skip", "eskip": "skip", "iskip": "skip", "skeep": "skip", "aid": "ad", "aed": "ad", "ed": "ad", "aiad": "ad", "eda": "ad", "aids": "ads", "add": "ad", "klik": "click", "poj": "pause", "pauj": "pause", "pawz": "pause", "myoot": "mute", "myut": "mute", "myoota": "mute", "anamyoot": "unmute", "volyoom": "volume", "volyum": "volume", "voolyoom": "volume", "veediyo": "video", "vidiyo": "video", "riphresh": "refresh", "refresha": "refresh", "baik": "back", "baek": "back", "phul": "full", "ful": "full", "skreen": "screen",
+         "skipa": "skip", "eskip": "skip", "iskip": "skip", "skeep": "skip", "aid": "ad", "aed": "ad", "ed": "ad", "aiad": "ad", "eda": "ad", "aids": "ads", "add": "ad", "klik": "click", "poj": "pause", "poz": "pause", "pauz": "pause", "paus": "pause", "pauj": "pause", "pawz": "pause", "myoot": "mute", "myut": "mute", "myoota": "mute", "anamyoot": "unmute", "volyoom": "volume", "volyum": "volume", "voolyoom": "volume", "veediyo": "video", "vidiyo": "video", "riphresh": "refresh", "refresha": "refresh", "baik": "back", "baek": "back", "phul": "full", "ful": "full", "skreen": "screen",
          "kloj": "close", "kloz": "close", "nekst": "next", "bukmaark": "bookmark", "minimaaij": "minimize", "minimaaiz": "minimize", "minimise": "minimize",
          "maiksimaaij": "maximize", "maiksimaaiz": "maximize", "maximise": "maximize", "vindo": "window", "notpaid": "notepad", "svich": "switch",
          "raait": "write", "taaip": "type", "opan": "open", "opana": "open", "oopan": "open"}
@@ -244,8 +244,61 @@ KEYS = [(r"(ise |isko |ye |this |selected )?(ko )?(copy)" + DO_IT, "copy"), (r"(
         (r"(select all|sab select|sabko select|sab kuch select|saari files select|saare files select)" + DO_IT, "all"), (r"(ek )?(folder )?(upar|oopar) (wale |ke )?(folder )(me |mein |pe )?(jao|chalo)|(go )?up one folder|parent folder( kholo)?", "up")]
 
 
-def quick(raw):
+THEN = r"(?:\b(?:aur (?:phir|fir|uske baad|haan)|and then|and also|uske baad|uske bad|iske baad|iske bad|aur|and|then|phir se(?! )|phir|fir|also)\b|\|)"
+APPS = {"chrome", "google chrome", "edge", "microsoft edge", "firefox", "brave", "whatsapp", "telegram", "discord", "spotify", "notepad", "calculator", "paint", "word", "excel", "powerpoint", "outlook", "teams", "zoom", "vlc", "steam",
+        "settings", "camera", "calendar", "photos", "file explorer", "explorer", "task manager", "vs code", "visual studio code", "cursor", "obs", "slack", "notion", "figma", "canva", "terminal"}
+ON_IT = r"(?: (?:kar|karo|kardo|karde|kr|kro|krdo|krde|kar do|do|de|dena|karna|krna|please|bhai|zara|jara|na))*"
+WINDOW = [("close", r"(?:band|close|exit|quit|bandh)"), ("min", r"(?:minimi[sz]e|chhota|chhoti|chota|choti|neeche)"), ("max", r"(?:maximi[sz]e|bada|badi)"), ("restore", r"restore"),
+          ("app", r"(?:open|launch|start|chalu|khol|kholo|kholna|khol do|kholdo|khol de)")]
+VIDEO = r"(?:(?:youtube|yt)(?: (?:ka|ki|ke|pe|par|pr|me|mein|wala|wali|wale))?(?: (?:jo|chal|raha|rahi|hai|he|wo|woh|vo|ye|us|usko|use))* )?(?:(?:the|ye|is|wo|jo) )*(?:(?:video|gaana|gana|song|music|movie|film)(?: (?:jo|chal|raha|rahi|hai|he|wo|woh|vo|us|usko|use))* )?(?:ko )?"
+installed = {"at": 0, "names": set()}
+
+
+def known_app(name):
+    """The name when it is surely a program on this PC, so that no AI is needed to understand it."""
+    name = " ".join(re.sub(r"\b(the|app|application|window|ko|dono|please|bhai|zara|jara|bro|yaar)\b", " ", name).split())
+    if time.time() - installed["at"] > 600:
+        try: installed.update(at=time.time(), names={plain(x) for x in list(start_menu()) + list(store_apps() if WIN else ())})
+        except OSError: installed["at"] = time.time()
+    if name in APPS or name in installed["names"]: return {"yt": "YouTube", "whatsapp": "WhatsApp", "vs code": "VS Code", "vlc": "VLC", "obs": "OBS"}.get(name, name.title())
+    return ""
+
+
+def one(t):
+    """A single plain command as a step, or None. Only for words that leave no doubt."""
+    for do, verb in WINDOW:
+        m = re.fullmatch(rf"(?P<a>.+?) {verb}{ON_IT}", t) or re.fullmatch(rf"(?:please )?{verb}(?: (?:kar|karo|kro|do|the))* (?P<a>.+?)", t)
+        name = m and (known_app(m.group("a")) or (do != "app" and {"youtube": "YouTube", "yt": "YouTube", "gmail": "Gmail", "github": "GitHub", "instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "chatgpt": "ChatGPT"}.get(m.group("a").replace(" ko", "").strip())))
+        if name: return (do, name, 0)
+    if re.fullmatch(VIDEO + r"(?:pause|paus|roko|rok|rok do|stop|resume)" + ON_IT, t) and re.search(r"\b(video|youtube|yt|gaana|gana|song|music|movie|film|pause|paus|resume)\b", t): return ("media", "pause", 0)
+    if re.fullmatch(r"(?:pause|stop|resume)(?: the)?(?: (?:youtube|yt))?(?: (?:video|song|music|movie))?", t) and t != "stop": return ("media", "pause", 0)
+    return None
+
+
+def several(raw):
+    """Two or more plain commands in one sentence. None when a part is not clear, because then the AI reads all of it."""
+    parts = [simple(x) for x in re.split(r"[,;.|\u0964]+", romanize(raw))]
+    parts = [" ".join(x.split()) for p in parts for x in re.split(THEN, p) if x.strip()]
+    if not 1 < len(parts) < 7: return None
+    out, names = [], []
+    for p in parts:
+        bare = known_app(p)
+        if bare: names.append(bare); continue                      # "Chrome aur Notepad band karo": the verb comes later
+        step = one(p); step = [step] if step else quick(p, False)
+        if not step: return None
+        if names and step[0][0] not in ("close", "min", "max", "restore", "app"): return None
+        out += [(step[0][0], n, 0) for n in names] + step; names = []
+    if names:                                                      # "Open Chrome and Notepad"
+        if not out or out[-1][0] not in ("close", "min", "max", "restore", "app"): return None
+        out += [(out[-1][0], n, 0) for n in names]
+    return out
+
+
+def quick(raw, more=True):
     """The most common commands, understood at once and without AI. Returns None when the AI should read it."""
+    if more:
+        found = several(raw)
+        if found: return found
     t = simple(raw)
     for words_, step in SCREEN:
         if re.fullmatch(words_, t): return [step + (0,)]
@@ -259,6 +312,7 @@ def quick(raw):
         if re.search(rf"\b{key}\b", t):
             left = " ".join(re.sub(rf"\b({key}|{THIS})\b", " ", t).split())
             if re.fullmatch(rest, left): return [step + (0,)]
+    if one(t): return [one(t)]
     name = " ".join(re.sub(FILLER, " ", t).split())
     if t != name and not re.search(r"\b(open|khol\w*)\b", t): return None              # a bare "YouTube" is enough
     if name in SITES: return [("site", SITES[name], 0)]
@@ -564,6 +618,11 @@ def window(do, name):
         if do != "min": raise Problem("Please name one app", "bad")
         screen.press(0x4D, 0x5B); return                                     # Windows + M
     found = screen.windows_of(name) if name else [x for x in [screen.current()] if x]
+    if not found and plain(name) in SITES:                                   # a website lives in a tab, and the other tabs stay open
+        found = [x for x in screen.windows() if screen.program_of(x) in screen.BROWSERS and plain(name) in plain(screen.title(x)).split()][:1]
+        if found and do == "close":
+            if not screen.bring(found[0]): raise Problem("The browser did not open", "bad")
+            screen.press(0x57, screen.CTRL); return
     if not found: raise Problem(f"{name[:24]} is not open", "bad")
     if screen.program_of(found[0]) == "explorer.exe" and screen.title(found[0]) in ("", "Program Manager"): raise Problem("No window is open", "bad")
     if do == "close": screen.close(found[0]); return

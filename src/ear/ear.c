@@ -129,6 +129,23 @@ OUT Ear *ear_new(void) {
 }
 OUT void ear_free(Ear *e) { free(e); }
 
+/* The last 1.3 seconds as one line of length 1, to compare it with how the user says the name. */
+OUT void ear_print(const Ear *e, float *out) {
+    const float *mean = CONV(); for (int l = 0; l < 20; l++) mean += (NET[l].kt * NET[l].kf * NET[l].in + 1) * NET[l].out;
+    const float *scale = mean + EMB; float sum = 1e-9f;
+    for (int s = 0; s < STEPS; s++) for (int i = 0; i < EMB; i++) { float v = (e->emb[s][i] - mean[i]) * scale[i]; out[s * EMB + i] = v; sum += v * v; }
+    sum = 1.f / sqrtf(sum); for (int i = 0; i < STEPS * EMB; i++) out[i] *= sum;
+}
+/* How much it sounds like the user's own examples: the average of the three closest, up to 1. */
+OUT float ear_like(const Ear *e, const float *mine, int n) {
+    float now[STEPS * EMB], top[3] = {-1, -1, -1}; ear_print(e, now);
+    for (int k = 0; k < n; k++) {
+        float v = 0; for (int i = 0; i < STEPS * EMB; i++) v += now[i] * mine[k * STEPS * EMB + i];
+        for (int j = 0; j < 3; j++) if (v > top[j]) { float t = top[j]; top[j] = v; v = t; }
+    }
+    return n < 3 ? top[0] : (top[0] + top[1] + top[2]) / 3;
+}
+
 /* Feeds 16 kHz sound. Returns the highest score seen, 0 to 1. With out set, also hands over each embedding (used for training). */
 OUT float ear_feed(Ear *e, const short *s, int n, float *out, int *count) {
     float best = 0; int made = 0;

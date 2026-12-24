@@ -419,8 +419,8 @@ class Pill(QWidget):
     def size_for(self, sc):
         text = {"clean": self.app.heard, "words": self.app.said}.get(sc, self.app.note)
         wide = self.big.horizontalAdvance(text[-80:].replace("\n", " "))
-        return {"idle": (62, 30) if self.over else (54, 26), "wait": (74, 32), "wave": (222, 42), "read": (150, 40),
-                "clean": (min(340, wide + 44), 40), "words": (min(340, wide + 66), 40)}.get(sc, (min(340, wide + 38), 34))
+        return {"idle": (62, 30) if self.over else (54, 26), "wait": (74, 32), "wave": (222, 42), "read": (58, 44),
+                "clean": (min(340, wide + 66), 40), "words": (min(340, wide + 66), 40)}.get(sc, (min(340, wide + 38), 34))
 
     def moving(self):
         w, h = self.size_for(self.scene())
@@ -482,17 +482,20 @@ class Pill(QWidget):
     def stop_at(self): return QPointF(self.width() / 2 + self.w / 2 - 21, self.height() / 2)
     def on_stop(self, spot): c = self.stop_at(); return self.last == "wave" and math.hypot(spot.x() - c.x(), spot.y() - c.y()) < 19
 
+    def ring(self, p, x, y, r, dot, t, start=None):
+        """Eight dots turning in a circle. With start, they fly in from the places of the wave."""
+        p.setPen(Qt.NoPen); turn = 0 if self.calm else t * 5.6
+        for i in range(8):
+            a = turn + i * math.pi / 4
+            dx, dy = x + r * math.cos(a), y + r * math.sin(a)
+            if start is not None and start < 1:
+                k = 1 - (1 - start) ** 3; dx, dy = (x + (i - 3.5) * 16) * (1 - k) + dx * k, y * (1 - k) + dy * k
+            c = QColor(LOGO); c.setAlphaF(.22 + .78 * (((i + (int(t * 9) if self.calm else 0)) % 8) / 7) ** 1.5); p.setBrush(c)
+            p.drawEllipse(QPointF(dx, dy), dot * (.62 + .38 * i / 7), dot * (.62 + .38 * i / 7))
+
     def draw_read(self, p, box, x, y, t, age):
-        """A light reads the recorded wave and turns it into lines of text."""
-        head = (age * 1.15 % 1.35) * self.BARS
-        for i, v in enumerate(self.wave):
-            bx, near = self.bar_x(x, i), head - i
-            done = max(0.0, min(1.0, near / 2.2))
-            half = max(v, .12) * 13 * (1 - done)
-            glow = max(0.0, 1 - abs(near) / 2)
-            p.setPen(QPen(QColor(LOGO if done < .5 or glow else INK), 3.4 + glow, Qt.SolidLine, Qt.RoundCap))
-            if done < 1: p.drawLine(QPointF(bx, y - half), QPointF(bx, y + half + .01))
-            elif i % 4 != 3: p.drawLine(QPointF(bx - 2.2, y), QPointF(bx + 2.2, y))
+        """The wave gathers into a circle of dots that turns while the speech is being understood."""
+        self.ring(p, x, y, 11, 3.1, t, 1 if self.calm else min(1, age / .3))
 
     def words(self, p, box, y, text, left, paint):
         """One line of words. When it is too long, the newest words stay visible."""
@@ -521,7 +524,7 @@ class Pill(QWidget):
             c = QColor(*[int(m + (n - m) * near) for m, n in zip(a.getRgb()[:3], b.getRgb()[:3])])
             if extra: c.setAlphaF(max(.15, 1 - age * 2.2))           # fillers fade away
             p.setPen(c); p.drawText(QPointF(wx, base - 1.6 * near), w)
-        self.words(p, box, y, self.app.heard, 22, paint)
+        self.ring(p, box.left() + 23, y, 7, 2.1, t); self.words(p, box, y, self.app.heard, 41, paint)
 
     def draw_words(self, p, box, x, y, t, age):
         """The clean words land one by one."""
@@ -596,7 +599,8 @@ class Window(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.check_id, self.mic_test = 0, None
+        self.check_id, self.mic_test, self.takes = 0, None, None
+        self.teach_clock = QTimer(self); self.teach_clock.timeout.connect(self.teach_step)
         self.setWindowTitle(APP); self.setStyleSheet(f"Window {{ background: {CREAM}; }}")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setFixedWidth(468)
@@ -697,8 +701,9 @@ class Window(QWidget):
         row.addWidget(lang); c.box.addLayout(row)
         row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0)
         words.addWidget(label("Say \u201cHey Arvox\u201d to start", 14, 600))
-        words.addWidget(label("Your mic stays on. Only this PC listens for the name.", 12, 400, SOFT)); row.addLayout(words, 1)
-        row.addWidget(Switch(cfg["hey"], "Say Hey Arvox to start", app.set_hey)); c.box.addLayout(row)
+        self.hey_text = label("", 12, 400, SOFT); words.addWidget(self.hey_text); row.addLayout(words, 1)
+        self.teach = button("", "soft", self.teach_voice, 12); row.addWidget(self.teach)
+        self.hey_switch = Switch(cfg["hey"], "Say Hey Arvox to start", app.set_hey); row.addWidget(self.hey_switch); c.box.addLayout(row)
         col.addWidget(c)
 
         c = Card(10); row = QHBoxLayout(); row.addWidget(label("Writing style", 14, 600)); row.addStretch()
@@ -724,8 +729,54 @@ class Window(QWidget):
         self.look = button("Check now", "soft", lambda: app.look_for_update(True), 12); row.addWidget(self.look)
         row.addWidget(Switch(cfg["notify"], "Update notifications", lambda v: app.put(notify=v)))
         c.box.addLayout(row); col.addWidget(c); col.addStretch()
-        self.style_hint(cfg["style"])
+        self.style_hint(cfg["style"]); self.show_voice()
         return page
+
+    # -- learning the voice
+    TIMES = 5
+
+    def show_voice(self, text=""):
+        known = self.app.voice is not None
+        self.hey_text.setText(text or ("The mic stays on. Only this PC listens." if known else "The mic stays on. Teach it your voice first."))
+        self.teach.setText("Cancel" if self.takes else "Forget" if known else "Teach")
+
+    def teach_voice(self):
+        if self.takes: self.end_teaching(); self.show_voice(); return
+        if self.app.voice is not None: self.app.learned(None); self.show_voice(); return
+        if self.mic_test or self.app.state in ("held", "work"): return
+        if mic_blocked(): self.show_voice("Allow the microphone in Windows first."); return
+        rec = Recorder()
+        try:
+            if not (self.app.ears and self.app.ears.lend(rec, .1)): rec.start()
+        except Exception: self.show_voice("The microphone did not open."); return
+        self.takes = wake.Takes(rec); self.teach_until = time.time() + 40; self.show_voice(f"Say \u201cHey Arvox\u201d. 1 of {self.TIMES}")
+        self.teach_clock.start(60)
+
+    def end_teaching(self):
+        self.teach_clock.stop(); takes, self.takes = self.takes, None
+        if takes:
+            try: takes.rec.stop()
+            except Exception: pass
+        return takes
+
+    def teach_step(self):
+        new, n = self.takes.look(), len(self.takes.rows)
+        if new == "long": self.show_voice(f"Only \u201cHey Arvox\u201d, then a pause. {n + 1} of {self.TIMES}")
+        elif new and n < self.TIMES: self.show_voice(f"Good. Again, {n + 1} of {self.TIMES}")
+        elif new:
+            rows = self.end_teaching().rows; self.show_voice("Learning..."); self.teach.setEnabled(False)
+
+            def run():
+                try: found = wake.learn(rows)
+                except Exception: log_error(sys.exc_info()); found = None
+                self.app.events.put(("call", lambda: done(found)))
+
+            def done(found):
+                self.teach.setEnabled(True)
+                if found: self.app.learned(found); self.hey_switch.blockSignals(True); self.hey_switch.setChecked(True); self.hey_switch.set_at(1.0); self.hey_switch.blockSignals(False); self.show_voice()
+                else: self.show_voice("Those did not sound alike. Try once more.")
+            threading.Thread(target=run, daemon=True).start()
+        elif time.time() > self.teach_until: self.end_teaching(); self.show_voice("I could not hear you. Try once more.")
 
     # -- page 4
     def about_page(self):
@@ -1153,7 +1204,7 @@ class Arvox:
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
-        self.ears, self.hands, self.asked, self.certain, self.woke = None, False, 0, True, 0
+        self.ears, self.hands, self.asked, self.told, self.certain, self.woke, self.voice = None, False, 0, 0, True, 0, wake.load_voice(FOLDER)
         self.window, self.spot, self.said = None, screen.Spot(False), ""
         self.turn, self.halt, self.early, self.used, self.no_early = 0, -1, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
@@ -1210,10 +1261,17 @@ class Arvox:
         """Starts or stops waiting for "Hey Arvox"."""
         if self.ears: self.ears.stop(); self.ears = None
         if on:
-            try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)))
+            try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)), self.voice)
             except OSError: log_error(sys.exc_info())
         self.put(hey=on)
         if self.window: self.window.refresh()
+
+    def learned(self, voice):
+        """Keeps or forgets how the user says the name, and starts to listen that way."""
+        self.voice = voice
+        try: wake.save_voice(FOLDER, voice)
+        except OSError: log_error(sys.exc_info())
+        if voice or self.ears: self.set_hey(True)
 
     def quit(self):
         self.keys.stop()
@@ -1313,10 +1371,10 @@ class Arvox:
     def down(self, hands=False, how=1.0):
         """The key went down, or with hands=True, "Hey Arvox" was said."""
         if self.state in ("held", "work"): return          # key repeat, or still busy
-        if hands and (not providers(self.cfg) or self.keys.capture or (self.window and self.window.mic_test)): return
+        if hands and (not providers(self.cfg) or self.keys.capture or (self.window and (self.window.mic_test or self.window.takes))): return
         self.spot = screen.Spot(); self.spot.hands = hands        # a new look at where the cursor is
         if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
-        if self.window: self.window.stop_mic()
+        if self.window: self.window.stop_mic(); self.window.takes and self.window.teach_voice()
         shortcut.settle()
         self.show("held"); self.held_at, self.fail = time.time(), None
         spot, turn = self.spot, self.turn + 1
@@ -1348,7 +1406,7 @@ class Arvox:
             job, quiet = self.early, rec.silence()
             fresh = job and job.done.is_set() and rec.heard <= job.heard + 1
             if rec.heard - start < 6:
-                if time.time() - began > 3.5: self.note_speed(wake=self.woke, name=int(bool(job and job.done.is_set() and not job.other))); self.events.put(("cancel", None)); return
+                if time.time() - began > 3.5: self.note_speed(wake=self.woke, name=int(not job.other) if job and job.done.is_set() else -1); self.events.put(("cancel", None)); return
                 continue
             if fresh and job.other: self.note_speed(wake=self.woke, name=0); self.events.put(("cancel", None)); return               # somebody said something else
             wait = 2.0
@@ -1359,7 +1417,9 @@ class Arvox:
         """Speech to text. After "Hey Arvox", the name must really be in it and is taken off. None when it is not there."""
         words = ("Hey Arvox. " + cfg["words"]).strip() if hands else cfg["words"]
         raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", words)
-        return (wake.after_name(raw) if hands else raw), who
+        if not hands: return raw, who
+        rest = wake.after_name(raw)
+        return (wake.drop_name(raw) if rest is None and self.woke > .8 else rest), who          # a sure ear is believed when the name is spelled strangely
 
     def allowed(self, what, most):
         """Early work stays well inside the free limits: only so many per minute."""
@@ -1375,8 +1435,9 @@ class Arvox:
         while here():
             time.sleep(.02)
             # After a pause that was only a pause, a longer one is needed, so free requests are not wasted.
-            if rec.heard < 5 or rec.heard <= seen + 1 or rec.silence() < (.6 if seen else .3) or time.time() < after: continue
-            if not plenty("whisper-large-v3") or not self.allowed("listen", 6): continue
+            if rec.heard < 5 or rec.heard <= seen + 1 or rec.silence() < (.6 if seen else .3 if self.hands else .45) or time.time() < after: continue
+            who, model = self.router.next_up("speech", order)              # the one that will really be asked, also when Groq's limit is used up
+            if not who or not plenty(model, 20 if self.hands else 40) or not self.allowed("listen", 6 if who in ("Groq", "NVIDIA") else 4): continue
             seen, t = rec.heard, time.time()
             pcm = rec.so_far()
             job = self.early = Early(seen)
@@ -1521,6 +1582,9 @@ class Arvox:
                 raw, who = self.text_of(cfg, order, pcm, self.hands)
                 listen = time.time() - t
             self.unsent = None
+            if order and who != order[0] and time.time() - self.told > 86400 and any(s[:2] == (order[0], "speech") and u > time.time() + 60 for s, u in dict(self.router.rest).items()):
+                self.told = time.time(); slow = f"{NAMES.get(order[0], order[0])} limit reached. {NAMES.get(who, who)} is slower"          # said once a day, so nobody wonders
+                self.events.put(("call", lambda: QTimer.singleShot(3000, lambda: self.state == "idle" and self.show("label", slow, 4))))
             if stopped(): return
             if hands_free and raw is not None: self.certain = True
             if not re.search(r"\w", raw or ""): self.events.put(("quiet", None)); return

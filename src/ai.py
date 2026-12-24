@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import os
+import queue
 import re
 import threading
 import time
@@ -370,31 +371,58 @@ class Router:
         rest = sorted(i[7:] if i.startswith("models/") else i for i in ids if not NOT_CHAT.search(i))
         return len(ids), voice, text + [i for i in rest if i not in text]
 
-    def run(self, task, providers, work, limit):
-        """Tries model after model, provider after provider, until one works. Returns (result, provider, model)."""
-        end, last, tried = time.time() + limit, None, 0
+    def run(self, task, providers, work, limit, patience=1.6):
+        """Tries model after model, provider after provider, until one works. When one is slow, the next one starts beside it,
+        and the first answer wins. Returns (result, provider, model)."""
+        end, last, answers = time.time() + limit, None, queue.Queue()
+        away, running, started = set(), 0, 0                    # providers that cannot work now
+
+        def ask(provider, key, model, how, left):
+            try: answers.put((provider, model, work(provider, self.url(provider), key, model, how, left), None))
+            except Problem as p: answers.put((provider, model, None, p))
+            except Exception: answers.put((provider, model, None, Problem("Odd reply from AI", "bad")))
+
+        def choices():
+            nonlocal last
+            for provider in providers:
+                key = self.get_key(provider)
+                if not key: continue
+                if provider == "FreeLLMAPI" and not self.find_local(): last = last or Problem("FreeLLMAPI is not open", "net"); continue
+                for model, how in self.models(provider, task):
+                    if provider in away: break
+                    if self.rest.get((provider, task, model), 0) > time.time(): last = last or Problem("Free limit reached", "limit"); continue
+                    yield provider, key, model, how
+
+        todo, more = choices(), True
+        while True:
+            left = end - time.time()
+            if more and running < 3 and left >= 1:
+                pick_ = next(todo, None)
+                if pick_:
+                    running += 1; started += 1
+                    threading.Thread(target=ask, args=(*pick_, left), daemon=True).start()
+                else: more = False
+            if not running: break
+            try: provider, model, result, p = answers.get(timeout=max(.01, min(patience, left) if more and running < 3 else left))
+            except queue.Empty:
+                if time.time() >= end: break
+                continue
+            running -= 1
+            if p is None: self.best[(provider, task)] = model; return result, provider, model
+            last = p
+            if p.kind == "net" and provider == "FreeLLMAPI": self.local = ""          # closed or moved
+            if p.kind in ("key", "net"): away.add(provider)                    # nothing else there can work
+            elif p.kind != "bad": self.rest[(provider, task, model)] = time.time() + p.wait
+            if self.best.get((provider, task)) == model: del self.best[(provider, task)]
+        raise last or Problem("Too slow, try again" if started else "Add your API key", "server" if started else "key")
+
+    def next_up(self, task, providers):
+        """The provider and model that would be asked now, without asking it."""
         for provider in providers:
-            key = self.get_key(provider)
-            if not key: continue
-            if provider == "FreeLLMAPI" and not self.find_local(): last = last or Problem("FreeLLMAPI is not open", "net"); continue
-            for model, how in self.models(provider, task):
-                slot = (provider, task, model)
-                if self.rest.get(slot, 0) > time.time():
-                    last = last or Problem("Free limit reached", "limit"); continue
-                left = end - time.time()
-                if left < 1: raise last or Problem("Too slow, try again")
-                try:
-                    tried += 1
-                    result = work(provider, self.url(provider), key, model, how, left)
-                    self.best[(provider, task)] = model
-                    return result, provider, model
-                except Problem as p:
-                    last = p
-                    if p.kind == "net" and provider == "FreeLLMAPI": self.local = ""          # closed or moved
-                    if p.kind in ("key", "net"): break                    # nothing else here can work
-                    if p.kind != "bad": self.rest[slot] = time.time() + p.wait
-                    if self.best.get((provider, task)) == model: del self.best[(provider, task)]
-        raise last or Problem("Add your API key", "key")
+            if not self.get_key(provider) or (provider == "FreeLLMAPI" and not self.local): continue
+            for model, _ in self.models(provider, task):
+                if self.rest.get((provider, task, model), 0) <= time.time(): return provider, model
+        return "", ""
 
     def transcribe(self, providers, pcm, language, hinglish=False, words="", limit=22):
         wav = to_wav(pcm)
@@ -428,7 +456,7 @@ class Router:
             if "[silence]" in text.lower(): return ""
             if len(text) > 30 * length + 80: raise Problem("Odd reply from AI", "bad")
             return text
-        text, who, model = self.run("speech", providers, work, limit)
+        text, who, model = self.run("speech", providers, work, limit, 1.3 + length / 12)
         if prompt and text.strip() and text.strip() in prompt: text = ""      # Whisper echoed the hint, not speech
         return text, who, model
 
@@ -455,7 +483,7 @@ class Router:
             if not text or len(text) > 2.5 * len(raw) + 60: raise Problem("Odd reply from AI", "bad")
             if check: check(text)
             return text
-        return self.run("chat", providers, work, limit or 10 + 2 * slow)
+        return self.run("chat", providers, work, limit or 10 + 2 * slow, 1.5 + slow)
 
     def test(self, provider):
         """A real check with two tiny calls, so 'Working' on screen means it really works."""
