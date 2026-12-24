@@ -27,6 +27,7 @@ import screen
 import shortcut
 import suggest
 import update
+import wake
 from ai import PROVIDERS, Problem, Router, nice
 from mic import Recorder
 from roman import romanize
@@ -48,11 +49,13 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False}
 NAMES = {"Google": "Google AI"}
 TABS = ["Set up", "Commands", "Preferences", "About"]
-SAY = [("\u201cOpen Chrome\u201d", "Opens any app"), ("\u201cPlay Kesariya\u201d", "Plays it on YouTube"),
-       ("\u201cSearch Mumbai weather\u201d", "Searches Google"), ("\u201cOpen GitHub\u201d", "Opens a website")]
+SAY = [("\u201cOpen Chrome\u201d", "Opens any app"), ("\u201cOpen Notepad and write hello\u201d", "Opens it, then types"),
+       ("\u201cPlay Kesariya\u201d", "Plays it on YouTube"), ("\u201cSearch Mumbai weather\u201d", "Searches Google"),
+       ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also close, next, bookmark"),
+       ("\u201cScroll down\u201d", "Also up, top, bottom")]
 
 
 # ---------------------------------------------------------------- settings
@@ -645,7 +648,7 @@ class Window(QWidget):
         self.one_key = label("", 13, 400, SOFT); c.box.addWidget(self.one_key)
         for words, what in SAY:
             row = QHBoxLayout(); row.addWidget(label(words, 14, 600)); row.addStretch(); row.addWidget(label(what, 13, 400, SOFT)); c.box.addLayout(row)
-        c.box.addWidget(label("Hinglish works too, like \u201cChrome kholo\u201d.", 13, 400, SOFT)); col.addWidget(c)
+        c.box.addWidget(label("Hinglish works too, like \u201cChrome kholo\u201d. Press Esc to stop.", 13, 400, SOFT)); col.addWidget(c)
         c = Card(6); c.box.addWidget(label("Anything else is typed for you", 14, 600))
         c.box.addWidget(label("To type a sentence that sounds like a command, begin with \u201cLikho\u201d.", 13, 400, SOFT, True)); col.addWidget(c)
         col.addStretch()
@@ -664,13 +667,17 @@ class Window(QWidget):
         row = QHBoxLayout(); row.addWidget(label("Language", 14, 600)); row.addStretch()
         lang = Chips(list(LANGS), cfg["language"], lambda v: app.put(language=v)); lang.setFixedWidth(200)
         row.addWidget(lang); c.box.addLayout(row)
+        row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0)
+        words.addWidget(label("Say \u201cHey Arvox\u201d to start", 14, 600))
+        words.addWidget(label("Your mic stays on. Only this PC listens for the name.", 12, 400, SOFT)); row.addLayout(words, 1)
+        row.addWidget(Switch(cfg["hey"], "Say Hey Arvox to start", app.set_hey)); c.box.addLayout(row)
         col.addWidget(c)
 
         c = Card(10); row = QHBoxLayout(); row.addWidget(label("Writing style", 14, 600)); row.addStretch()
         self.style_text = label("", 12, 400, SOFT); row.addWidget(self.style_text); c.box.addLayout(row)
         self.style_chips = Chips(STYLES, cfg["style"], self.pick_style); c.box.addWidget(self.style_chips)
-        c.box.addWidget(label("Custom words", 14, 600))
-        words = QLineEdit(cfg["words"]); words.setFont(font(13)); words.setPlaceholderText("Names and brands Arvox should spell correctly")
+        words = QLineEdit(cfg["words"]); words.setFont(font(13)); words.setPlaceholderText("Custom words: names and brands to spell right")
+        words.setAccessibleName("Custom words")
         words.setMaxLength(400); words.textEdited.connect(lambda v: app.put(words=v.strip())); c.box.addWidget(words)
         col.addWidget(c)
 
@@ -799,7 +806,7 @@ class Window(QWidget):
         self.hot_chips.paint(cfg["hotkey"]); self.style_chips.paint(cfg["style"]); self.style_hint(cfg["style"])
         if not self.app.keys.capture:
             self.hot.setText(cfg["hotkey"]); self.hot_hint()
-        self.one_key.setText(f"Hold {cfg['hotkey']} and say:")
+        self.one_key.setText(f"Hold {cfg['hotkey']}" + (", or say \u201cHey Arvox\u201d, then:" if cfg["hey"] else " and say:"))
         if self.s1.done and not self.mic_test:
             self.mic_text.setText("Working"); self.mic_btn.setText("Test")
         for n, b in self.prov.items.items(): b.setText(NAMES.get(n, n) + (" \u2022" if get_key(n) else ""))
@@ -924,7 +931,10 @@ class Early:
     def __init__(self, heard):
         self.heard, self.done, self.wanted = heard, threading.Event(), False
         self.raw, self.who, self.text, self.why, self.listen, self.clean = "", "", "", "", 0, 0
-        self.plan = None
+        self.plan, self.other = None, False
+
+
+OPEN_END = r"(\b(and|or|but|then|to|the|a|with|because|that|aur|ya|lekin|phir|fir|ki|ke|ka|kyunki|toh|jo|jab|agar|matlab)|[,:])\W*$"      # more is coming
 
 
 class Arvox:
@@ -933,14 +943,16 @@ class Arvox:
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
+        self.ears, self.hands = None, False
         self.window, self.spot, self.said = None, screen.Spot(False), ""
-        self.turn, self.early, self.used, self.no_early = 0, None, [], 0
+        self.turn, self.halt, self.early, self.used, self.no_early = 0, -1, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
         self.router = Router(FOLDER, get_key, lambda: self.cfg["custom_url"],
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
         self.keys_out = keyboard.Controller()
         self.pill = Pill(self); self.pill.show()
-        self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key); self.keys.start()
+        self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
+        self.keys.busy = lambda: self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
@@ -952,7 +964,9 @@ class Arvox:
             if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
         if self.cfg.pop("moved", False): self.put(); self.show("label", f"Your shortcut is now {self.cfg['hotkey']}", 8)
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
+        threading.Thread(target=lambda: (time.sleep(8), commands.store_apps()), daemon=True).start()
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
+        if self.cfg["hey"]: self.set_hey(True)
         if not quiet or not order: self.open()
 
     def serve(self):
@@ -980,8 +994,18 @@ class Arvox:
         if self.window.isVisible() and self.pill.geometry().adjusted(90, 0, -90, 0).intersects(self.window.frameGeometry()):
             self.pill.move(area.right() - self.pill.width() + 120, area.bottom() - self.pill.height() - 8)
 
+    def set_hey(self, on):
+        """Starts or stops waiting for "Hey Arvox"."""
+        if self.ears: self.ears.stop(); self.ears = None
+        if on:
+            try: self.ears = wake.Listener(lambda: self.events.put(("wake", None)))
+            except OSError: log_error(sys.exc_info())
+        self.put(hey=on)
+        if self.window: self.window.refresh()
+
     def quit(self):
         self.keys.stop()
+        if self.ears: self.ears.stop()
         if self.window: self.window.stop_mic()
         if self.server: self.server.close()
         self.qt.quit()
@@ -1074,24 +1098,51 @@ class Arvox:
         self.state, self.note = state, note
         self.until = time.time() + seconds if seconds else 0
 
-    def down(self):
+    def down(self, hands=False):
+        """The key went down, or with hands=True, "Hey Arvox" was said."""
         if self.state in ("held", "work"): return          # key repeat, or still busy
+        if hands and (not providers(self.cfg) or self.keys.capture or (self.window and self.window.mic_test)): return
         self.spot = screen.Spot()                          # a new look at where the cursor is
         if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
         if self.window: self.window.stop_mic()
         shortcut.settle()
         self.show("held"); self.held_at, self.fail = time.time(), None
-        self.turn += 1; self.early = None
+        self.turn += 1; self.early = None; self.hands = hands
         self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
 
     def open_mic(self, cfg, turn):
         t = time.time()
-        try: self.rec.start()
-        except Exception: self.fail = Problem("Mic is off"); return
+        try:
+            if not (self.ears and self.ears.lend(self.rec, wake.BACK if self.hands else .12)): self.rec.start()
+        except Exception: self.fail = Problem("Mic is off"); self.hands = False; return
         self.mic_time = time.time() - t
+        if self.hands: threading.Thread(target=self.wait_for_end, args=(turn,), daemon=True).start()
         if (providers(cfg) or [""])[0] in FREE:
             threading.Thread(target=self.work_ahead, args=(cfg, turn), daemon=True).start()
+
+    def wait_for_end(self, turn):
+        """After "Hey Arvox" there is no key to let go, so the end of the speech is noticed instead. A finished command
+        is done quickly. While writing, there is time to think, and more of it after words like "and"."""
+        rec, began = self.rec, time.time()
+        time.sleep(.3); start = rec.heard                                   # the last sound of the name itself
+        while self.turn == turn and self.state == "held":
+            time.sleep(.03)
+            job, quiet = self.early, rec.silence()
+            fresh = job and job.done.is_set() and rec.heard <= job.heard + 1
+            if rec.heard - start < 6:
+                if time.time() - began > 5: self.events.put(("cancel", None)); return
+                continue
+            if fresh and job.other: self.events.put(("cancel", None)); return               # somebody said something else
+            wait = 1.8
+            if fresh and job.raw: wait = .9 if job.plan else 3.0 if re.search(OPEN_END, romanize(job.raw), re.I) else 1.8
+            if quiet > wait: self.events.put(("up", front_window())); return
+
+    def text_of(self, cfg, order, pcm, hands):
+        """Speech to text. After "Hey Arvox", the name must really be in it and is taken off. None when it is not there."""
+        words = ("Hey Arvox. " + cfg["words"]).strip() if hands else cfg["words"]
+        raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", words)
+        return (wake.after_name(raw) if hands else raw), who
 
     def allowed(self, what, most):
         """Early work stays well inside the free limits: only so many per minute."""
@@ -1112,7 +1163,8 @@ class Arvox:
             pcm = rec.so_far()
             job = self.early = Early(seen)
             try:
-                job.raw, job.who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", cfg["words"])
+                raw, job.who = self.text_of(cfg, order, pcm, self.hands)
+                job.raw, job.other = raw or "", raw is None
                 job.listen = time.time() - t
                 quiet = here() and rec.heard <= seen + 1
                 if re.search(r"\w", job.raw) and (job.wanted or (quiet and self.allowed("clean", 4))):
@@ -1163,34 +1215,43 @@ class Arvox:
 
     def think(self, cfg, window, pcm, t0, job=None):
         try:
-            order = providers(cfg)
+            order, my = providers(cfg), self.turn
+            stopped = lambda: self.halt == my
             self.unsent = pcm
             t = time.time()
             if job and job.raw: raw, who, listen = job.raw, job.who, job.listen
             else:
                 job = None
-                raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", cfg["words"])
+                raw, who = self.text_of(cfg, order, pcm, self.hands)
                 listen = time.time() - t
             self.unsent = None
-            if not re.search(r"\w", raw): self.events.put(("quiet", None)); return
+            if stopped(): return
+            if not re.search(r"\w", raw or ""): self.events.put(("quiet", None)); return
             self.events.put(("heard", romanize(raw)))
             t = time.time()
             made = job and (job.plan or job.text)
             plan = job.plan if made else commands.decide(self.router, order, raw, self.spot)
+            if stopped(): return
             if plan:
                 clean = job.clean if made else time.time() - t
                 while shortcut.modifiers_held() and time.time() - t < 3: time.sleep(.01)
                 try:
-                    shortcut.allow_front(); commands.run(plan[0], plan[1], raw)
-                    self.events.put(("did", plan[2]))
+                    shortcut.allow_front()
+                    text = commands.run(plan[0], raw, stopped)
+                    if text:                                         # the writing part of "open Notepad and write ..."
+                        self.spot = screen.Spot(False); self.spot.box = screen.focus()
+                        self.events.put(("text", (text, "", front_window(), time.time() - t0)))
+                    else: self.events.put(("did", plan[1]))
                     self.note_speed(do=1, audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                                     wait=time.time() - t0, early=bool(job))
                     return
                 except Problem:
-                    if self.spot.box != "box": raise                 # in a text box, the words are written instead
+                    if stopped(): return
+                    if self.spot.box != "box" or len(plan[0]) > 1: raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
+            if stopped(): return
             self.via = NAMES.get(who, who)
             self.events.put(("text", (text, why, window, time.time() - t0)))
             self.note_speed(audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
@@ -1241,9 +1302,12 @@ class Arvox:
             while True:
                 name, value = self.events.get_nowait()
                 if name == "down": self.down()
+                elif name == "wake": self.down(True)
                 elif name == "did": self.said = value; self.show("done", "", 2.4)
                 elif name == "up": self.up(value)
                 elif name == "cancel": self.up(None, keep=False)
+                elif name == "stop" and self.state == "held" and self.hands: self.up(None, keep=False)
+                elif name == "stop" and self.state == "work": self.halt = self.turn; self.show("label", "Stopped", 1.2)
                 elif name == "heard": self.heard = value
                 elif name == "quiet": self.show("idle")
                 elif name == "text": self.paste(*value)
@@ -1279,6 +1343,7 @@ def ask_running(word):
 
 def main():
     args = sys.argv[1:]
+    os.chdir(os.path.expanduser("~"))                          # programs opened from here must not sit in Arvox's folder
     if "--quit" in args: ask_running(b"quit"); return
     if "--forget" in args:                                     # used by the uninstaller, only if the user says yes
         for p in PROVIDERS:

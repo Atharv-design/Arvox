@@ -15,6 +15,7 @@ fi
 python3 mkruntime.py
 x86_64-w64-mingw32-windres "-DVER_NUM=${VERSION//./,},0" "-DVER_TEXT=\\\"$VERSION\\\"" launcher.rc -O coff -o work/launcher.res
 x86_64-w64-mingw32-gcc -O2 -municode -mwindows -static launcher.c work/launcher.res -o work/stage/Arvox.exe -lshell32
+x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -ffast-math -shared -static -DEAR_BIN='"../src/ear/ear.bin"' ../src/ear/ear.c -o work/stage/app/ear.dll
 makensis -V2 "-DVERSION=$VERSION" arvox.nsi
 python3 publish.py
 ls -l ../Arvox-Setup.exe

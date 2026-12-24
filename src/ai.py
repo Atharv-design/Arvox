@@ -256,6 +256,26 @@ Reply with the transcript only. If there is no speech, reply with exactly: [sile
 HINGLISH = "Hello bro, \u0906\u0917\u0947 \u0915\u0948\u0938\u0947 \u0915\u093e\u092e \u0915\u0930\u0928\u093e \u0939\u0948? Project \u0915\u0940 meeting \u0915\u0932 \u0939\u0948, please file send \u0915\u0930 \u0926\u0947\u0928\u093e\u0964 "
 
 
+# Whisper writes these when it hears next to nothing.
+GHOSTS = re.compile(r"(?i)^\W*(thank(s| you)( (so|very) much)?( for watching)?|(please )?(like|share|subscribe)( (and|to|the|my|our|channel|like|share|subscribe))*|you|bye( bye)?|"
+                    r"\u0927\u0928\u094d\u092f\u0935\u093e\u0926|\u0936\u0941\u0915\u094d\u0930\u093f\u092f\u093e|.*amara\.org.*|"
+                    r".*\u0938\u092c\u094d\u0938\u0915\u094d\u0930\u093e\u0907\u092c.*)\W*$")
+
+
+def heard(out):
+    """(text, how sure from about -3 to 0, language) from Whisper's detailed answer. Parts it made up from silence are left out."""
+    parts = out.get("segments")
+    if not isinstance(parts, list) or not parts: return str(out.get("text") or "").strip(), -.5, str(out.get("language") or "").lower()
+    kept, sure = [], []
+    for p in parts:
+        text, lp = str(p.get("text") or "").strip(), float(p.get("avg_logprob") or 0)
+        empty = float(p.get("no_speech_prob") or 0)
+        if not text or (empty > .6 and lp < -.7) or float(p.get("compression_ratio") or 1) > 2.6: continue
+        if GHOSTS.match(text) and (empty > .25 or lp < -.6): continue
+        kept.append(text); sure.append(lp)
+    return " ".join(kept), sum(sure) / len(sure) if sure else -3.0, str(out.get("language") or "").lower()
+
+
 class Router:
     def __init__(self, folder, get_key, get_custom_url, get_choice=lambda task: {}):
         self.file = os.path.join(folder, "models.json")
@@ -342,12 +362,20 @@ class Router:
             if how == "riva":
                 return self.nvidia.transcribe(key, model, pcm, language, left)
             if how == "file":
-                data = {"model": model, "response_format": "json"}
+                detail = "whisper" in model and provider in ("Groq", "OpenAI")
+                data = {"model": model, "response_format": "verbose_json" if detail else "json", "temperature": "0"}
                 if language: data["language"] = language
                 if prompt: data["prompt"] = prompt
+                second = self.second_ear(url, key, model, wav, words, left) if hinglish and provider == "Groq" and model == "whisper-large-v3" else None
                 out = call("POST", url + "/audio/transcriptions", key, left, data=data,
                            files={"file": ("speech.wav", wav, "audio/wav")})
-                return str(out.get("text") or "").strip()
+                if not detail: return str(out.get("text") or "").strip()
+                text, sure, _ = heard(out)
+                if second:
+                    second["done"].wait(.4)
+                    # A fully English sentence is heard better when Whisper is not told to expect Hindi.
+                    if second.get("language") in ("english", "en") and second["text"] and second["sure"] > max(-.7, sure - .1): return second["text"]
+                return text
             text = chat(url, key, model, [
                 {"role": "system", "content": LISTEN + ("\nWords this speaker uses: " + words if words else "")},
                 {"role": "user", "content": [
@@ -360,6 +388,24 @@ class Router:
         text, who, model = self.run("speech", providers, work, limit)
         if prompt and text.strip() and text.strip() in prompt: text = ""      # Whisper echoed the hint, not speech
         return text, who, model
+
+    def second_ear(self, url, key, main, wav, words, left):
+        """Lets the other Whisper listen at the same time and find the language by itself. It has a free limit of its own."""
+        other = "whisper-large-v3-turbo"; slot = ("Groq", "speech", other)
+        if self.rest.get(slot, 0) > time.time() or other not in (self.lists.get("Groq", {}).get("ids") or KNOWN["Groq"]): return None
+        box = {"done": threading.Event(), "text": "", "sure": -3.0}
+
+        def run():
+            try:
+                data = {"model": other, "response_format": "verbose_json", "temperature": "0"}
+                if words: data["prompt"] = words[:300]
+                box["text"], box["sure"], box["language"] = heard(call("POST", url + "/audio/transcriptions", key, left, data=data,
+                                                                       files={"file": ("speech.wav", wav, "audio/wav")}))
+            except Problem as p:
+                if p.kind == "limit": self.rest[slot] = time.time() + p.wait
+            finally: box["done"].set()
+        threading.Thread(target=run, daemon=True).start()
+        return box
 
     def rewrite(self, providers, rules, raw, limit=0, examples=(), check=None):
         slow = len(raw) / 200                          # longer speech gets more time

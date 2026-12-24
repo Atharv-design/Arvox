@@ -1,7 +1,9 @@
 # Copyright (C) 2026 Atharv Gupta
 # SPDX-License-Identifier: GPL-3.0-only
 """Microphone: opens only while it is needed, keeps audio in memory only."""
+import ctypes
 import math
+import sys
 import threading
 import time
 from array import array
@@ -12,18 +14,72 @@ RATE = 16000
 BLOCK = 480            # 30 ms
 
 
+def fast_mic():
+    """The modern Windows sound system opens a microphone several times faster than the default one."""
+    try:
+        api = next(a for a in sd.query_hostapis() if a["name"] == "Windows WASAPI")
+        if api["default_input_device"] < 0: return {}
+        return {"device": api["default_input_device"], "extra_settings": sd.WasapiSettings(auto_convert=True)}
+    except Exception: return {}
+
+
+def open_stream(callback, fast=True):
+    """An open microphone, the fast way first and the older way if that fails."""
+    fast = fast and sys.platform == "win32"
+    if fast: ctypes.windll.ole32.CoInitializeEx(None, 0)
+    for options in ([fast_mic()] if fast else []) + [{}]:
+        try:
+            stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=BLOCK, callback=callback, **options)
+            stream.start(); return stream
+        except Exception:
+            if not options: raise
+
+
+class Lent:
+    """Stands in for a microphone that belongs to the "Hey Arvox" listener."""
+    def __init__(self, give_back): self.stop = give_back
+    def close(self): pass
+
+
 class Recorder:
     def __init__(self):
         self.level, self.speaking, self.live, self.closing = 0.0, False, False, None
+        self.fast = sys.platform == "win32"
+
+    def clear(self):
+        self.data, self.heard, self.first, self.last, self.floor = [], 0, 0, 0, None
+        self.level, self.speaking, self.live = 0.0, False, False
+
+    def borrow(self, past, give_back):
+        """Records from a microphone that is already open, beginning with the sound of a moment ago."""
+        self.clear(); self.stream = Lent(give_back)
+        for raw in past: self.take(raw)
+
+    def take(self, raw): self._block(self.data, raw, len(raw) // 2, None, None)
 
     def start(self):
-        self.data, self.heard, self.last, self.floor = [], 0, 0, None
-        self.level, self.speaking, self.live = 0.0, False, False
+        self.clear()
         if self.closing: self.closing.join()                   # never open and close at the same moment
         data = self.data
-        self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", latency="low",
-                                        blocksize=BLOCK, callback=lambda *block: self._block(data, *block))
-        self.stream.start()
+        if self.fast: ctypes.windll.ole32.CoInitializeEx(None, 0)         # the modern sound system needs this in every thread
+        for options in ([fast_mic()] if self.fast else []) + [{}]:
+            try:
+                self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", latency="low", blocksize=BLOCK,
+                                                callback=lambda *block: self._block(data, *block), **options)
+                self.stream.start()
+                if not options or self.alive(): return
+                self.stream.close()
+            except Exception:
+                if not options: raise
+            self.fast = False; data.clear()                        # this PC needs the slower, older way
+
+    def alive(self, limit=.5):
+        """Waits for the first sound, which proves that the quick way really works here."""
+        end = time.time() + limit
+        while time.time() < end:
+            if self.live: return True
+            time.sleep(.005)
+        return False
 
     def _block(self, data, raw, frames, when, status):
         if data is not self.data: return                       # the last sounds of an earlier recording
@@ -35,7 +91,8 @@ class Recorder:
         if self.floor is None: self.floor = min(rms, 400)
         self.floor = rms if rms < self.floor else self.floor * 1.003
         self.speaking = rms > max(130, self.floor * 2.5)
-        if self.speaking: self.heard += 1; self.last = len(self.data)
+        if self.speaking:
+            self.heard += 1; self.last = len(self.data); self.first = self.first or self.last
         self.level = min(1.0, rms / 3500) if self.speaking else 0.0
 
     def silence(self):
@@ -59,7 +116,8 @@ class Recorder:
             except Exception: pass                                 # it was already gone
         self.closing = threading.Thread(target=close); self.closing.start()
         self.level, self.speaking, self.live = 0.0, False, False
-        return louder(b"".join(data)), heard >= 5                  # at least 150 ms of voice
+        first = max(0, (self.first or 0) - 12); last = self.last + 12       # silence at the ends only invites guesses
+        return louder(b"".join(data[first:last] if heard else data)), heard >= 7                  # at least 0.2 seconds of voice
 
 
 def louder(pcm):

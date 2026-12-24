@@ -1,10 +1,10 @@
 {
- "version": "0.5.6",
- "size": 23777231,
- "sha256": "e71343ed1d290f2894764030835d0a9e24f6cfc1a9e2f23a9ee39812d2c073d2",
+ "version": "0.6.0",
+ "size": 25393952,
+ "sha256": "bfa44429b567978dfcc940023250f33b9d47145df979ec24226267fa15f88805",
  "news": [
-  "Shortcuts are now just two keys, and you choose them",
-  "Arvox knows by itself when to type and when to act",
-  "A cleaner, simpler look"
+  "Say \"Hey Arvox\" and just talk, no key needed",
+  "Hears you better, with far fewer made-up words",
+  "Several steps at once: \"Open Notepad and write ...\""
  ]
 }

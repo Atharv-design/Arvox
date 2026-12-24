@@ -60,7 +60,7 @@ class Shortcut:
 
     def __init__(self, text, send):
         self.set(text); self.send = send
-        self.active, self.eaten, self.capture = False, set(), False
+        self.active, self.eaten, self.capture, self.busy = False, set(), False, lambda: False
         options = {"win32_event_filter": self._windows} if WIN else {}
         self.listener = keyboard.Listener(**options)
 
@@ -91,6 +91,8 @@ class Shortcut:
             self.eaten.add(vk); self.send("captured", (ctrl, shift, vk)); return True
         if self.active and vk == ESC:
             self.eaten.add(vk); self.active = False; self.send("cancel", None); return True
+        if vk == ESC and self.busy():
+            self.eaten.add(vk); self.send("stop", None); return True
         if (ctrl, shift, vk) == self.combo and not alt and not win:
             self.eaten.add(vk); self.active = True; self.send("down", None); return True
         return False

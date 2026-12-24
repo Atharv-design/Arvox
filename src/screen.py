@@ -14,22 +14,29 @@ if WIN:
     from ctypes import wintypes as w
     USER, KERNEL = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
     USER.GetForegroundWindow.restype = w.HWND
-    for f in ("GetWindowTextLengthW", "IsWindowVisible", "IsIconic", "SetForegroundWindow"): getattr(USER, f).argtypes = [w.HWND]
+    for f in ("GetWindowTextLengthW", "IsWindowVisible", "IsIconic", "SetForegroundWindow", "BringWindowToTop"): getattr(USER, f).argtypes = [w.HWND]
     USER.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
     USER.ShowWindow.argtypes = [w.HWND, ctypes.c_int]
     USER.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
     KERNEL.OpenProcess.argtypes, KERNEL.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
     KERNEL.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
     KERNEL.CloseHandle.argtypes = [w.HANDLE]
+    USER.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+    USER.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+    USER.WindowFromPoint.argtypes, USER.WindowFromPoint.restype = [w.POINT], w.HWND
+    USER.GetAncestor.argtypes, USER.GetAncestor.restype = [w.HWND, w.UINT], w.HWND
     EACH = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     USER.EnumWindows.argtypes = [EACH, w.LPARAM]
 
     class Key(ctypes.Structure):
         _fields_ = [("vk", w.WORD), ("scan", w.WORD), ("flags", w.DWORD), ("time", w.DWORD), ("extra", ctypes.c_size_t)]
 
+    class Mouse(ctypes.Structure):
+        _fields_ = [("x", w.LONG), ("y", w.LONG), ("data", w.LONG), ("flags", w.DWORD), ("time", w.DWORD), ("extra", ctypes.c_size_t)]
+
     class Input(ctypes.Structure):
         class Any(ctypes.Union):
-            _fields_ = [("key", Key), ("room", ctypes.c_byte * (32 if ctypes.sizeof(ctypes.c_void_p) == 8 else 24))]
+            _fields_ = [("key", Key), ("mouse", Mouse), ("room", ctypes.c_byte * (32 if ctypes.sizeof(ctypes.c_void_p) == 8 else 24))]
         _anonymous_ = ("any",)
         _fields_ = [("type", w.DWORD), ("any", Any)]
     class Thread(ctypes.Structure):
@@ -61,15 +68,29 @@ def program_of(window):
     finally: KERNEL.CloseHandle(process)
 
 
+def hidden(window):
+    """True for windows that Windows keeps in memory without showing them, such as closed Store apps."""
+    flag = ctypes.c_int(0)
+    try: ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(w.HWND(window), 14, ctypes.byref(flag), 4)
+    except OSError: return False
+    return bool(flag.value)
+
+
 def windows():
     """Every visible window with a title, the front one first."""
     out = []
 
     def add(window, _):
-        if USER.IsWindowVisible(window) and USER.GetWindowTextLengthW(window): out.append(window)
+        if USER.IsWindowVisible(window) and USER.GetWindowTextLengthW(window) and not hidden(window): out.append(window)
         return True
     if WIN: USER.EnumWindows(EACH(add), 0)
     return out
+
+
+def current():
+    """The window the user is looking at. Just after a window closes, Windows can still name the one that is gone."""
+    now = front()
+    return now if now and USER.IsWindowVisible(now) else next(iter(windows()), 0)
 
 
 def browser():
@@ -83,12 +104,43 @@ def bring(window):
     """Brings a window to the front. True only when it really got there."""
     if front() == window: return True
     if USER.IsIconic(window): USER.ShowWindow(window, 9)
-    USER.SetForegroundWindow(window)
+    USER.BringWindowToTop(window); USER.SetForegroundWindow(window)
     end = time.time() + .6
     while time.time() < end:
         if front() == window: return True
         time.sleep(.01)
     return False
+
+
+# The program behind a spoken name, where the two differ.
+FILES = {"vs code": "code", "visual studio code": "code", "file explorer": "explorer", "explorer": "explorer", "files": "explorer", "word": "winword",
+         "microsoft word": "winword", "powerpoint": "powerpnt", "edge": "msedge", "microsoft edge": "msedge", "google chrome": "chrome",
+         "paint": "mspaint", "calculator": "calculatorapp", "terminal": "windowsterminal", "command prompt": "cmd", "task manager": "taskmgr"}
+
+
+def fits(name, program, text):
+    """How well a window matches a spoken name: 2 for the program itself, 1 for its title, 0 for no match."""
+    want = " ".join(re.sub(r"[^a-z0-9]+", " ", name.lower()).split()); stem = program.rsplit(".", 1)[0]
+    if not want: return 0
+    if stem == FILES.get(want, want.replace(" ", "")): return 0 if stem == "explorer" and text == "Program Manager" else 2
+    if stem == "explorer" or program in BROWSERS: return 0                  # a page called "Word of the day" is not Word
+    name_part = " ".join(re.sub(r"[^a-z0-9]+", " ", re.split(r"\s[-\u2013|]\s", text.lower())[-1]).split())       # programs end their title with their name
+    return 1 if re.search(rf"(^|\s){re.escape(want)}(\s|$)", name_part) else 0
+
+
+def windows_of(name):
+    """The open windows of an app, the last used one first."""
+    mine, found = os.getpid(), []
+    for x in windows():
+        pid = w.DWORD(); USER.GetWindowThreadProcessId(x, ctypes.byref(pid))
+        score = 0 if pid.value == mine else fits(name, program_of(x), title(x))
+        if score: found.append((score, x))
+    best = max((s for s, _ in found), default=0)
+    return [x for s, x in found if s == best]
+
+
+def shape(window, how): USER.ShowWindow(window, {"min": 6, "max": 3, "restore": 9}[how])
+def close(window): USER.PostMessageW(window, 0x10, 0, 0)               # like pressing X, so the app can still ask to save
 
 
 # ---------------------------------------------------------------- the current tab
@@ -119,6 +171,29 @@ def send(*keys):
     all_ = (Input * len(keys))()
     for i, (vk, letter, up) in zip(all_, keys): i.type = 1; i.key = Key(vk, letter, (4 if letter else 0) | (2 if up else 0), 0, 0)
     USER.SendInput(len(keys), all_, ctypes.sizeof(Input))
+
+
+CTRL, SHIFT = 0x11, 0x10
+
+
+def press(vk, *mods):
+    """One key with Ctrl or Shift, as in Ctrl + T."""
+    send(*[(m, 0, 0) for m in mods], (vk, 0, 0), (vk, 0, 1), *[(m, 0, 1) for m in reversed(mods)])
+
+
+def scroll(notches):
+    """Turns the mouse wheel over the front window. Positive is up."""
+    window, box, spot = front(), w.RECT(), w.POINT()
+    under = lambda: USER.GetAncestor(USER.WindowFromPoint(spot), 2) == window               # the wheel turns whatever is under the pointer
+    USER.GetWindowRect(window, ctypes.byref(box)); USER.GetCursorPos(ctypes.byref(spot))
+    if not under():
+        spot = w.POINT((box.left + box.right) // 2, (box.top + box.bottom) // 2); USER.SetCursorPos(spot.x, spot.y)
+    direct, turn = not under(), 120 if notches > 0 else -120
+    for _ in range(abs(notches)):
+        if direct: USER.PostMessageW(window, 0x20A, (turn & 0xFFFF) << 16, (spot.y & 0xFFFF) << 16 | spot.x & 0xFFFF)      # something covers it
+        else:
+            one = (Input * 1)(); one[0].type = 0; one[0].mouse = Mouse(0, 0, turn, 0x800, 0, 0); USER.SendInput(1, one, ctypes.sizeof(Input))
+        time.sleep(.012)
 
 
 def go(window, url):

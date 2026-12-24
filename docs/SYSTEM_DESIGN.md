@@ -37,8 +37,10 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/shortcut.py` | The hold-to-talk shortcut |
 | `src/suggest.py` | Sends suggestions from the About page through the user's own email app |
 | `src/screen.py` | Knows which window and site is in front and whether the cursor is in a text box, and opens links in the current tab |
-| `src/commands.py` | Decides between writing and acting. Actions: open, search, play |
+| `src/commands.py` | Decides between writing and acting. Runs one or more steps in order |
 | `src/mic.py` | Recording and voice detection |
+| `src/wake.py` | "Hey Arvox": waits for the name, then lends the open microphone to the recorder |
+| `src/ear/` | The small speech model behind it, in plain C |
 | `src/update.py` | Finds and installs updates from the main branch |
 
 ## Choosing models
@@ -61,8 +63,18 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 - The connection opens while the user is still speaking.
 - When the user pauses with the key down, Arvox already makes the text (`work_ahead`). If nothing more is said, it is ready at release. This runs only on Groq and NVIDIA, where requests are free, at most 8 times a minute.
 - `speed.json` keeps the timing of the last 30 dictations on the PC. It holds numbers only.
+- The microphone is opened through WASAPI, with the older way as a fallback. A slow microphone cuts off the first word.
 - Very short text skips the cleanup step when no translation or script change is needed.
 - Pasting never waits for the animation.
+
+## "Hey Arvox"
+
+- Off until the user turns it on. A small model on the PC (`src/ear/ear.c`, about 1.7 MB) looks at 1.3 seconds of sound, 12 times a second. A quiet room costs no work.
+- A second check follows: the text must really begin with the name, in any of its common spellings. If not, the sound is dropped and nothing is written or done.
+- The open microphone is lent to the recorder with the last two seconds, so the first word is never lost. Holding the key gains from this too.
+- The end is noticed by silence: 0.9 seconds after a finished command, 1.8 seconds while writing, and 3 seconds after words like "and" or "aur". Esc cancels.
+- A locked PC does not listen to orders.
+- The model is Google's speech embedding with a small network on top, trained on computer-made voices and public recordings.
 
 ## Hinglish and punctuation
 
@@ -85,9 +97,10 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 
 - Keys are stored in Windows Credential Manager, never in a file or log.
 - One key writes and acts. At key down, Windows is asked what kind of element has the cursor, never what is written in it. In a text box, only a clear command acts, and the AI is asked when a sentence could be either. When unsure, Arvox writes. "Likho" forces writing and "Arvox" forces acting.
-- Spoken commands: the AI only fills in a form with an action and a name. `commands.py` allows four actions: open a Start menu app, open an https website, search Google, play on YouTube. There is no action that deletes, sends, buys or runs a typed command.
+- Spoken commands: the AI only fills in a list of steps, each with an action from a fixed list. `commands.py` allows opening apps and https websites, searching, playing a video, typing text, closing or resizing windows, scrolling and browser tabs. No step deletes files, sends, buys or runs a typed command. Typed text never includes Enter, so nothing is sent. Closing a window is the same as pressing its X.
 - The current site is read from the window title, so a bare name works on YouTube and Google. The current tab is reused only when it is empty, a Google page, or YouTube for another video. Anything else opens in a new tab, so unsaved work is never lost.
 - For a video, Arvox asks YouTube for the results page and opens the first normal video. If that fails, the results page opens.
+- Whisper's own confidence numbers are used to drop words it made up from silence. On Groq a second Whisper listens at the same time without a language hint, and is used when the whole sentence is English. Cleaned text that contains too much that was not said is rejected.
 - Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
 - The keyboard hook looks only for the shortcut. Nothing typed is stored or logged.
 - Arvox never asks for admin rights.

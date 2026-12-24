@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.6.0
+- Say "Hey Arvox" and just talk, no key needed
+- Hears you better, with far fewer made-up words
+- Several steps at once: "Open Notepad and write ..."
+- Close, resize and switch windows, tabs and scroll
+- "Search" on YouTube shows results, "play" starts a video
+- Fixed: an update could stop halfway and break Arvox
+
 ## 0.5.6
 - Shortcuts are now just two keys, and you choose them
 - Arvox knows by itself when to type and when to act

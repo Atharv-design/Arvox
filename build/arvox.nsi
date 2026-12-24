@@ -60,7 +60,9 @@ FunctionEnd
 Function ${un}CloseArvox
   ${If} ${FileExists} "$INSTDIR\Arvox.exe"
     !insertmacro Say "Closing Arvox"
-    ExecWait '"$INSTDIR\Arvox.exe" --quit'
+    ${If} ${FileExists} "$INSTDIR\runtime\python312.dll"      ; a broken Arvox would only show an error box and wait
+      ExecWait '"$INSTDIR\Arvox.exe" --quit'
+    ${EndIf}
     ${For} $0 1 40
       ClearErrors
       Delete "$INSTDIR\Arvox.exe"
@@ -77,8 +79,27 @@ FunctionEnd
 !insertmacro CloseArvox ""
 !insertmacro CloseArvox "un."
 
+; Puts one part of the new version in place. The old part is first moved aside in one step, so nothing is half deleted.
+; If another program holds a file, that file is renamed away. If even that fails, the new files are copied over the old ones.
 !macro Swap item
+  Rename "$INSTDIR\${item}" "$INSTDIR\old\${item}"
+  ${If} ${FileExists} "$INSTDIR\${item}\*.*"
+    RMDir /r "$INSTDIR\${item}"
+    FindFirst $2 $3 "$INSTDIR\${item}\*.*"
+    ${DoWhile} $3 != ""
+      ${If} $3 != "."
+      ${AndIf} $3 != ".."
+        Rename "$INSTDIR\${item}\$3" "$INSTDIR\old\$3"
+      ${EndIf}
+      FindNext $2 $3
+    ${Loop}
+    FindClose $2
+    RMDir "$INSTDIR\${item}"
+  ${EndIf}
   Rename "$INSTDIR\new\${item}" "$INSTDIR\${item}"
+  ${If} ${FileExists} "$INSTDIR\new\${item}\*.*"
+    CopyFiles /SILENT "$INSTDIR\new\${item}\*.*" "$INSTDIR\${item}"
+  ${EndIf}
 !macroend
 
 Section
@@ -97,22 +118,30 @@ Section
   SetOutPath "$TEMP"
   Call CloseArvox
   !insertmacro Say "Deleting the old version"
-  RMDir /r "$INSTDIR\app"
-  RMDir /r "$INSTDIR\runtime"
-  RMDir /r "$INSTDIR\licenses"
+  RMDir /r "$INSTDIR\old"
+  ${If} ${FileExists} "$INSTDIR\old\*.*"            ; still held from an earlier update
+    GetTempFileName $4 "$INSTDIR"
+    Delete $4
+    Rename "$INSTDIR\old" $4
+    RMDir /r /REBOOTOK $4
+  ${EndIf}
+  CreateDirectory "$INSTDIR\old"
   Delete "$INSTDIR\arvox.ico"
   !insertmacro Say "Putting the new version in place"
-  ClearErrors
   !insertmacro Swap "app"
   !insertmacro Swap "runtime"
   !insertmacro Swap "licenses"
-  !insertmacro Swap "arvox.ico"
-  !insertmacro Swap "Arvox.exe"
-  ${If} ${Errors}
+  Rename "$INSTDIR\new\arvox.ico" "$INSTDIR\arvox.ico"
+  Rename "$INSTDIR\new\Arvox.exe" "$INSTDIR\Arvox.exe"
+  ${IfNot} ${FileExists} "$INSTDIR\Arvox.exe"
+  ${OrIfNot} ${FileExists} "$INSTDIR\app\arvox.py"
+  ${OrIfNot} ${FileExists} "$INSTDIR\runtime\python312.dll"
+  ${OrIfNot} ${FileExists} "$INSTDIR\runtime\Lib\os.py"
     MessageBox MB_OK|MB_ICONEXCLAMATION "Arvox could not finish. Restart your PC and run this setup again." /SD IDOK
     Abort "Could not finish"
   ${EndIf}
   RMDir /r "$INSTDIR\new"
+  RMDir /r "$INSTDIR\old"                             ; what is still held goes with the next update
   !insertmacro Say "Keeping your keys and settings"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   ReadRegStr $1 HKCU "${UN}" DisplayVersion
@@ -139,9 +168,11 @@ FunctionEnd
 Section Uninstall
   SetOutPath "$TEMP"
   !insertmacro Say "Closing Arvox"
-  ExecWait '"$INSTDIR\Arvox.exe" --quit'
-  !insertmacro Say "Deleting saved AI keys"
-  ExecWait '"$INSTDIR\Arvox.exe" --forget'
+  ${If} ${FileExists} "$INSTDIR\runtime\python312.dll"
+    ExecWait '"$INSTDIR\Arvox.exe" --quit'
+    !insertmacro Say "Deleting saved AI keys"
+    ExecWait '"$INSTDIR\Arvox.exe" --forget'
+  ${EndIf}
   Call un.CloseArvox
   !insertmacro Say "Deleting settings"
   RMDir /r "$LOCALAPPDATA\Arvox"
@@ -154,6 +185,7 @@ Section Uninstall
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\licenses"
   RMDir /r "$INSTDIR\new"
+  RMDir /r "$INSTDIR\old"
   Delete "$INSTDIR\arvox.ico"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

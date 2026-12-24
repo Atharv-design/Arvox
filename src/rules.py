@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Atharv Gupta
 # SPDX-License-Identifier: GPL-3.0-only
 """How Arvox turns a raw transcript into clean Hinglish or English."""
+import difflib
 import re
 
 from ai import Problem
@@ -17,7 +18,7 @@ WORDS
 2. The transcript comes from a machine that often mishears mixed Hindi and English. When a word makes no sense, use the sensible word that sounds closest: "alo bro" becomes "hello bro". If you are not sure, leave the word as it is.
 3. Remove fillers (um, umm, uh, hmm, and "matlab", "like", "you know" when they carry no meaning) and accidental repeats.
 4. If the speaker corrects themselves, keep only the final version: "kal, nahi parso milte hain" becomes "parso milte hain".
-5. Never change names, numbers, amounts, dates or links. Add nothing of your own: no greeting, sign-off or extra detail.
+5. Write only what was said. Never add, guess or complete a thought, even when the speech stops halfway. Never change names, numbers, amounts, dates or links. No greeting, sign-off or extra detail.
 6. Use an emoji only when the speaker names one.
 
 PUNCTUATION
@@ -95,6 +96,22 @@ def flat(text):
     return len(text.split()) / (len(re.findall(r"[.,?!;:\n]", text)) + 1) > 16
 
 
+def bones(word):
+    """A word without vowels and doubled letters, so that miting and meeting count as the same word."""
+    w = re.sub(r"[^a-z]", "", word.lower()).replace("ph", "f").replace("w", "v").replace("z", "j").replace("ck", "k").replace("c", "k").replace("q", "k").replace("x", "ks")
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiouyh]", "", w)) or w[:1]
+
+
+def faithful(raw, text):
+    """False when the AI wrote things that were not said. Only for the styles that keep the speaker's own words."""
+    said, wrote = [bones(w) for w in romanize(raw).split()], [bones(w) for w in text.split() if re.search(r"[a-zA-Z]", w)]
+    if len(wrote) < 4: return len(wrote) <= len(said) + 3
+    if len(wrote) > 1.35 * len(said) + 3: return False
+    joined = set(said) | {a + b for a, b in zip(said, said[1:])}
+    known = sum(w in joined or bool(difflib.get_close_matches(w, joined, 1, .6)) for w in wrote)
+    return known >= .55 * len(wrote)
+
+
 def cleanup(router, order, raw, style, words=""):
     """Returns (text, problem). Words are never lost, and Hindi script is never returned."""
     if not needs_ai(raw, style): return finish(tidy(raw, style), style), ""
@@ -106,6 +123,7 @@ def cleanup(router, order, raw, style, words=""):
 
     def check(text):
         if SCRIPT.search(text): raise Problem("Wrong script", "bad")          # the next model gets a try
+        if style != "Boss" and not faithful(raw, text): raise Problem("Not what was said", "bad")
         if flat(text): almost.append(text); raise Problem("Weak punctuation", "bad")
     try:
         text, _, _ = router.rewrite(order, "\n\n".join(rules), raw, examples=shown, check=check)

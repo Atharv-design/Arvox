@@ -3,6 +3,8 @@ __pycache__/
 setup-log.txt
 .env
 *.exe
+*.so
+*.dll
 build/work/
 !/Arvox-Setup.exe
 mail-key.txt

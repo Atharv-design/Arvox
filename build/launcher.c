@@ -15,7 +15,8 @@ int WINAPI wWinMain(HINSTANCE a, HINSTANCE b, PWSTR c, int d) {
     SetDllDirectoryW(rt); AddDllDirectory(rt);          /* Python parts look for their helpers here */
     HMODULE py = LoadLibraryExW(dll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     Main run = py ? (Main)(void *)GetProcAddress(py, "Py_Main") : NULL;
-    if (!run) { MessageBoxW(NULL, L"Arvox is damaged. Please install it again.", L"Arvox", MB_ICONERROR); return 1; }
+    if (!run) { MessageBoxW(NULL, L"Some Arvox files are missing. Please run Arvox-Setup.exe again. Your keys and settings are safe.", L"Arvox", MB_ICONERROR); return 1; }
+    SetDllDirectoryW(NULL);        /* programs opened by Arvox would inherit it, and then hold on to Arvox's files */
     int n; wchar_t **v = CommandLineToArgvW(GetCommandLineW(), &n);
     wchar_t *args[16] = { v[0], app }; int k = 2;
     for (int i = 1; i < n && k < 15; i++) args[k++] = v[i];

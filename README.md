@@ -80,20 +80,29 @@ The little pill at the bottom of your screen is Arvox.
 
 Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox works out whether to write or to act.
 
+**Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". It listens until you finish, and the key keeps working too.
+
 - **Cursor in a text box?** Arvox writes. A clear command like *"Chrome kholo"* still works.
 - **No text box?** Say what you want and it happens.
 - **It guessed wrong?** Start with *"Likho"* to always write, or with *"Arvox"* to always act.
 
 | Say something like | And this happens |
 |---|---|
-| *"Chrome kholo"* | Chrome opens. Any app in your Start menu works |
-| *"YouTube par Kesariya chala do"* | Arvox finds the video and opens it |
-| *"GitHub open karo"* | The website opens |
+| *"Chrome kholo"* | Any app in your Start menu opens, or comes to the front |
+| *"Notepad kholo aur likho kal milte hain"* | Notepad opens and Arvox types it |
+| *"YouTube par Kesariya chala do"* | Arvox finds the video and plays it |
+| *"YouTube par React search karo"* | YouTube shows the search results |
 | *"Mumbai ka weather search karo"* | Google opens with your search |
+| *"WhatsApp band karo"*, *"VS Code bada karo"* | Closes, minimizes or maximizes any app |
+| *"Doosri Chrome window kholo"* | Switches between open windows |
+| *"Naya tab"*, *"agla tab"*, *"bookmark karo"* | Works the tabs in your browser |
+| *"Scroll down"* | Scrolls the page. Also up, top and bottom |
+
+You can ask for several things in one go. Press **Esc** to stop.
 
 **Already on YouTube?** Just say a name, like *"CarryMinati"*. It plays in the same tab. Say *"new tab mein"* when you want a new one.
 
-Commands only open, search and play. They can never delete, send or buy anything.
+Commands can never delete files, send messages or buy anything. Closing an app is like pressing its X, so it still asks you to save.
 
 <img src="assets/commands.png" width="420" alt="The Commands page with its shortcut and examples">
 
@@ -129,6 +138,7 @@ Open **Preferences** to:
 
 | You see | Do this |
 |---|---|
+| **Music sounds dull with Bluetooth earphones** | Windows lowers their sound while a mic is on. Turn off **Hey Arvox** in Preferences, or use another mic |
 | **Mic is off** | In Windows Settings, open Privacy, then Microphone, and turn on "Let desktop apps access your microphone" |
 | **API key not accepted** | Copy the key again and paste it fresh |
 | **Free limit reached** | Wait a little, or add a key from another provider |
@@ -142,7 +152,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 
 ## 🔒 Your privacy
 
-- The mic is on only while you hold the key or test it.
+- The mic is on only while you hold the key or test it. If you turn on **Hey Arvox**, it stays on, but your own PC listens for the name. Nothing is saved or sent until it hears "Hey Arvox".
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
 - A suggestion you send from **About** opens in your own email app, so you see it before it goes.
