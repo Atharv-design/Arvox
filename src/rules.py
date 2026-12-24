@@ -116,7 +116,7 @@ def cleanup(router, order, raw, style, words=""):
     """Returns (text, problem). Words are never lost, and Hindi script is never returned."""
     if not needs_ai(raw, style): return finish(tidy(raw, style), style), ""
     rules = [COMMON, STYLE_RULES[style]]
-    if words: rules.append("Names and words this speaker uses, spelled exactly like this: " + words)
+    if words: rules.append("Names and words this speaker sometimes uses. When one of them was said, spell it exactly like this. Never add one that was not said: " + words)
     shown, almost = [], []
     for said, wrote in zip(SAID, EXAMPLES[style]):
         shown += [{"role": "user", "content": f"<dictation>{said}</dictation>"}, {"role": "assistant", "content": wrote}]
@@ -130,4 +130,13 @@ def cleanup(router, order, raw, style, words=""):
     except Problem as p:
         if almost: return finish(almost[0], style), ""
         return finish(tidy(romanize(raw), style), style), str(p)
-    return finish(text, style), ""
+    return finish(only_said(text, raw, words), style), ""
+
+
+def only_said(text, raw, words):
+    """Takes out the user's custom words when the AI put them in although nobody said them."""
+    said = [bones(w) for w in romanize(raw).split()]; said += [a + b for a, b in zip(said, said[1:])]
+    for w in (w.strip() for w in re.split(r"[,;\n]+", words)):
+        if len(w) > 2 and re.search(rf"\b{re.escape(w)}\b", text, re.I) and not difflib.get_close_matches(bones(w), said, 1, .6) and w.lower() not in romanize(raw).lower():
+            text = re.sub(rf"[ ]?\b{re.escape(w)}\b", "", text, flags=re.I).strip()
+    return text

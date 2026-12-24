@@ -101,6 +101,12 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Measured on recordings of 60 real people it had never heard (AudioMNIST): with 1.5 seconds of speech, a stranger is taken for the user in about 4 of 100 tries, and the user is turned away in fewer than 1 of 100. In noise, the user is turned away in about 4 of 100. Different days, a cold or another microphone make it less exact.
 - It is not a password. Commands that delete or send still ask first.
 
+## Staying in the app
+
+- When the key goes down, Arvox notes which app or website is in front (`Spot`). The AI is told its name.
+- `stay` in `commands.py` checks the AI's steps. A browser, Google or another app is allowed only when the user named it. Otherwise "search" becomes a search in the app in front.
+- `find_in` types only when the cursor is surely in a one-line search field, so nothing lands in a document.
+
 ## Understanding the screen
 
 - `read_page` turns the front window into numbered lines: visible ones first, then what is further down. Names, texts, on/off states and the contents of normal text boxes come from UI Automation. Word and Notepad are read through their text pattern. Pieces of one line are joined, and repeats are dropped.

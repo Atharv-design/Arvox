@@ -57,15 +57,33 @@ def title(window):
     return text.value
 
 
-def program_of(window):
-    """The program that owns a window, for example chrome.exe."""
+def path_of(window):
+    """Where the program that owns a window is on the disk."""
     pid = w.DWORD(); USER.GetWindowThreadProcessId(window, ctypes.byref(pid))
     process = KERNEL.OpenProcess(0x1000, False, pid.value)
     if not process: return ""
     try:
         size = w.DWORD(1024); path = ctypes.create_unicode_buffer(1024)
-        return os.path.basename(path.value).lower() if KERNEL.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)) else ""
+        return path.value if KERNEL.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)) else ""
     finally: KERNEL.CloseHandle(process)
+
+
+def program_of(window):
+    """The program that owns a window, for example chrome.exe."""
+    return os.path.basename(path_of(window)).lower()
+
+
+KNOWN = {"code.exe": "VS Code", "cursor.exe": "Cursor", "winword.exe": "Word", "excel.exe": "Excel", "powerpnt.exe": "PowerPoint", "outlook.exe": "Outlook", "olk.exe": "Outlook", "explorer.exe": "File Explorer", "windowsterminal.exe": "Terminal",
+         "notepad.exe": "Notepad", "spotify.exe": "Spotify", "telegram.exe": "Telegram", "discord.exe": "Discord", "vlc.exe": "VLC", "ms-teams.exe": "Teams", "slack.exe": "Slack", "whatsapp.exe": "WhatsApp", "whatsapp.root.exe": "WhatsApp", "acrobat.exe": "Acrobat"}
+
+
+def app_now():
+    """The name of the app the user is working in. Empty for a browser, the desktop, and Arvox itself."""
+    now = current()
+    if not now: return ""
+    program, text, pid = program_of(now), title(now), w.DWORD(); USER.GetWindowThreadProcessId(now, ctypes.byref(pid))
+    if program in BROWSERS or pid.value == os.getpid() or program in ("arvox.exe", "searchhost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe", "lockapp.exe") or (program == "explorer.exe" and text in ("", "Program Manager")): return ""
+    return KNOWN.get(program) or re.split(r"\s[-\u2013|]\s", text)[-1].strip()[:30] or program[:-4].capitalize()
 
 
 def hidden(window):
@@ -94,10 +112,10 @@ def current():
 
 
 def browser():
-    """The browser window a command means: the one in front, otherwise the last used Chrome. 0 when there is none."""
+    """The browser window a command means: the one in front, otherwise the last used one. 0 when there is none."""
     now = front()
     if now and program_of(now) in BROWSERS: return now
-    return next((x for x in windows() if program_of(x) == "chrome.exe"), 0)
+    return next((x for x in windows() if program_of(x) in BROWSERS), 0)
 
 
 def bring(window):
@@ -105,9 +123,15 @@ def bring(window):
     if front() == window: return True
     if USER.IsIconic(window): USER.ShowWindow(window, 9)
     USER.BringWindowToTop(window); USER.SetForegroundWindow(window)
-    end = time.time() + .6
-    while time.time() < end:
+    began, helped = time.time(), False
+    while time.time() - began < .8:
         if front() == window: return True
+        if not helped and time.time() - began > .15:              # Windows sometimes holds other apps back, so for a moment both count as one
+            helped = True; mine = KERNEL.GetCurrentThreadId(); other = USER.GetWindowThreadProcessId(front(), None)
+            joined = other and other != mine and USER.AttachThreadInput(mine, other, True)
+            USER.keybd_event(0x87, 0, 0, 0); USER.keybd_event(0x87, 0, 2, 0)                    # F24, a key that does nothing
+            USER.BringWindowToTop(window); USER.SetForegroundWindow(window)
+            if joined: USER.AttachThreadInput(mine, other, False)
         time.sleep(.01)
     return False
 
@@ -276,7 +300,7 @@ def focus():
 class Spot:
     """Where the user was when they pressed the key: a text box or not, and on which site."""
     def __init__(self, look=True):
-        self.box, self.site, self.ready = "", "", threading.Event()
+        self.box, self.site, self.app, self.page, self.ready = "", "", "", False, threading.Event()       # page: a normal website, not YouTube or Google
         if look: threading.Thread(target=self.look, daemon=True).start()
         else: self.ready.set()
 
@@ -285,6 +309,7 @@ class Spot:
             self.site = showing()
             now = front()
             if not self.site and now and program_of(now) in BROWSERS and tab(title(now)) == "new": self.site = "Google"
+            self.app = app_now(); self.page = bool(now) and not self.site and program_of(now) in BROWSERS
             self.box = focus()
             if self.box == "address" and not self.site: self.site = "Google"      # words in an address bar are a search
         except Exception: pass                                                    # unsure is always a safe answer

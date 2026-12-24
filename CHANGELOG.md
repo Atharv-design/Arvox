@@ -1,5 +1,15 @@
 # What's new in Arvox
 
+## 0.9.3
+- Works in the app you have open, not in Chrome
+- "Search Riya" searches in WhatsApp when that is open
+- "Open Chrome, no no, open Notepad" opens only Notepad
+- Finds files about 20 times faster
+- "Close everything except Chrome" asks first, then does it
+- Presses buttons that are further down the page
+- Starts a second AI sooner when the first one is slow
+- Fixed: a custom word could appear in text although nobody said it
+
 ## 0.9.2
 - Listens only to your voice. Read ten short lines once
 - Other people and the TV cannot wake it or write with it

@@ -4,6 +4,7 @@
 Works only inside the folders the user allows. Nothing is ever overwritten, deleting means the Recycle Bin after a yes, and "undo"
 puts back the last change. File names are looked up on this PC."""
 import difflib
+import functools
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from collections import namedtuple
 import shell
 from ai import Problem, chat
 from roman import romanize
-from rules import bones
+from rules import bones as slow_bones
 
 WIN = sys.platform == "win32"
 KINDS = {"pdf": "pdf", "image": "png jpg jpeg gif webp bmp heic svg tif tiff", "video": "mp4 mkv mov avi webm wmv m4v", "audio": "mp3 wav m4a aac flac ogg wma",
@@ -146,9 +147,22 @@ shelf = Shelf()
 NOISE = set("the a an my mera meri mere wala wali wale file files folder document documents doc called named naam name ka ki ke ko se and aur ye yeh is this that wo sab saari sari saare all latest newest last recent naya nayi purani".split())
 
 
-def words(name):
+bones = functools.lru_cache(100_000)(slow_bones)
+
+
+@functools.lru_cache(200_000)
+def near(a, b):
+    """True when two words are almost the same. Remembered, because a PC has many files with the same words."""
+    return abs(len(a) - len(b)) < 4 and bones(a)[:1] == bones(b)[:1] and difflib.SequenceMatcher(None, b, a).ratio() >= .8
+
+
+@functools.lru_cache(200_000)
+def words_of(name):
     t = re.sub(r"([a-z])([A-Z])", r"\1 \2", romanize(name))
-    return re.sub(r"[^a-z0-9]+", " ", t.lower()).split()
+    return tuple(re.sub(r"[^a-z0-9]+", " ", t.lower()).split())
+
+
+def words(name): return list(words_of(name))
 
 
 def ext(name): return os.path.splitext(name)[1].lower().lstrip(".")
@@ -164,15 +178,15 @@ def of_kind(item, kind):
 
 def score(want, name):
     """How well a file name fits the spoken words, 0 to 1."""
-    have = words(os.path.splitext(name)[0]) or words(name)
+    have = words_of(os.path.splitext(name)[0]) or words_of(name)
     if not want or not have: return 0
-    if want == have: return 1.0
+    if tuple(want) == have: return 1.0
     joined, total = "".join(have), 0
     for w_ in want:
         if w_ in have: total += 1
         elif len(w_) > 2 and w_ in joined: total += .92
         elif len(w_) > 3 and any(bones(w_) == bones(h) for h in have): total += .88
-        elif len(w_) > 3 and difflib.get_close_matches(w_, have, 1, .8): total += .8
+        elif len(w_) > 3 and any(near(w_, h) for h in have): total += .8
         elif len(w_) > 4 and w_.endswith("s") and w_[:-1] in joined: total += .85
     s = total / len(want)
     return s * (.97 - min(.12, .012 * max(0, len(have) - len(want)))) if s > .6 else 0
@@ -192,7 +206,7 @@ def search(job, roots=None):
         if s < .62: continue
         out.append((s, it))
     out.sort(key=lambda r: ((0, -r[1].when) if newest else (-round(r[0], 2), -r[1].when)))
-    if not out and time.time() - shelf.at > 1.5: shelf.renew(); return search(job, roots)          # perhaps it was made a moment ago
+    if not out and (shelf.stale or time.time() - shelf.at > 60): shelf.renew(); return search(job, roots)          # perhaps it was made a moment ago
     top = out[0][0] if out else 0
     return [it for s, it in out if newest or not want or s > top - .22]
 

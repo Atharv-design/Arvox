@@ -1,10 +1,10 @@
 {
- "version": "0.9.2",
- "size": 34696863,
- "sha256": "160e96b50fed8fa9f195fd0a53e1a35d4557ad78b63fe336a7bb2b9aec681228",
+ "version": "0.9.3",
+ "size": 34705628,
+ "sha256": "1e80df65ae27135ccecd656bd3cc8ed054ffe23a29e605cf039ab6d006c80956",
  "news": [
-  "Listens only to your voice. Read ten short lines once",
-  "Other people and the TV cannot wake it or write with it",
-  "Your voice is checked on your PC before anything is sent"
+  "Works in the app you have open, not in Chrome",
+  "\"Search Riya\" searches in WhatsApp when that is open",
+  "\"Open Chrome, no no, open Notepad\" opens only Notepad"
  ]
 }

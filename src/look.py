@@ -150,6 +150,19 @@ class Eyes:
                 if t.kind in ("tab", "option", "item") and self.value(item, 30079) is True: t.state = "selected"
         return out
 
+    def further(self, window, want, n):
+        """A control that is further down the page, scrolled into sight. None when there is no clear one."""
+        thing = find(want, [t for t in self.things(window, True) if t.off and t.kind in KINDS.values() and self.number(t.press, 60)], n)
+        if not thing: return None
+        way = self.get(thing.press, 16, ctypes.c_int(10017))                                    # the pattern for things in a list or page
+        if not way or self.call(way, 3): return None
+        end, old = time.time() + 1.2, None
+        while time.time() < end:
+            time.sleep(.12); box = self.place(thing.press)
+            if box and box == old: thing.box = box; return thing                                 # it has stopped moving
+            old = box
+        return None
+
     def invoke(self, thing):
         """Presses a control without the mouse. Used when something covers it."""
         out = self.get(thing.press, 16, ctypes.c_int(10000))
@@ -323,6 +336,7 @@ def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False):
             time.sleep(.15)
         if stopped(): raise Problem("Stopped", "bad")
         if not thing and skip: raise Problem("No skip button here", "bad")
+        if not thing: thing = eyes.further(window, want, n)
         if not thing: thing = choose(*ai, want, raw, things)
         if stopped(): raise Problem("Stopped", "bad")
         if not thing:

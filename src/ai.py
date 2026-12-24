@@ -448,7 +448,7 @@ class Router:
                     if second and second[2] in ("english", "en") and second[0] and second[1] > max(-.7, sure - .1): return second[0]
                 return text
             text = chat(url, key, model, [
-                {"role": "system", "content": LISTEN + ("\nWords this speaker uses: " + words if words else "")},
+                {"role": "system", "content": LISTEN + ("\nHow some words are spelled, only for when you clearly hear them: " + words if words else "")},
                 {"role": "user", "content": [
                     {"type": "text", "text": "Transcribe this audio."},
                     {"type": "input_audio", "input_audio": {"data": base64.b64encode(wav).decode(), "format": "wav"}},
@@ -456,7 +456,7 @@ class Router:
             if "[silence]" in text.lower(): return ""
             if len(text) > 30 * length + 80: raise Problem("Odd reply from AI", "bad")
             return text
-        text, who, model = self.run("speech", providers, work, limit, 1.3 + length / 12)
+        text, who, model = self.run("speech", providers, work, limit, (1.3 if self.next_up("speech", providers)[0] in ("Groq", "NVIDIA") else .9) + length / 14)
         if prompt and text.strip() and text.strip() in prompt: text = ""      # Whisper echoed the hint, not speech
         return text, who, model
 

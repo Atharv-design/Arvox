@@ -21,7 +21,7 @@ import screen
 import wishes
 from ai import Problem, chat
 from roman import romanize
-from rules import faithful, finish, tidy
+from rules import bones, faithful, finish, tidy
 
 WIN = sys.platform == "win32"
 if WIN: import winreg
@@ -29,17 +29,20 @@ RULES = """You turn spoken words into steps for a Windows PC. The user message i
 Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}. Give every step the user asked for, in order. n is only for a number that was said.
 "app": open or switch to a program. what = its usual English name, like "Chrome", "WhatsApp", "VS Code", "File Explorer", "Calendar". n = which window, for "the second Chrome window".
 "site": open a website. what = its domain, like "github.com". Use this for YouTube, Gmail and other sites when nothing should be played or searched.
-"google": search the web. what = the search words.
+"google": search the web. what = the search words. Only when Google, the internet or the web is named, when <screen> is Google, or when there is no <app> tag.
+"find": search inside the app or website that is in use now, with its own search box. what = the search words.
 "youtube": find or play a video, song, film or creator on YouTube. what = the search words with correct spelling of names. Use it whenever something should be played or watched, or searched on YouTube, even if Chrome or YouTube is also named. One "youtube" step already opens YouTube.
 "ask": a question about what is on the screen now, like "what does this page say", "ye error kya hai", "mera order kab aayega". what = the question.
 "show": the user wants to know where something is on the screen, not to press it. what = its label.
 "guide": the user wants to be taught how to do something in the app that is open. what = the goal.
 "write": type text where the cursor is. what = exactly the text to type, with punctuation, in English letters, without the word "likho" or "write".
-"close", "min", "max", "restore": close, minimize, maximize or restore a window. what = the app's name, "" for the current window, "all" for every window.
+"close", "min", "max", "restore": close, minimize, maximize or restore a window. what = the app's name, "" for the current window, "all" for every window. For "close everything except Chrome", one "close" with what = "all except Chrome".
+When the speaker changes their mind ("no no", "nahi nahi"), give only what they finally want.
 "scroll": what = "up", "down", "top" or "bottom".
 "tap": press something that is visible on the screen, such as a button, link, icon, menu, field or search result. what = its label as it is written on the screen, usually English, like "Subscribe", "Settings", "Dark mode", "Search box". n = which one, for "the second video link".
 "media": control what is playing. what = "pause" (also for resume), "next", "previous", "mute", "louder" or "quieter".
 "tab": what = "back", "forward", "refresh", "new", "close", "next", "previous", "reopen", "bookmark", or the name of an open tab to go to. n = the tab's number.
+An <app> tag names the program the user is working in. Everything happens inside that program, unless another program, website, Google or YouTube is clearly named: "search ..." is "find", a song or contact name with "play", "open" or "search" is "find". Never add a step that opens a browser or another app on your own.
 A <screen> tag names the site the user is looking at. The words then belong to that site unless they clearly say otherwise: on YouTube, a bare name of a creator, channel, song or topic means "youtube"; on Google, bare words mean "google".
 A <typing/> tag means the cursor is in a text box. Then reply {"steps": []} for anything that could be a message, note or sentence the user wants to write, and give steps only when they clearly tell the computer to do something.
 When YouTube is mentioned but no video, creator or topic is named, use "site" with "youtube.com". Never invent something to play or to write.
@@ -61,6 +64,10 @@ EXAMPLES = [("", "क्रोम ओपन करो", steps(("app", "Chrome"))
             ("Google", "react js free course", steps(("google", "React JS free course"))),
             ("typing", "bhai tu chrome open karke dekh le", steps()),
             ("typing", "यूट्यूब पे केसरिया चला दो", steps(("youtube", "Kesariya"))),
+            ("app Spotify", "kesariya chala do", steps(("find", "Kesariya"))),
+            ("app WhatsApp", "riya ko search karo", steps(("find", "Riya"))),
+            ("app VS Code", "google pe react hooks search karo", steps(("google", "React hooks"))),
+            ("app Notepad", "neeche jao aur ye window badi karo", steps(("scroll", "down"), ("max", ""))),
             ("YouTube", "subscribe kar do", steps(("tap", "Subscribe"))),
             ("", "settings wale button pe click karo", steps(("tap", "Settings"))),
             ("", "search box me laptop bag likho", steps(("tap", "Search box"), ("write", "Laptop bag"))),
@@ -134,6 +141,32 @@ def words(raw):
     return rest or raw
 
 
+REPORTED = (r"\b(bola|boli|bole|bolta|bolti|bolte|bol (?:raha|rahi|rahe|diya|di)|keh (?:raha|rahi|rahe|diya)|kehta|kehti|kehte|kaha (?:tha|thi|ki|usne|ki)|puchha?|poochha?|said|says|told|asked|warna|kyunki|kyuki|because)\b")
+CHANGED = r"(?i)[\s,.;-]*(?:\b(?:nahi|nahin|nai)[\s,]+(?:nahi|nahin|nai)\b|\bno[\s,]+(?:no|wait)\b|\b(?:i mean|rehne do)\b|\u0928\u0939\u0940\u0902[\s,]+\u0928\u0939\u0940\u0902)[\s,.;-]*"
+
+
+def last_word(raw):
+    """"Open Chrome, no no, open Notepad" means Notepad. Only when there is an order on both sides."""
+    parts = re.split(CHANGED, raw)
+    return parts[-1] if len(parts) > 1 and all(re.search(ACTS, simple(p)) for p in (parts[0], parts[-1])) else raw
+
+
+WEB = r"\b(google|chrome|browser|internet|online|net pe|web|website|site|youtube|yt|edge|firefox|brave)\b"
+PLAYER = ("Spotify", "VLC", "Media Player", "Apple Music", "iTunes", "Netflix", "Prime Video")
+
+
+def stay(form, raw, app):
+    """Keeps the work in the app or website that is in front. A browser or another app comes in only when the user named it."""
+    t, out = simple(raw), []; named = lambda what: any(len(x) > 2 and (x in t or any(bones(x) == bones(y) for y in t.split())) for x in plain(re.sub(r"(?i)\.(com|org|in|net|co|io)\b.*|^(www|mail)\.", "", what)).split())
+    for do, what, n in form:
+        if do == "google" and not re.search(WEB, t): do = "find"
+        elif do == "youtube" and not re.search(WEB, t) and (app in PLAYER or not re.search(PLAY + r"|\b(video|gaana|gana|song|music|movie)\b", t)): do = "find"
+        elif do == "site" and not named(what) and not re.search(WEB, t): continue
+        elif do == "app" and not named(what) and len(form) > 1 and not re.search(WEB, t): continue
+        out.append((do, what, n))
+    return out
+
+
 def decide(router, order, raw, spot):
     """Write or do? Returns None for writing, otherwise the prepared action. Most sentences need no AI for this."""
     if re.match(WRITE, raw, re.I) and words(raw) != raw: return None
@@ -148,8 +181,10 @@ def decide(router, order, raw, spot):
             if n: return [("number", "", n)], f"Pressed {n}"
         elif re.fullmatch(YES, t): return [("yes", "", 0)], waiting["note"]
         if re.fullmatch(NO, t): return [("no", "", 0)], "Cancelled"
+    raw = last_word(raw); t = simple(raw)
     spot.ready.wait(.35)
     writing, count = spot.box == "box", len(t.split())
+    if writing and not told and re.search(REPORTED, t): return None                       # "Mummy bol rahi thi volume kam karo" is a story, not an order
     then_write = re.search(ACTS + r".{0,40}\b(likh\w*|write|type)\b", " ".join(t.split()[:12]))      # "open Notepad and write ..."
     long = count > (90 if then_write else 16)
     if not t or (long and not told): return None
@@ -160,7 +195,14 @@ def decide(router, order, raw, spot):
         nowhere = spot.box == "none" and count <= 12                    # no place to write, so it is most likely something to do
         if not re.search(ACTS, t) and not about_files(t) and not (quick(raw) or [("",)])[0][0] in ("file", "key") and not here and not nowhere and (writing or not quick(raw)): return None
     talk = writing and not told
-    try: return prepare(router, order, raw, "typing" if talk else spot.site, not (talk and re.search(PEOPLE, t)))
+    app, page = getattr(spot, "app", ""), getattr(spot, "page", False)
+    if (app or page) and not talk and len(t.split()) < 12 and not about_files(t) and not re.search(WEB, t):
+        m = re.fullmatch(r"(?:please )?(?:search|find|look for|dhoondh?o|khojo?)(?: for| karo| kar)? (?P<w>.+)|(?P<x>.+?)(?: ko| naam se)? (?:search|find|dhoondh?\w*|dhundh?\w*|khoj\w*)" + ON_IT, t)
+        if m and not re.search(r"\b(aur|and|phir|then|box|bar)\b", t):
+            words_ = re.sub(r"(?i)^\W*(please\s+)?(search|find|look for|dhoondh?o|khojo?)(\s+(for|karo|kar))?\s+|(\s+(ko|naam se))?\s+(search|find|dhoondh?\w*|dhundh?\w*|khoj\w*)(\s+(kar|karo|kardo|karde|kr|kro|do|de|dena|please|bhai|na))*\W*$", "", romanize(raw)).strip(" .,?!")
+            if re.search(r"[\u0600-\u0dff]", raw): words_ = (m.group("w") or m.group("x")).strip()                    # spoken in Hindi, so the words are already in small Roman letters
+            if words_: return [("find", words_, 0)], "Searching " + words_[:30]
+    try: return prepare(router, order, raw, "typing" if talk else spot.site, not (talk and re.search(PEOPLE, t)), app, page)
     except Problem: return None                                          # not a command after all, so it is written
 
 
@@ -268,6 +310,10 @@ def known_app(name):
 def one(t):
     """A single plain command as a step, or None. Only for words that leave no doubt."""
     t = re.sub(r"^(?:(?:bhai|bro|please|zara|jara|arvox) )+(?=\S)", "", t)
+    m = re.fullmatch(r"(?P<a>.+?) (?:ke alawa|ke siva|ko chhod\w*|chhod ?ke|chhodkar|ke sivay) (?:(?:baaki|baki|sab|sabhi|saare|saari|kuch|apps?|windows?|ko) )+(?:band|close)" + ON_IT, t) or re.fullmatch(r"close (?:everything|all|all apps|all windows)(?: except| but)(?: for)? (?P<a>.+)", t)
+    if m and known_app(m.group("a")): return ("close", "all except " + known_app(m.group("a")), 0)
+    m = re.fullmatch(r"(?:(?P<n>\w+) (?:number )?(?:wala |wale )?tab|tab (?:number )?(?P<k>\d))(?: (?:pe|par|ko))?(?: (?:khol\w*|open|jao|chalo|dikhao|switch))?" + ON_IT, t)
+    if m and (ORDER.get(m.group("n") or "") or (m.group("k") or m.group("n") or "").isdigit() and len(m.group("k") or m.group("n")) == 1): return ("tab", "", ORDER.get(m.group("n") or "") or int(m.group("k") or m.group("n")))
     if re.fullmatch(r"(?:sound|awaaz|awaj|volume)(?: ko)? (?:band|off|mute|bandh)" + ON_IT, t): return ("media", "mute", 0)
     if re.fullmatch(r"(?:video|gaana|gana|song|music|movie)(?: ko)? (?:band|play|start|chala|chalao|chalu|resume)" + ON_IT, t): return ("media", "pause", 0)
     if re.fullmatch(r"(?:wapas|vapas|vaapas|piche|peeche)(?: (?:jao|chalo|ja|aao|ao))" + ON_IT, t): return ("tab", "back", 0)
@@ -360,7 +406,7 @@ def understand_files(router, order, raw, where):
     return out
 
 
-ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide"}
+ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find"}
 
 
 def read_form(text):
@@ -374,21 +420,22 @@ def read_form(text):
         do, what, n = (r.get("do"), r.get("what") or "", r.get("n") or 0) if isinstance(r, dict) else (None, "", 0)
         if do not in ACTIONS or not isinstance(what, str): raise Problem("Odd reply from AI", "bad")
         what = romanize(what).strip() if do == "write" else " ".join(romanize(what).split())[:120]
+        if do == "tab" and re.fullmatch(r"[1-9]", what): what, n = "", int(what)
         out.append((do, what, n if isinstance(n, int) and 0 < n < 10 else 0))
     return out
 
 
-def understand(router, order, raw, where="", fast=True):
+def understand(router, order, raw, where="", fast=True, app=""):
     found = quick(raw) if fast else None
     if found: return found
     if files.allowed["on"] and about_files(simple(raw)):
         found = understand_files(router, order, raw, where)
         if found is not None: return found
     messages = [{"role": "system", "content": RULES}]
-    def ask(site, said): return ("<typing/>" if site == "typing" else f"<screen>{site}</screen>" if site else "") + f"<command>{said}</command>"
+    def ask(site, said, app=""): return (f"<app>{app}</app>" if app else f"<app>{site[4:]}</app>" if site.startswith("app ") else "") + ("" if site.startswith("app ") else "<typing/>" if site == "typing" else f"<screen>{site}</screen>" if site else "") + f"<command>{said}</command>"
     for site, said, answer in EXAMPLES:
         messages += [{"role": "user", "content": ask(site, said)}, {"role": "assistant", "content": answer}]
-    messages.append({"role": "user", "content": ask(where, raw[:900])})
+    messages.append({"role": "user", "content": ask(where, raw[:900], app)})
     form, _, _ = router.run("chat", order, lambda provider, url, key, model, how, left:
                             read_form(chat(url, key, model, messages, min(left, 7), provider)), 11)
     return form
@@ -404,12 +451,15 @@ def first_video(page):
     return m.group(1), title
 
 
-def prepare(router, order, raw, where="", fast=True):
+def prepare(router, order, raw, where="", fast=True, app="", page=False):
     """Everything that can be done before the key is let go. Returns (steps ready to run, words to show)."""
     ready, notes = [], []
-    for do, what, n in understand(router, order, raw, where, fast):
+    form = understand(router, order, raw, where, fast, app)
+    if app or page: form = stay(form, raw, app)
+    for do, what, n in form:
         if do in ("ask", "show", "guide"): ready.append((do, raw if do == "ask" else what, n)); notes.append("Looking"); continue
         if do == "file": ready.append((do, what, n)); notes.append("Files"); continue
+        if do == "find": ready.append((do, what, n) if what else ("tap", "search box", 0)); notes.append("Searching " + what[:30]); continue
         if do == "youtube" and what.lower() in ("", "youtube", "video", "videos"): do, what = "site", "youtube.com"
         if do in ("app", "site", "google", "youtube", "write", "tap", "show", "ask", "guide") and not what: raise Problem("Not a command", "bad")
         if do == "write" and not faithful(raw, what): what = finish(tidy(after_write(raw), "Clean"), "Clean")          # only what was really said
@@ -525,9 +575,10 @@ def match(name, names):
 
 def open_url(url, new=False):
     """Uses the current tab when nothing is lost by it, otherwise a new tab in Chrome or the user's own browser."""
+    front_ = screen.front() if WIN else 0; mine = screen.path_of(front_) if front_ and screen.program_of(front_) in screen.BROWSERS else ""       # the browser in use, not always Chrome
     window = 0 if new else screen.browser()
     if window and screen.same_tab(screen.tab(screen.title(window)), url) and screen.go(window, url): return
-    chrome = program("chrome.exe")
+    chrome = mine or (screen.path_of(window or screen.browser()) if WIN and (window or screen.browser()) else "") or program("chrome.exe")
     if chrome: subprocess.Popen([chrome, url])
     else: webbrowser.open(url)
 
@@ -552,6 +603,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "app": open_app(what, n, fresh=any(s[0] == "write" for s in ready[i:]))
         elif do == "write": text = what
         elif do == "scroll": scroll(what)
+        elif do == "find": find_in(what, raw, stopped)
         elif do == "media": screen.media(what)
         elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])
         elif do == "ask": guide.answer(what, ai, tongue["is"])
@@ -590,8 +642,13 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
                 raise
             sure = False                                                    # one yes is for one press
             if notes is not None: notes.append("Ad skipped" if what == "skip" else "Pressed " + name[:40])
-        elif do == "tab": tab(what, n)
-        else: window(do, what)
+        elif do == "tab": tab(what, n, raw)
+        else:
+            try: window(do, what, sure)
+            except Problem as p:
+                if p.kind == "ask": waiting.update(steps=ready[i:], until=time.time() + 20, note="Closing the others")
+                raise
+            sure = False
         if i + 1 < len(ready): settle((do, what, n), ready[i + 1][0], before, stopped)
     return text
 
@@ -624,7 +681,15 @@ def settle(step, then, before, stopped):
     if then == "write": raise Problem("Could not find where to write", "bad")
 
 
-def window(do, name):
+def window(do, name, sure=False):
+    if name.lower().startswith("all except "):
+        keep = set(screen.windows_of(name[11:])); rest = [x for x in screen.windows() if x not in keep and screen.title(x) and screen.program_of(x) not in ("explorer.exe", "arvox.exe", "python.exe") or
+                                                              (screen.program_of(x) == "explorer.exe" and screen.title(x) not in ("", "Program Manager") and x not in keep)]
+        if not keep: raise Problem(f"{name[11:35]} is not open", "bad")
+        if not rest: raise Problem("Nothing else is open", "bad")
+        if not sure: raise Problem(f"Close {len(rest)} other windows? Say yes", "ask")
+        for x in rest: screen.close(x)
+        return
     if name.lower() == "all":
         if do != "min": raise Problem("Please name one app", "bad")
         screen.press(0x4D, 0x5B); return                                     # Windows + M
@@ -647,7 +712,46 @@ def scroll(where):
     else: screen.scroll(6 if where == "up" else -6)
 
 
-def tab(what, n):
+CHATS = ("WhatsApp", "Telegram", "Discord", "Teams", "Slack", "Outlook", "Word", "Notepad", "Acrobat")         # there, Enter would open or change something
+FIND_KEY = {"explorer.exe": (0x45, 0x11), "notepad.exe": (0x46, 0x11), "winword.exe": (0x46, 0x11), "excel.exe": (0x46, 0x11), "code.exe": (0x46, 0x11), "cursor.exe": (0x46, 0x11), "spotify.exe": (0x4B, 0x11), "whatsapp.exe": (0x46, 0x11),
+            "whatsapp.root.exe": (0x46, 0x11), "telegram.exe": (0x46, 0x11), "discord.exe": (0x4B, 0x11), "slack.exe": (0x4B, 0x11), "ms-teams.exe": (0x45, 0x11), "outlook.exe": (0x45, 0x11), "olk.exe": (0x45, 0x11), "acrobat.exe": (0x46, 0x11)}
+
+
+def small_box():
+    """True when the cursor is in a field of one line, such as a search box."""
+    with look.Eyes() as eyes:
+        now = eyes.get(eyes.auto, 8); place = eyes.place(now) if now else None                # the element with the cursor
+        return bool(place) and place[3] - place[1] < 110
+
+
+def find_in(what, raw="", stopped=lambda: False):
+    """Searches with the search box of the app or website in front. Never types when it is not sure that the cursor is in that box."""
+    window = screen.current(); program_ = screen.program_of(window); app = screen.app_now()
+    with look.Eyes() as eyes:
+        end = time.time() + (1.6 if program_ in screen.BROWSERS else .4)
+        while True:
+            fields = [t for x in look.surfaces(window) for t in eyes.things(x) if not t.secret and re.search(r"\b(search|khoj\w*|find)\b", look.clean(t.name) + " " + look.clean(t.help) + " " + t.hint) and look.clean(t.name) != "address and search bar" and "address" not in look.clean(t.name)]
+            boxes = [t for t in fields if t.kind in ("text box", "list")]; found = (boxes or [t for t in fields if t.kind == "button" and len(t.name) < 40] or [None])[0]
+            if found or time.time() > end: break
+            time.sleep(.15)
+        if stopped(): raise Problem("Stopped", "bad")
+        if found and program_ not in FIND_KEY or boxes: look.click(found, eyes)
+        elif program_ in FIND_KEY: screen.press(*FIND_KEY[program_])
+        elif program_ in screen.BROWSERS: open_url(search(what), True); return                 # a page without a search of its own
+        else: raise Problem("No search box here", "bad")
+    end = time.time() + 1.5
+    while not (screen.focus() == "box" and small_box()):                                      # the page of a document is a box too, but a tall one
+        if time.time() > end or stopped(): raise Problem("No search box here", "bad")
+        time.sleep(.08)
+    if screen.current() != window and screen.program_of(screen.current()) != program_: raise Problem("The window changed", "bad")
+    if boxes: screen.press(0x41, screen.CTRL)                                                  # an old search is replaced
+    time.sleep(.12); screen.send(*[(0, ord(c), up) for c in what for up in (0, 1)])
+    if app not in CHATS: time.sleep(.15); screen.press(0x0D)
+
+
+def tab(what, n, raw=""):
+    app = screen.app_now()
+    if app and not re.search(WEB, simple(raw)): return app_tab(app, what.lower(), n)
     here = screen.browser()
     if not here: raise Problem("No browser is open", "bad")
     if not screen.bring(here): raise Problem("The browser did not open", "bad")
@@ -659,6 +763,22 @@ def tab(what, n):
         screen.press(0x41, c, s); time.sleep(.5)
         screen.send(*[(0, ord(ch), up) for ch in what for up in (0, 1)]); time.sleep(.35); screen.press(0x0D)
     else: raise Problem("Say the tab's number", "bad")
+
+
+TABBED = ("File Explorer", "Notepad", "Terminal", "VS Code", "Cursor")
+
+
+def app_tab(app, name, n):
+    """Tabs, back and refresh in the app that is in front. Apps without tabs say so, instead of starting something in the browser."""
+    c, s, a = screen.CTRL, screen.SHIFT, screen.ALT
+    keys = {"back": (0x25, a), "forward": (0x27, a), "refresh": (0x74,)}
+    if app in TABBED:
+        keys.update({"new": (0x54, c), "close": (0x57, c), "next": (0x09, c), "previous": (0x09, c, s)})
+        if app == "Terminal": keys.update({"new": (0x54, c, s), "close": (0x57, c, s)})
+        if app in ("VS Code", "Cursor"): keys.update({"new": (0x4E, c), "reopen": (0x54, c, s)})
+        if n and app == "File Explorer": screen.press(0x30 + n, c); return
+    if name not in keys or n: raise Problem(f"{app} has no such tab. For the browser, say Chrome", "bad")
+    screen.press(*keys[name])
 
 
 def open_app(target, n=0, fresh=False):
