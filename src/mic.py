@@ -131,7 +131,7 @@ class Recorder:
             except Exception: pass                                 # it was already gone
         self.closing = threading.Thread(target=close); self.closing.start()
         self.level, self.speaking, self.live = 0.0, False, False
-        first = max(0, (self.first or 0) - 12); last = self.last + 12       # silence at the ends only invites guesses
+        first = max(0, (self.first or 0) - 18); last = self.last + 12       # silence at the ends only invites guesses
         spoke = heard >= 7 and self.last > 0
         if spoke: data, loud = [bytes(BLOCK * 2)] * first + data[first:last], [0] * first + loud[first:last]; kept = self.mine(data, loud); self.refused = kept is None; data = kept[first:] if kept else []; first, last = 0, len(data)
         return louder(b"".join(data[first:last] if heard else data)), spoke                  # at least 0.2 seconds of voice

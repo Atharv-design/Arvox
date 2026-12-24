@@ -46,6 +46,7 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/mic.py` | Recording and voice detection |
 | `src/wake.py` | "Hey Arvox": waits for the name, then lends the open microphone to the recorder |
 | `src/who.py` | Compares speech with the user's own voice before anything is sent |
+| `src/sound.py` | Finds the order that a misheard text sounds like |
 | `src/live.py` | Live mode: cuts a recording that never stops into parts |
 | `src/voice/` | The voice model (CAM++, 8-bit weights) and the C code that runs it with ONNX Runtime |
 | `src/ear/` | The small speech model behind it, in plain C |
@@ -101,6 +102,13 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - "Hey Arvox" is checked before the pill opens. It is so short that it is compared with the sentences and with how the user says the name, which cut false entries from 10 to about 3 of 100 in tests with computer-made voices.
 - Measured on recordings of 60 real people it had never heard (AudioMNIST): with 1.5 seconds of speech, a stranger is taken for the user in about 4 of 100 tries, and the user is turned away in fewer than 1 of 100. In noise, the user is turned away in about 4 of 100. Different days, a cold or another microphone make it less exact.
 - It is not a password. Commands that delete or send still ask first.
+
+## Misheard orders
+
+- Speech to text has little to go by in an order of one second. "Chrome open kar" often comes back as "room open kar" or "Cromopan gar".
+- `sound.py` turns the text into simple sounds and compares it with about 400 known orders. A lost first sound, other vowels and similar consonants cost little.
+- It acts only when one order is clearly closest. In a text box, and before closing an app, it must be closer still.
+- Measured with Whisper large-v3-turbo on 48 short orders in computer-made Hindi voices: 12 percent were understood before and 69 percent now, none wrongly. Of 4,000 ordinary short sentences, none was taken for an order. The app also gives Whisper the names of common apps, which is not part of these numbers.
 
 ## Live mode
 

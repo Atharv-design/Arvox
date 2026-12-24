@@ -18,6 +18,7 @@ import files
 import guide
 import look
 import screen
+import sound
 import wishes
 from ai import Problem, chat
 from roman import romanize
@@ -25,7 +26,7 @@ from rules import bones, faithful, finish, tidy
 
 WIN = sys.platform == "win32"
 if WIN: import winreg
-RULES = """You turn spoken words into steps for a Windows PC. The user message is a speech transcript between <command> tags, in Hindi, English or a mix. It may contain hearing mistakes; use the most sensible reading.
+RULES = """You turn spoken words into steps for a Windows PC. The user message is a speech transcript between <command> tags, in Hindi, English or a mix. It often contains hearing mistakes, above all in short orders; read it by its sound: "room open kar", "rom kholo" and "prom open karo" mean Chrome, "not bad kholo" means Notepad.
 Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}. Give every step the user asked for, in order. n is only for a number that was said.
 "app": open or switch to a program. what = its usual English name, like "Chrome", "WhatsApp", "VS Code", "File Explorer", "Calendar". n = which window, for "the second Chrome window".
 "site": open a website. what = its domain, like "github.com". Use this for YouTube, Gmail and other sites when nothing should be played or searched.
@@ -141,6 +142,50 @@ def words(raw):
     return rest or raw
 
 
+AWAY = r"(?:delete|hata\w*|mita\w*|remove|erase|saaf|clear|nikaal\w*|udaa? ?do)" + r"(?: (?:kar|karo|kardo|karde|kr|kro|krdo|do|de|dena|please|bhai|yaar|zara|na))*"
+MANY = {"ek": 1, "one": 1, "do": 2, "two": 2, "teen": 3, "three": 3, "chaar": 4, "char": 4, "four": 4, "paanch": 5, "panch": 5, "five": 5}
+BEFORE = r"(?:(?:last|pichh?la|pichh?li|pichh?le|aakhri|akhri|akhiri|aakhiri|ye|yeh|is|the|wala|wali|previous|this) )*"
+
+
+def erase(t):
+    """Changing what is written, only while the cursor is in a text box: ("erase", what, how many) or None."""
+    t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
+    if re.fullmatch(r"undo(?: (?:karo|kar|kar do|kro|it|that|please))*|wapas (?:lao|le aao|laao)(?: (?:usko|text))?", t): return ("erase", "undo", 0)
+    if re.fullmatch(r"redo(?: (?:karo|kar|kar do|kro|it))*", t): return ("erase", "redo", 0)
+    if re.fullmatch(r"(?:new|nayi|nai|naya|agli|next) line(?: (?:pe|par|me|mein))?(?: (?:jao|chalo|lo|karo|do|likho))*", t): return ("erase", "newline", 0)
+    num = r"(?P<n>\d|" + "|".join(MANY) + r")"
+    m = re.fullmatch(BEFORE + rf"(?:{num} )?" + BEFORE + r"(?P<u>words?|shabd|lines?)(?: ko)? " + AWAY, t) or re.fullmatch(rf"(?:delete|remove|erase|clear) " + BEFORE + rf"(?:{num} )?(?P<u>words?|lines?)", t)
+    if m: n = m.group("n"); return ("erase", "line" if m.group("u").startswith("line") else "word", min(9, int(n) if n and n.isdigit() else MANY.get(n, 1)))
+    if re.fullmatch(r"(?:(?:ye|yeh|jo) )?(?:sab|sab kuch|saara|sara|saari|poora|pura|puri|poori)(?: (?:text|likha hua|likha|likha hai|message|ye|typing))*(?: ko)? " + AWAY + r"|(?:delete|clear|erase|remove) (?:all|everything|all text|all the text|the whole text)", t): return ("erase", "all", 0)
+    if re.fullmatch(r"(?:selected|select kiya hua|jo select kiya hai|jo select hai)(?: (?:text|wala|wo|usko))*(?: ko)? " + AWAY + r"|(?:delete|remove) (?:the )?(?:selected text|selection)", t): return ("erase", "selected", 0)
+    if re.fullmatch(r"(?:(?:jo|abhi|wo|ye|yeh|last|pichh?la|pichh?li|aakhri|akhri|akhiri|aakhiri) )*(?:(?:likha|likha hai|likha hua|type kiya|type kiya hai|typing|text|sentence|line likhi|wala|wali|wo|usko|use|isko|ise|ye) ?)*(?:ko )?" + AWAY + r"|(?:delete|remove|erase) (?:that|it|this|the last sentence|last sentence|the last text|last text)|scratch that", t): return ("erase", "last", 0)
+    return None
+
+
+typed = {"text": ""}                    # the last text Arvox wrote
+
+
+def do_erase(what, n):
+    """Presses the keys that every text box knows. All of it can be taken back with "undo"."""
+    if screen.focus() == "none" or (screen.focus() != "box" and screen.app_now() == "File Explorer"): raise Problem("Click into the text first", "bad")          # some apps do not say where the cursor is
+    c, s = screen.CTRL, screen.SHIFT
+    if what not in ("word", "newline"): typed["text"] = ""
+    if what in ("last", "undo"): screen.press(0x5A, c)                                            # the last paste goes as a whole
+    elif what == "redo": screen.press(0x59, c)
+    elif what == "newline": screen.press(0x0D, s)                                                 # Enter alone would send a chat message
+    elif what == "selected": screen.press(0x2E)
+    elif what == "all": screen.press(0x41, c); time.sleep(.05); screen.press(0x08)
+    else:
+        for _ in range(n or 1):
+            if what == "word":
+                text = typed["text"].rstrip()
+                if text[-1:] in tuple(".?!,"): screen.press(0x08); time.sleep(.03)             # the full stop that Arvox put there is not a word
+                typed["text"] = re.sub(r"\s*\S+\s*$", "", text)
+                screen.press(0x25, c, s); time.sleep(.03); screen.press(0x08)
+            else: screen.press(0x24, s); time.sleep(.03); screen.press(0x08); time.sleep(.03); screen.press(0x08) if n > 1 else None
+            time.sleep(.03)
+
+
 REPORTED = (r"\b(bola|boli|bole|bolta|bolti|bolte|bol (?:raha|rahi|rahe|diya|di)|keh (?:raha|rahi|rahe|diya)|kehta|kehti|kehte|kaha (?:tha|thi|ki|usne|ki)|puchha?|poochha?|said|says|told|asked|warna|kyunki|kyuki|because)\b")
 CHANGED = r"(?i)[\s,.;-]*(?:\b(?:nahi|nahin|nai)[\s,]+(?:nahi|nahin|nai)\b|\bno[\s,]+(?:no|wait)\b|\b(?:i mean|rehne do)\b|\u0928\u0939\u0940\u0902[\s,]+\u0928\u0939\u0940\u0902)[\s,.;-]*"
 
@@ -185,6 +230,12 @@ def decide(router, order, raw, spot):
     spot.ready.wait(.35)
     writing, count = spot.box == "box", len(t.split())
     if writing and not told and re.search(REPORTED, t): return None                       # "Mummy bol rahi thi volume kam karo" is a story, not an order
+    if (writing or (not spot.box and getattr(spot, "app", "") != "File Explorer")) and erase(t): return [erase(t)], "Deleted" if erase(t)[1] not in ("undo", "redo", "newline") else {"undo": "Undone", "redo": "Done again", "newline": "New line"}[erase(t)[1]]
+    if not (count > 7 or quick(raw)):
+        close = sound.meant(t, writing and not told)                       # "Rom open kar" sounds like "Chrome open kar"
+        if close:
+            try: return prepare(router, order, raw, form=[close])
+            except Problem: pass
     then_write = re.search(ACTS + r".{0,40}\b(likh\w*|write|type)\b", " ".join(t.split()[:12]))      # "open Notepad and write ..."
     long = count > (90 if then_write else 16)
     if not t or (long and not told): return None
@@ -342,9 +393,11 @@ def several(raw):
         bare = known_app(p)
         if bare: names.append(bare); continue                      # "Chrome aur Notepad band karo": the verb comes later
         step = one(p); step = [step] if step else quick(p, False)
+        if not step and out and (close := sound.meant(p)): step = [close]                       # one part was misheard
         if not step: return None
         if names and step[0][0] not in ("close", "min", "max", "restore", "app"): return None
         out += [(step[0][0], n, 0) for n in names] + step; names = []
+    out = [x for i, x in enumerate(out) if not i or x != out[i - 1] or x[0] not in ("app", "site", "min", "max", "restore")]          # Whisper sometimes writes a short order twice
     if names:                                                      # "Open Chrome and Notepad"
         if not out or out[-1][0] not in ("close", "min", "max", "restore", "app"): return None
         out += [(out[-1][0], n, 0) for n in names]
@@ -451,11 +504,11 @@ def first_video(page):
     return m.group(1), title
 
 
-def prepare(router, order, raw, where="", fast=True, app="", page=False):
+def prepare(router, order, raw, where="", fast=True, app="", page=False, form=None):
     """Everything that can be done before the key is let go. Returns (steps ready to run, words to show)."""
     ready, notes = [], []
-    form = understand(router, order, raw, where, fast, app)
-    if app or page: form = stay(form, raw, app)
+    given = form; form = form or understand(router, order, raw, where, fast, app)
+    if (app or page) and not given: form = stay(form, raw, app)
     for do, what, n in form:
         if do in ("ask", "show", "guide"): ready.append((do, raw if do == "ask" else what, n)); notes.append("Looking"); continue
         if do == "file": ready.append((do, what, n)); notes.append("Files"); continue
@@ -604,6 +657,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "write": text = what
         elif do == "scroll": scroll(what)
         elif do == "find": find_in(what, raw, stopped)
+        elif do == "erase": do_erase(what, n)
         elif do == "media": screen.media(what)
         elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])
         elif do == "ask": guide.answer(what, ai, tongue["is"])
@@ -616,7 +670,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             if re.fullmatch(r"(ye|yeh|is|iss|this|it|yahan|here|mouse)", name): guide.at_pointer(shape, words_)
             guide.where(name, n, raw, ai, tongue["is"], shape, words_ or " ")
         elif do == "file":
-            if what.act == "undo" and time.time() - files.changed["at"] > 900: screen.press(0x5A, screen.CTRL); continue      # nothing of Arvox's own to undo, so it is the app's undo
+            if what.act == "undo" and (time.time() - files.changed["at"] > 900 or screen.focus() == "box"): screen.press(0x5A, screen.CTRL); continue      # nothing of Arvox's own to undo, so it is the app's undo
             try: note = files.do(what, sure, ai)
             except Problem as p:
                 if p.kind == "ask": waiting.update(steps=[("file", p.job, 0)] + ready[i + 1:], until=time.time() + 25, note="Files")

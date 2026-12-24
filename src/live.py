@@ -30,7 +30,7 @@ class Cutter:
         """(sound, loudness) of the next finished part, or None."""
         data, loud = self.rec.data, self.rec.loud; n = min(len(data), len(loud))
         first = next((i for i in range(self.at, n - 2) if loud[i] and loud[i + 1] and loud[i + 2]), None)            # a click is shorter than that
-        if first is None: self.at = max(self.at, n - 12); self.free(self.at - 14); return None
+        if first is None: self.at = max(self.at, n - 20); self.free(self.at - 20); return None
         last = next(i for i in range(n - 1, first - 1, -1) if loud[i]); end = None
         if flush or n - 1 - last >= (NORMAL if writing else SHORT): end = last + 1
         elif last - first > LONG:
@@ -40,8 +40,8 @@ class Cutter:
                 if zeros == 5: end = i; break
             if end is None and last - first > MOST: end = n
         if end is None: return None
-        begin = max(self.at - 4, first - 10, 0); part = data[begin:end + 9], loud[begin:end] + [0] * (len(data[begin:end + 9]) - (end - begin))
-        self.at = end; self.free(end - 14)
+        begin = max(self.at - 4, first - 18, 0); part = data[begin:end + 9], loud[begin:end] + [0] * (len(data[begin:end + 9]) - (end - begin))
+        self.at = end; self.free(end - 20)
         return part if sum(v > 0 for v in part[1]) >= 7 else self.next(writing, flush)
 
     def free(self, until):

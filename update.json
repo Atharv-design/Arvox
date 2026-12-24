@@ -1,10 +1,10 @@
 {
- "version": "0.9.4",
- "size": 34706704,
- "sha256": "e43bc53eda8ccb037bea3e129ebe7f3d8862b4b3760dccb29151e7499f309f08",
+ "version": "0.9.5",
+ "size": 34701440,
+ "sha256": "a4f54e3fdcb95172ddfbb38c0f7e5091fc2a32b372eedf33942784baf9eb33b2",
  "news": [
-  "Live mode: keep talking, and each thing is done at once",
-  "Switch it on in Commands. The normal way stays as it is",
-  "Fixed: the first word was sometimes cut off"
+  "Understands short orders far better, even misheard ones",
+  "\"Delete last word\", \"ye line hatao\", \"sab delete karo\"",
+  "\"Undo\", \"redo\" and \"new line\" while you write"
  ]
 }

@@ -1,5 +1,11 @@
 # What's new in Arvox
 
+## 0.9.5
+- Understands short orders far better, even misheard ones
+- "Delete last word", "ye line hatao", "sab delete karo"
+- "Undo", "redo" and "new line" while you write
+- The first sound of a word is no longer lost
+
 ## 0.9.4
 - Live mode: keep talking, and each thing is done at once
 - Switch it on in Commands. The normal way stays as it is

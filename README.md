@@ -81,6 +81,8 @@ The little pill at the bottom of your screen is Arvox.
 
 Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox works out whether to write or to act.
 
+**Made a mistake?** While the cursor is in the text, say "delete that" for the last thing Arvox wrote, "delete last word", "delete last two words", "delete this line", "delete everything", "undo" or "redo". Hinglish works too: "last word hatao", "sab delete karo".
+
 **Live mode.** Switch it on in Commands and tap your shortcut, or say "Hey Arvox". Then just keep talking: "open Chrome" ... "new tab" ... "volume down". Each thing is done while you say the next one, and the mic stays on. To stop, tap the shortcut again, say "bas", press **Esc** or click the stop button. After two minutes without your voice it stops by itself. Holding the shortcut works as always. Live mode sends a request for each thing you say, so a free AI limit is used up faster.
 
 **It stays where you are.** "Search Riya" in WhatsApp searches WhatsApp, and "new tab" in Notepad opens a Notepad tab. The browser is used only when you name it, or Google, YouTube or a website.

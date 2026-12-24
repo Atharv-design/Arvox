@@ -62,7 +62,7 @@ TABS = ["Set up", "Commands", "Preferences", "About"]
 SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cPlay Kesariya\u201d", "Or \u201cSearch Mumbai weather\u201d"),
        ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also scroll, back, refresh"),
-       ("\u201cSkip ad\u201d", "Also pause, mute, volume"),
+       ("\u201cSkip ad\u201d", "Also pause, mute, volume"), ("\u201cDelete last word\u201d", "Also line, all, undo"),
        ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, organize"),
        ("\u201cExplain this page\u201d", "Answers from your screen"), ("\u201cWhere is dark mode?\u201d", "Circles it, or guides you")]
 
@@ -690,8 +690,8 @@ class Window(QWidget):
     # -- page 2
     def do_page(self):
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(7); c.box.addWidget(label("Voice commands", 16, 800))
-        self.one_key = label("", 13, 400, SOFT); c.box.addWidget(self.one_key)
+        c = Card(7); row = QHBoxLayout(); row.addWidget(label("Voice commands", 16, 800)); row.addStretch()
+        self.one_key = label("", 12, 400, SOFT); row.addWidget(self.one_key); c.box.addLayout(row)
         for words, what in SAY:
             row = QHBoxLayout(); row.addWidget(label(words, 14, 600)); row.addStretch(); row.addWidget(label(what, 13, 400, SOFT)); c.box.addLayout(row)
         c.box.addWidget(label("Anything else is typed. To type a command, begin with \u201cLikho\u201d.", 13, 400, SOFT)); col.addWidget(c)
@@ -965,7 +965,7 @@ class Window(QWidget):
         self.hot_chips.paint(cfg["hotkey"]); self.style_chips.paint(cfg["style"]); self.style_hint(cfg["style"])
         if not self.app.keys.capture:
             self.hot.setText(cfg["hotkey"]); self.hot_hint()
-        self.one_key.setText(f"Hold {cfg['hotkey']}" + (", or say \u201cHey Arvox\u201d, then:" if cfg["hey"] else " and say:"))
+        self.one_key.setText(f"Hold {cfg['hotkey']}" + (" or \u201cHey Arvox\u201d" if cfg["hey"] else " and say"))
         self.live_text.setText(f"Keep talking, and each thing is done at once. Tap {cfg['hotkey']} to start and to stop, or say \u201cbas\u201d.")
         if self.s1.done and not self.mic_test:
             self.mic_text.setText("Working"); self.mic_btn.setText("Test")
@@ -1803,7 +1803,7 @@ class Arvox:
                     if p.kind == "ask": self.events.put(("ask", str(p))); return
                     if p.kind == "pick": self.events.put(("pick", str(p))); return
                     if p.kind == "numbers": self.events.put(("numbers", str(p))); return
-                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "media", "yes", "no", "file", "picked", "key", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
+                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "erase", "media", "yes", "no", "file", "picked", "key", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
@@ -1843,7 +1843,7 @@ class Arvox:
             if old.hasHtml(): keep.setHtml(old.html())
             if old.hasUrls(): keep.setUrls(old.urls())
             if old.hasImage(): keep.setImageData(old.imageData())
-        self.kept = (text, keep); board.setText(text)
+        self.kept = (text, keep); board.setText(text); commands.typed["text"] = "" if nowhere else text
         def after():
             if keep.formats() and not nowhere: QTimer.singleShot(700, lambda: self.give_back(text, keep))
         QTimer.singleShot(15, lambda: self.press_paste(after, time.time() + 3))
