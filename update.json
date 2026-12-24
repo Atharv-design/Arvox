@@ -1,10 +1,10 @@
 {
- "version": "0.6.1",
- "size": 25392940,
- "sha256": "b1f2a8f6e3773420f8c4685d9a9ed34e3ca1ccac8b40d1ac0f3194b3f5a12e4d",
+ "version": "0.7.0",
+ "size": 25403697,
+ "sha256": "084f06c470aec03645090c8ecd729f800fc19172bd400de0aecc7f0d9cfde64e",
  "news": [
-  "Your free key now lasts longer",
-  "FreeLLMAPI added: many free keys in one",
-  "Shows what to do when a free limit is reached"
+  "Say \"Skip ad\" or \"Like karo\", and it is pressed",
+  "Reads the screen on your PC. No picture is made or sent",
+  "Say \"Show numbers\", then a number, to press anything"
  ]
 }

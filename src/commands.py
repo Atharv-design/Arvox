@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Atharv Gupta
 # SPDX-License-Identifier: GPL-3.0-only
 """Spoken commands: open an app, open a website, search Google, play a video on YouTube.
-The AI only fills in a small form. This file decides what may happen, and nothing here can delete, send or pay."""
+The AI only fills in a small form. This file decides what may happen. Sending and deleting need a clear yes, and nothing here can pay."""
 import difflib
 import json
 import os
@@ -14,6 +14,7 @@ from urllib.parse import quote_plus
 
 import requests
 
+import look
 import screen
 from ai import Problem, chat
 from roman import romanize
@@ -30,11 +31,14 @@ Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}
 "write": type text where the cursor is. what = exactly the text to type, with punctuation, in English letters, without the word "likho" or "write".
 "close", "min", "max", "restore": close, minimize, maximize or restore a window. what = the app's name, "" for the current window, "all" for every window.
 "scroll": what = "up", "down", "top" or "bottom".
-"tab": what = "new", "close", "next", "previous", "reopen", "bookmark", or the name of an open tab to go to. n = the tab's number.
+"tap": press something that is visible on the screen, such as a button, link, icon, menu, field or search result. what = its label as it is written on the screen, usually English, like "Subscribe", "Settings", "Dark mode", "Search box". n = which one, for "the second video link".
+"media": control what is playing. what = "pause" (also for resume), "next", "previous", "mute", "louder" or "quieter".
+"tab": what = "back", "forward", "refresh", "new", "close", "next", "previous", "reopen", "bookmark", or the name of an open tab to go to. n = the tab's number.
 A <screen> tag names the site the user is looking at. The words then belong to that site unless they clearly say otherwise: on YouTube, a bare name of a creator, channel, song or topic means "youtube"; on Google, bare words mean "google".
 A <typing/> tag means the cursor is in a text box. Then reply {"steps": []} for anything that could be a message, note or sentence the user wants to write, and give steps only when they clearly tell the computer to do something.
 When YouTube is mentioned but no video, creator or topic is named, use "site" with "youtube.com". Never invent something to play or to write.
-For anything else, such as deleting files, sending, buying, or plain talk, reply {"steps": []}. Never add steps that were not asked for."""
+To write into a field, first "tap" the field and then "write".
+For anything else, such as deleting files, buying, or plain talk, reply {"steps": []}. Never add steps that were not asked for."""
 
 
 def steps(*all_): return json.dumps({"steps": [dict(zip(("do", "what", "n"), s)) for s in all_]})
@@ -51,6 +55,11 @@ EXAMPLES = [("", "क्रोम ओपन करो", steps(("app", "Chrome"))
             ("Google", "react js free course", steps(("google", "React JS free course"))),
             ("typing", "bhai tu chrome open karke dekh le", steps()),
             ("typing", "यूट्यूब पे केसरिया चला दो", steps(("youtube", "Kesariya"))),
+            ("YouTube", "subscribe kar do", steps(("tap", "Subscribe"))),
+            ("", "settings wale button pe click karo", steps(("tap", "Settings"))),
+            ("", "search box me laptop bag likho", steps(("tap", "Search box"), ("write", "Laptop bag"))),
+            ("typing", "send kar do", steps(("tap", "Send"))),
+            ("YouTube", "gaana aage badhao", steps(("media", "next"))),
             ("YouTube", "saari files delete kar do", steps())]
 # Commands said most often need no AI at all.
 SITES = {"youtube": "youtube.com", "gmail": "mail.google.com", "google": "google.com", "github": "github.com",
@@ -59,6 +68,8 @@ PROGRAMS = {"chrome", "whatsapp", "notepad", "calculator", "telegram"}
 FILLER = r"\b(please|bhai|bro|zara|jara|ek|baar|ko|open|kholo|khol|kholna|khol do|karo|kar|karna|krna|karde|kardo|do|de|the|app|google(?= chrome))\b"
 HEARD = {"krom": "chrome", "kroma": "chrome", "crome": "chrome", "yutyub": "youtube", "yootyoob": "youtube", "yutub": "youtube",
          "you tube": "youtube", "vhatsaep": "whatsapp", "whats app": "whatsapp", "sarch": "search", "sarcha": "search", "serch": "search", "surch": "search", "ple": "play", "skrol": "scroll", "scrol": "scroll", "daaun": "down", "ap": "up", "taib": "tab", "taeb": "tab", "nyu": "new", "nyoo": "new",
+         "laaik": "like", "laik": "like", "sabsakraaib": "subscribe", "sabskraaib": "subscribe", "sabskraib": "subscribe", "sheyar": "share", "sheyara": "share", "seting": "settings", "setings": "settings", "setting": "settings", "nambars": "numbers", "nambarsa": "numbers", "batan": "button", "batana": "button", "link": "link", "linka": "link", "pres": "press", "taip": "tap",
+         "skipa": "skip", "eskip": "skip", "iskip": "skip", "skeep": "skip", "aid": "ad", "aed": "ad", "ed": "ad", "aiad": "ad", "eda": "ad", "aids": "ads", "add": "ad", "klik": "click", "poj": "pause", "pauj": "pause", "pawz": "pause", "myoot": "mute", "myut": "mute", "myoota": "mute", "anamyoot": "unmute", "volyoom": "volume", "volyum": "volume", "voolyoom": "volume", "veediyo": "video", "vidiyo": "video", "riphresh": "refresh", "refresha": "refresh", "baik": "back", "baek": "back", "phul": "full", "ful": "full", "skreen": "screen",
          "kloj": "close", "kloz": "close", "nekst": "next", "bukmaark": "bookmark", "minimaaij": "minimize", "minimaaiz": "minimize", "minimise": "minimize",
          "maiksimaaij": "maximize", "maiksimaaiz": "maximize", "maximise": "maximize", "vindo": "window", "notpaid": "notepad", "svich": "switch",
          "raait": "write", "taaip": "type", "opan": "open", "opana": "open", "oopan": "open"}
@@ -79,7 +90,7 @@ def simple(raw):
 
 WRITE = r"^\W*(likho|likh do|likhna|type karo|type kar|\u0932\u093f\u0916\u094b|\u0932\u093f\u0916 \u0926\u094b|\u091f\u093e\u0907\u092a \u0915\u0930\u094b)(?=[\s,.:]|$)[\s,.:]*"
 NAME = r"^(hey |ok )?(arvo?x|arvoks|aarvoks|arvocs|arvaks|aravoks|arvok)\b"
-ACTS = r"\b(close|band kar\w*|band kr\w*|minimize|maximize|restore|switch|scroll|(new|naya|nayi|next|agla|agli|pichhla|pichla|previous|close|\d) tab|tab (band|close|khol\w*)|bookmark|window|(chhota|bada) kar\w*|open|khol\w*|launch|start karo|chal[au]\w*|play\w*|bajao?|baja do|sunao|search|dhoondh\w*|dhundh?\w*|khojo?|google karo|(pe|par|pr) (jao|chalo))\b"
+ACTS = r"\b(close|band kar\w*|band kr\w*|minimize|maximize|restore|switch|scroll|skip|click|tap karo|daba\w*|press|pause|resume|mute|unmute|volume|refresh|full screen|video (roko|rok do)|(new|naya|nayi|next|agla|agli|pichhla|pichla|previous|close|\d) tab|tab (band|close|khol\w*)|bookmark|window|(chhota|bada) kar\w*|open|khol\w*|launch|start karo|chal[au]\w*|play\w*|bajao?|baja do|sunao|search|dhoondh\w*|dhundh?\w*|khojo?|google karo|(pe|par|pr) (jao|chalo))\b"
 LOOK = r"\b(search|dhoondh\w*|dhundh?\w*|khojo?|dikhao?|dikha do|find|show)\b"
 PLAY = r"\b(play\w*|chal[au]\w*|bajao?|baja do|sunao|laga ?do|lagao)\b"
 PEOPLE = r"\b(tu|tum|tumhe|tujhe|tera|tumhara|aap|aapka|usko|unko|bhai|bro|yaar|sir|you|your|please tell)\b"
@@ -96,6 +107,12 @@ def decide(router, order, raw, spot):
     if re.match(WRITE, raw, re.I) and words(raw) != raw: return None
     t = simple(raw); told = re.match(NAME, t)
     if told: raw = " ".join(raw.split()[2 if told.group(1) else 1:]); t = simple(raw)
+    if waiting and time.time() < waiting["until"]:
+        if "things" in waiting:
+            n = spoken_number(t)
+            if n: return [("number", "", n)], f"Pressed {n}"
+        elif re.fullmatch(YES, t): return [("yes", "", 0)], waiting["note"]
+        if re.fullmatch(NO, t): return [("no", "", 0)], "Cancelled"
     spot.ready.wait(.35)
     writing, count = spot.box == "box", len(t.split())
     then_write = re.search(ACTS + r".{0,40}\b(likh\w*|write|type)\b", " ".join(t.split()[:12]))      # "open Notepad and write ..."
@@ -103,13 +120,61 @@ def decide(router, order, raw, spot):
     if not t or (long and not told): return None
     if not told:
         here = not writing and spot.site                                 # on YouTube or Google, a bare name is enough
-        if not re.search(ACTS, t) and not here and (writing or not quick(raw)): return None
+        nowhere = spot.box == "none" and count <= 12                    # no place to write, so it is most likely something to do
+        if not re.search(ACTS, t) and not here and not nowhere and (writing or not quick(raw)): return None
     talk = writing and not told
     try: return prepare(router, order, raw, "typing" if talk else spot.site, not (talk and re.search(PEOPLE, t)))
     except Problem: return None                                          # not a command after all, so it is written
 
 
 THIS = r"(this|ye|yeh|is|current|wala|wali|window|windows|screen|page|ko|please|zara|jara|kar|karo|kardo|karde|kar do|do|de|the|to|a|an|open|kholo|khol)"
+KAR = r"( (kar|karo|kardo|karde|kr|krdo|do|de|dena|please))*"
+SCREEN = [(r"((is|ye|this|the|video|youtube) )*(ads?|advertisement|vigyapan)( ko)? (skip|hata\w*|band|close|chhodo?)" + KAR, ("tap", "skip")),
+          (r"(please )?skip( (kar|karo|kardo|karde|kr|do|de|this|the|ye|is|ads?|video|please|ko))*", ("tap", "skip")),
+          (r"((is|ye|this|the) )*(video|gaana|gana|song|music)?( ko)? ?(pause|roko|rok do)" + KAR, ("media", "pause")),
+          (r"pause( (the|this|video|song|music))*" + KAR, ("media", "pause")),
+          (r"((video|gaana|gana|song|music) )?(ko )?(resume|wapas chala\w*|phir se chala\w*)( (the|video|song|music))*" + KAR, ("media", "pause")),
+          (r"(next|agla|agli) (video|gaana|gana|song|music)( (play|chala\w*|lagao))?" + KAR, ("media", "next")),
+          (r"(previous|pichhla|pichla) (video|gaana|gana|song|music)( (play|chala\w*|lagao))?" + KAR, ("media", "previous")),
+          (r"(video |sound |awaaz |awaj )?(ko )?(mute|unmute)( (the|video|sound))*" + KAR, ("media", "mute")),
+          (r"(volume|awaaz|awaj|sound)( ko)?( thoda| thodi)? (up|badha\w*|tez|increase|high)" + KAR, ("media", "louder")), (r"(increase|turn up)( the)? volume", ("media", "louder")),
+          (r"(volume|awaaz|awaj|sound)( ko)?( thoda| thodi)? (down|kam|ghata\w*|decrease|low|dheere)" + KAR, ("media", "quieter")), (r"(decrease|lower|turn down)( the)? volume", ("media", "quieter")),
+          (r"(video )?(ko )?full ?screen( (me|mein|par|pe))?" + KAR, ("tap", "full screen")), (r"(exit full ?screen|full ?screen (se bahar|band|hata\w*|exit).*)", ("tap", "exit full screen")),
+          (r"(go )?(back|peeche|peechhe|piche|pichhe)( (jao|chalo|ao))?" + KAR, ("tab", "back")), (r"(go )?(forward)( jao)?" + KAR, ("tab", "forward")),
+          (r"((page|website|ye|this|the) )*(ko )?(refresh|reload)( (the|this|page))*" + KAR, ("tab", "refresh"))]
+# "Subscribe pe click karo", "click on Settings", "Home button dabao": the label can be taken from the words themselves.
+TAP = [r"(?:please )?(?:click|tap|press|select|dabao|daba do)(?: on)?(?: the)? (?P<what>.+?)(?: (?:pe|par|pr|ko|karo|kar do|do))*",
+       r"(?P<what>.+?) (?:(?:pe|par|pr|ko|wala|wale|wali|button|btn|link) )*(?:click|tap|press|select|daba\w*)(?: (?:kar|karo|kardo|karde|kr|krdo|do|de|dena|karna|please|bhai))*",
+       r"(?P<what>like|dislike|subscribe|share|save|follow)(?: (?:button|the|this|video|ko|channel))*(?: (?:kar|karo|kardo|karde|kr|do|de|dabao))+"]
+ORDER = {w: n for n, all_ in enumerate(("first pehla pehle pehli", "second doosra dusra doosre doosri dusri", "third teesra tisra teesri", "fourth chautha chauthi", "fifth paanchva panchva"), 1) for w in all_.split()}
+DIGITS = {w: n for n, all_ in enumerate(("one ek", "two do", "three teen tin", "four chaar char", "five paanch panch", "six chhe chhah che", "seven saat sat", "eight aath ath", "nine nau", "ten das",
+          "eleven gyarah", "twelve barah", "thirteen terah", "fourteen chaudah", "fifteen pandrah", "sixteen solah", "seventeen satrah", "eighteen atharah", "nineteen unnis", "twenty bees"), 1) for w in all_.split()}
+
+
+def label(t):
+    """The label to press, when the sentence says it plainly. Several things in one sentence are left to the AI."""
+    if len(t.split()) > 9 or re.search(r"\b(aur|and|phir|then|likh\w*|write|type)\b", t): return None
+    for p in TAP:
+        m = re.fullmatch(p, t)
+        if not m: continue
+        words_, n = m.group("what").split(), 0
+        if len(words_) > 1 and words_[0] in ORDER: n = ORDER[words_.pop(0)]
+        words_ = [x for x in words_ if x not in ("the", "ye", "is", "wala", "wale", "wali", "zara", "please", "bhai", "arvox", "ko")]
+        if words_ and words_ not in (["yahan"], ["here"], ["button"], ["enter"]): return ("tap", " ".join(words_), n)
+    return None
+
+
+def spoken_number(t):
+    """12 from "12", "number 12" or "barah"."""
+    left = re.sub(r"\b(number|nambar|no|press|click|dabao|daba|do(?= *$)|pe|par|karo|kar|wala|please|button)\b", " ", t).split() or t.split()
+    if len(left) != 1: return 0
+    return int(left[0]) if left[0].isdigit() and len(left[0]) < 4 else DIGITS.get(left[0], 0)
+
+
+YES, NO = r"(hey |arvox )*(haan|han|haa|ha|yes|yeah|yep|ok|okay|sure|confirm|ji|haan ji|kar do|karo|yes please|do it)( (kar|karo|kardo|kar do|do|bhai|please|press))*", r"(no|nahi|nahin|na|cancel|mat karo|rehne do|stop)"
+waiting = {}                            # a press that waits for a yes: its steps, and until when
+
+
 NOW = [(r"scroll", r"(up|oopar|upar)", ("scroll", "up")), (r"scroll", r"(top|sabse oopar|sabse upar)", ("scroll", "top")),
        (r"scroll", r"(bottom|end|sabse neeche|sabse niche|last)", ("scroll", "bottom")), (r"scroll", r"(down|neeche|niche)", ("scroll", "down")),
        (r"scroll", r"", ("scroll", "down")), (r"tab", r"(new|naya|nayi|ek naya)", ("tab", "new")), (r"tab", r"(close|band)", ("tab", "close")),
@@ -122,6 +187,10 @@ NOW = [(r"scroll", r"(up|oopar|upar)", ("scroll", "up")), (r"scroll", r"(top|sab
 def quick(raw):
     """The most common commands, understood at once and without AI. Returns None when the AI should read it."""
     t = simple(raw)
+    for words_, step in SCREEN:
+        if re.fullmatch(words_, t): return [step + (0,)]
+    if re.fullmatch(r"(show|screen pe|screen par)?( the)? ?(numbers?|nambar)( (dikhao?|dikha do|show|karo|lagao))*", t): return [("numbers", "", 0)]
+    if label(t): return [label(t)]
     for key, rest, step in NOW:
         if re.search(rf"\b{key}\b", t):
             left = " ".join(re.sub(rf"\b({key}|{THIS})\b", " ", t).split())
@@ -133,7 +202,7 @@ def quick(raw):
     return None
 
 
-ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab"}
+ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media"}
 
 
 def read_form(text):
@@ -179,13 +248,15 @@ def prepare(router, order, raw, where="", fast=True):
     ready, notes = [], []
     for do, what, n in understand(router, order, raw, where, fast):
         if do == "youtube" and what.lower() in ("", "youtube", "video", "videos"): do, what = "site", "youtube.com"
-        if do in ("app", "site", "google", "youtube", "write") and not what: raise Problem("Not a command", "bad")
+        if do in ("app", "site", "google", "youtube", "write", "tap") and not what: raise Problem("Not a command", "bad")
         if do == "write" and not faithful(raw, what): what = finish(tidy(after_write(raw), "Clean"), "Clean")          # only what was really said
+        if do == "media" and what not in screen.MEDIA: raise Problem("Not a command", "bad")
         if do in ("site", "google", "youtube"): target, note = link(do, what, raw); ready.append(("url", target, n))
         else:
             ready.append((do, what, n))
             note = {"app": "Opening " + what, "write": "Written", "close": "Closing " + (what or "window"), "min": "Minimized", "max": "Maximized",
-                    "restore": "Restored", "scroll": "Scrolling", "tab": {"new": "New tab", "close": "Tab closed", "bookmark": "Bookmarked"}.get(what, "Switching tab")}[do]
+                    "restore": "Restored", "scroll": "Scrolling", "tap": "Pressed " + what,
+                    "media": {"next": "Next", "previous": "Previous", "mute": "Mute", "louder": "Volume up", "quieter": "Volume down"}.get(what, "Play or pause"), "tab": {"new": "New tab", "close": "Tab closed", "bookmark": "Bookmarked", "back": "Back", "forward": "Forward", "refresh": "Refreshed"}.get(what, "Switching tab")}[do]
         notes.append(note)
     if not ready: raise Problem("Not a command", "bad")
     return ready, " \u2192 ".join(notes)[:70]
@@ -297,10 +368,14 @@ def open_url(url, new=False):
     else: webbrowser.open(url)
 
 
-def run(ready, raw="", stopped=lambda: False):
-    """Does the steps one after another. Returns text that still has to be typed, because typing needs the clipboard."""
+def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
+    """Does the steps one after another. notes gets the words to show. Returns text that still has to be typed, because typing needs the clipboard."""
     new_tab = bool(re.search(r"\b(new|naya|naye|nayi|dusre|doosre) tab\b", simple(raw)))
-    text = None
+    text, sure = None, False
+    if ready[0][0] == "no": waiting.clear(); return None
+    if ready[0][0] == "yes": ready, sure = waiting.get("steps") or [], True
+    shown = waiting.get("things") or []; waiting.clear()
+    if not ready: raise Problem("Say it again, please", "bad")
     for i, (do, what, n) in enumerate(ready):
         if stopped(): raise Problem("Stopped", "bad")
         before = screen.front()
@@ -309,16 +384,48 @@ def run(ready, raw="", stopped=lambda: False):
         elif do == "app": open_app(what, n, fresh=any(s[0] == "write" for s in ready[i:]))
         elif do == "write": text = what
         elif do == "scroll": scroll(what)
+        elif do == "media": screen.media(what)
+        elif do == "numbers": show_numbers(look.all_numbers(), ())
+        elif do == "number":
+            thing = what if isinstance(what, look.Thing) else shown[n - 1] if 0 < n <= len(shown) else None
+            if not thing: raise Problem("That number is not there", "bad")
+            try: name = look.press_number(thing, sure)
+            except Problem as p:
+                if p.kind == "ask": waiting.update(steps=[("number", thing, 0)], until=time.time() + 20, note="Pressed")
+                raise
+            sure = False
+            if notes is not None: notes.append("Pressed " + name[:40])
+        elif do == "tap":
+            try: name = look.tap("skip" if what == "skip" else what, n, raw, ai, sure, stopped)
+            except Problem as p:
+                if p.kind == "ask": waiting.update(steps=ready[i:], until=time.time() + 20, note="Pressed " + what)
+                if p.kind == "numbers": show_numbers(p.things, ready[i + 1:])
+                raise
+            sure = False                                                    # one yes is for one press
+            if notes is not None: notes.append("Ad skipped" if what == "skip" else "Pressed " + name[:40])
         elif do == "tab": tab(what, n)
         else: window(do, what)
         if i + 1 < len(ready): settle((do, what, n), ready[i + 1][0], before, stopped)
     return text
 
 
+def show_numbers(things, then):
+    """Everything gets a number on the screen, and the next words can simply be that number."""
+    waiting.update(things=things, until=time.time() + 15, note="")
+    raise Problem("Say the number", "numbers")
+
+
 def settle(step, then, before, stopped):
     """Waits until the last step has really happened, so that the next one lands in the right window."""
     did, what, _ = step
-    if did not in ("app", "url"): time.sleep(.15); return
+    if did == "tap" and then == "write":
+        end = time.time() + 2
+        while time.time() < end and not stopped():
+            time.sleep(.08)
+            place = screen.focus()
+            if place in ("box", "address") or (not place and look.last.get("box") and time.time() > end - 1): return
+        raise Problem("Could not find where to write", "bad")
+    if did not in ("app", "url"): time.sleep(.9 if did == "tap" else .15); return
     here = lambda x: bool(x) and did == "app" and screen.fits(what, screen.program_of(x), screen.title(x)) > 0
     start, limit = time.time(), 6 if then == "write" else 2.5
     already = here(before)                                                    # its window was in front before, so look a little longer
@@ -353,7 +460,7 @@ def tab(what, n):
     if not here: raise Problem("No browser is open", "bad")
     if not screen.bring(here): raise Problem("The browser did not open", "bad")
     c, s, name = screen.CTRL, screen.SHIFT, what.lower()
-    keys = {"new": (0x54, c), "close": (0x57, c), "next": (0x09, c), "previous": (0x09, c, s), "reopen": (0x54, c, s), "bookmark": (0x44, c)}
+    keys = {"new": (0x54, c), "close": (0x57, c), "next": (0x09, c), "previous": (0x09, c, s), "reopen": (0x54, c, s), "bookmark": (0x44, c), "back": (0x25, screen.ALT), "forward": (0x27, screen.ALT), "refresh": (0x74,)}
     if n: screen.press(0x30 + n, c)
     elif name in keys: screen.press(*keys[name])
     elif screen.program_of(here) in ("chrome.exe", "msedge.exe", "brave.exe"):  # the browser's own tab search

@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFrame,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import commands
+import look
 import screen
 import shortcut
 import suggest
@@ -51,11 +52,13 @@ DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hi
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
             "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False}
 NAMES = {"Google": "Google AI"}
+FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
 SAY = [("\u201cOpen Chrome\u201d", "Opens any app"), ("\u201cOpen Notepad and write hello\u201d", "Opens it, then types"),
        ("\u201cPlay Kesariya\u201d", "Plays it on YouTube"), ("\u201cSearch Mumbai weather\u201d", "Searches Google"),
        ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also close, next, bookmark"),
-       ("\u201cScroll down\u201d", "Also up, top, bottom")]
+       ("\u201cScroll down\u201d", "Also up, top, bottom"), ("\u201cSkip ad\u201d", "Also pause, mute, volume"),
+       ("\u201cClick Subscribe\u201d", "Presses what you see")]
 
 
 # ---------------------------------------------------------------- settings
@@ -87,9 +90,11 @@ def get_key(provider):
 
 
 def providers(cfg):
-    """The chosen provider first, then every other one that has a saved key."""
-    rest = [p for p in PROVIDERS if p != cfg["provider"]] if cfg["backup"] or not get_key(cfg["provider"]) else []
-    return [p for p in [cfg["provider"]] + rest if get_key(p)]
+    """The keys in the order they are used. With the switch on, that is the fastest free one first, whichever tab was opened last.
+    OpenAI costs money and Custom is unknown, so they come first only when they were chosen."""
+    mine, have = cfg["provider"], [p for p in FASTEST if get_key(p)]
+    if mine in have and (not cfg["backup"] or mine in ("OpenAI", "Custom")): return [mine] + [p for p in have if p != mine and cfg["backup"]]
+    return have
 
 
 def log_error(info):
@@ -644,13 +649,14 @@ class Window(QWidget):
     # -- page 2
     def do_page(self):
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(13); c.box.addWidget(label("Voice commands", 16, 800))
+        c = Card(9); c.box.addWidget(label("Voice commands", 16, 800))
         self.one_key = label("", 13, 400, SOFT); c.box.addWidget(self.one_key)
         for words, what in SAY:
             row = QHBoxLayout(); row.addWidget(label(words, 14, 600)); row.addStretch(); row.addWidget(label(what, 13, 400, SOFT)); c.box.addLayout(row)
         c.box.addWidget(label("Hinglish works too, like \u201cChrome kholo\u201d. Press Esc to stop.", 13, 400, SOFT)); col.addWidget(c)
-        c = Card(6); c.box.addWidget(label("Anything else is typed for you", 14, 600))
-        c.box.addWidget(label("To type a sentence that sounds like a command, begin with \u201cLikho\u201d.", 13, 400, SOFT, True)); col.addWidget(c)
+        c = Card(4); c.box.addWidget(label("Does something have no name?", 14, 600))
+        c.box.addWidget(label("Say \u201cShow numbers\u201d, then the number on it. No picture of your screen is ever made or sent.", 13, 400, SOFT, True)); col.addWidget(c)
+        c = Card(6); c.box.addWidget(label("Anything else is typed for you. To type a sentence that sounds like a command, begin with \u201cLikho\u201d.", 13, 400, SOFT, True)); col.addWidget(c)
         col.addStretch()
         return page
 
@@ -683,7 +689,7 @@ class Window(QWidget):
 
         c = Card(11)
         for text, on, change in [
-                ("Switch to a backup key when one fails", cfg["backup"], lambda v: app.put(backup=v)),
+                ("Use my fastest key, then the others", cfg["backup"], lambda v: app.put(backup=v)),
                 ("Start with Windows", starts_with_windows(), lambda v: starts_with_windows(v))]:
             row = QHBoxLayout(); row.addWidget(label(text, 14, 400)); row.addStretch()
             row.addWidget(Switch(on, text, change)); c.box.addLayout(row)
@@ -927,6 +933,30 @@ class Window(QWidget):
 FREE = ("Groq", "NVIDIA")              # early work costs extra requests, so it is only done where they are free
 
 
+class Badges(QWidget):
+    """Small numbers over everything that can be pressed. The mouse goes straight through them."""
+    def __init__(self):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.things = []
+
+    def show_for(self, things):
+        if not things: return
+        x, y = things[0].middle(); home = QApplication.primaryScreen()
+        for s in QApplication.screens():                       # Windows counts real pixels, Qt counts scaled ones
+            g, k = s.geometry(), s.devicePixelRatio()
+            if g.x() <= x < g.x() + g.width() * k and g.y() <= y < g.y() + g.height() * k: home = s
+        self.things, self.zero, self.ratio = things, home.geometry().topLeft(), home.devicePixelRatio()
+        self.setGeometry(home.geometry()); self.show(); self.raise_(); self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); f = font(11, 800); p.setFont(f); m = QFontMetrics(f)
+        for n, t in enumerate(self.things, 1):
+            wide = m.horizontalAdvance(str(n)) + 10
+            r = QRectF((t.box[0] - self.zero.x()) / self.ratio - 3, (t.box[1] - self.zero.y()) / self.ratio - 3, wide, 17)
+            p.setPen(QPen(QColor(CARD), 1)); p.setBrush(QColor(CORAL)); p.drawRoundedRect(r, 7, 7)
+            p.setPen(QColor(CARD)); p.drawText(r, Qt.AlignCenter, str(n))
+
+
 class Early:
     """Text made during a pause, while the key is still down. If nothing more is said, it is ready at release."""
     def __init__(self, heard):
@@ -951,7 +981,7 @@ class Arvox:
         self.router = Router(FOLDER, get_key, lambda: self.cfg["custom_url"],
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
         self.keys_out = keyboard.Controller()
-        self.pill = Pill(self); self.pill.show()
+        self.pill = Pill(self); self.pill.show(); self.badges = Badges()
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
         self.keys.busy = lambda: self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
@@ -1108,6 +1138,8 @@ class Arvox:
         if self.window: self.window.stop_mic()
         shortcut.settle()
         self.show("held"); self.held_at, self.fail = time.time(), None
+        spot, turn = self.spot, self.turn + 1
+        look.live.start(lambda: self.turn <= turn and self.state == "held", lambda: spot.box == "box")       # the buttons on the screen, read while the user talks
         self.turn += 1; self.early = None; self.hands = hands
         self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
@@ -1136,7 +1168,7 @@ class Arvox:
                 continue
             if fresh and job.other: self.events.put(("cancel", None)); return               # somebody said something else
             wait = 1.8
-            if fresh and job.raw: wait = .9 if job.plan else 3.0 if re.search(OPEN_END, romanize(job.raw), re.I) else 1.8
+            if fresh and job.raw: wait = (.65 if len(job.plan[0]) == 1 and commands.quick(job.raw) else .9) if job.plan else 3.0 if re.search(OPEN_END, romanize(job.raw), re.I) else 1.8
             if quiet > wait: self.events.put(("up", front_window())); return
 
     def text_of(self, cfg, order, pcm, hands):
@@ -1247,17 +1279,20 @@ class Arvox:
                 while shortcut.modifiers_held() and time.time() - t < 3: time.sleep(.01)
                 try:
                     shortcut.allow_front()
-                    text = commands.run(plan[0], raw, stopped)
+                    text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])
                     if text:                                         # the writing part of "open Notepad and write ..."
                         self.spot = screen.Spot(False); self.spot.box = screen.focus()
                         self.events.put(("text", (text, "", front_window(), time.time() - t0)))
-                    else: self.events.put(("did", plan[1]))
+                    else: self.events.put(("did", " \u2192 ".join(notes) or plan[1]))
                     self.note_speed(do=1, audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
-                                    wait=time.time() - t0, early=bool(job))
+                                    wait=time.time() - t0, early=bool(job), **look.last); look.last.clear()
                     return
-                except Problem:
+                except Problem as p:
                     if stopped(): return
-                    if self.spot.box != "box" or len(plan[0]) > 1: raise                 # in a text box, the words are written instead
+                    if look.last: self.note_speed(do=1, listen=listen, clean=clean, wait=time.time() - t0, **look.last); look.last.clear()
+                    if p.kind == "ask": self.events.put(("ask", str(p))); return
+                    if p.kind == "numbers": self.events.put(("numbers", str(p))); return
+                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "media", "yes", "no"): raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
@@ -1285,6 +1320,7 @@ class Arvox:
         board = self.qt.clipboard()
         if front_window() != window:                       # user moved to another app
             board.setText(text); self.show("label", "Press Ctrl+V to paste", 3); return
+        nowhere = self.spot.box == "none" or (not self.spot.box and screen.showing() != "")          # a web page is not a place to write, so no tick
         old, keep = board.mimeData(), QMimeData()
         if old.hasText(): keep.setText(old.text())
         if old.hasHtml(): keep.setHtml(old.html())
@@ -1292,11 +1328,11 @@ class Arvox:
         if old.hasImage(): keep.setImageData(old.imageData())
         board.setText(text)
         def after():
-            if keep.formats() and self.spot.box != "none": QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
+            if keep.formats() and not nowhere: QTimer.singleShot(700, lambda: board.setMimeData(keep) if board.text() == text else None)
         QTimer.singleShot(15, lambda: self.press_paste(after, time.time() + 3))
         if self.window and self.window.isActiveWindow(): self.window.s3.set(True)
         if why: self.show("label", "Not cleaned: " + why.lower(), 3)
-        elif self.spot.box == "none": self.show("label", "Copied. Press Ctrl+V to paste", 3)
+        elif nowhere: self.show("label", "Copied. Press Ctrl+V to paste", 3)
         else: self.show("done", "", 1.9)
 
     def press_paste(self, after, limit):
@@ -1313,6 +1349,8 @@ class Arvox:
                 name, value = self.events.get_nowait()
                 if name == "down": self.down()
                 elif name == "wake": self.down(True)
+                elif name == "numbers": self.badges.show_for(commands.waiting.get("things") or []); self.show("label", value, 15)
+                elif name == "ask": self.show("label", value, 6)
                 elif name == "did": self.said = value; self.show("done", "", 2.4)
                 elif name == "up": self.up(value)
                 elif name == "cancel": self.up(None, keep=False)
@@ -1328,6 +1366,7 @@ class Arvox:
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())
         now = time.time()
+        if self.badges.isVisible() and (now > commands.waiting.get("until", 0) or "things" not in commands.waiting): self.badges.hide()
         if self.state == "held" and now - self.held_at > MAX_SECONDS: self.up(front_window())
         if self.until and now > self.until: self.show("idle")
         self.n += 1

@@ -173,12 +173,19 @@ def send(*keys):
     USER.SendInput(len(keys), all_, ctypes.sizeof(Input))
 
 
-CTRL, SHIFT = 0x11, 0x10
+CTRL, SHIFT, ALT = 0x11, 0x10, 0x12
+MEDIA = {"pause": (0xB3, 1), "next": (0xB0, 1), "previous": (0xB1, 1), "mute": (0xAD, 1), "louder": (0xAF, 5), "quieter": (0xAE, 5)}
 
 
 def press(vk, *mods):
     """One key with Ctrl or Shift, as in Ctrl + T."""
     send(*[(m, 0, 0) for m in mods], (vk, 0, 0), (vk, 0, 1), *[(m, 0, 1) for m in reversed(mods)])
+
+
+def media(what):
+    """The play, next and volume keys that keyboards have. They reach whatever is playing, in any app."""
+    key, times = MEDIA[what]
+    for _ in range(times): press(key); time.sleep(.01)
 
 
 def scroll(notches):

@@ -53,7 +53,7 @@ Arvox uses your own AI key, which is why it can be free. Pick a provider, click 
 | **FreeLLMAPI** | [freellmapi.co](https://freellmapi.co) | For developers. A free app that joins many free keys into one. Open it on this PC, and Arvox finds it |
 | **OpenAI** | [platform.openai.com](https://platform.openai.com/api-keys) | Paid |
 
-Free keys have daily limits, and Groq's is about 100 requests a day for each model. **Add two or three keys**, and Arvox moves to the next one by itself when a limit is reached.
+Free keys have daily limits, and Groq's is about 100 requests a day for each model. **Add two or three keys**. Arvox uses the fastest one first and moves to the next one by itself when a limit is reached.
 
 ### 4. Say something
 
@@ -98,12 +98,18 @@ Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox w
 | *"Doosri Chrome window kholo"* | Switches between open windows |
 | *"Naya tab"*, *"agla tab"*, *"bookmark karo"* | Works the tabs in your browser |
 | *"Scroll down"* | Scrolls the page. Also up, top and bottom |
+| *"Ad skip karo"* | Waits for the skip button and presses it |
+| *"Subscribe pe click karo"* | Presses any button, link or menu you can see, in any app |
+| *"Search box me laptop likho"* | Clicks into a box and types |
+| *"Show numbers"*, then *"12"* | Puts a number on everything, for things without a name |
+| *"Pause karo"*, *"mute"*, *"volume kam karo"* | Controls what is playing |
+| *"Back jao"*, *"refresh karo"* | Moves around in the browser |
 
 You can ask for several things in one go. Press **Esc** to stop.
 
 **Already on YouTube?** Just say a name, like *"CarryMinati"*. It plays in the same tab. Say *"new tab mein"* when you want a new one.
 
-Commands can never delete files, send messages or buy anything. Closing an app is like pressing its X, so it still asks you to save.
+Before it presses a button like Send, Post or Delete, Arvox asks, and waits for your *"yes"*. It never presses pay or buy buttons, and never uses password boxes. Closing an app is like pressing its X, so it still asks you to save.
 
 <img src="assets/commands.png" width="420" alt="The Commands page with its shortcut and examples">
 
@@ -156,6 +162,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 - The mic is on only while you hold the key or test it. If you turn on **Hey Arvox**, it stays on, but your own PC listens for the name. Nothing is saved or sent until it hears "Hey Arvox".
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
+- To press a button, Arvox reads the names of the buttons in front of you. This happens on your PC, and no picture of your screen is ever made or sent. If your words do not match a button, the names go to your AI provider, which picks one.
 - A suggestion you send from **About** opens in your own email app, so you see it before it goes.
 
 ## 🔄 Update or remove

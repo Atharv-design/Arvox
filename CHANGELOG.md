@@ -1,5 +1,14 @@
 # What's new in Arvox
 
+## 0.7.0
+- Say "Skip ad" or "Like karo", and it is pressed
+- Reads the screen on your PC. No picture is made or sent
+- Say "Show numbers", then a number, to press anything
+- Pause, mute, volume, back and refresh by voice
+- No more tick when nothing was done
+- Send and delete buttons need your yes. Pay buttons are never pressed
+- Uses your fastest key first, then the others
+
 ## 0.6.1
 - Your free key now lasts longer
 - FreeLLMAPI added: many free keys in one
