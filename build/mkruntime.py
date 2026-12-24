@@ -50,7 +50,7 @@ for folder, _, files in os.walk(STAGE):
         if f.endswith((".pyi", ".pyc", ".lib", ".pdb", ".h")): os.remove(os.path.join(folder, f))
 
 APP = os.path.join(STAGE, "app"); os.makedirs(APP)
-for f in ["arvox.py", "commands.py", "screen.py", "ai.py", "rules.py", "roman.py", "shortcut.py", "mic.py", "update.py", "suggest.py", "wake.py", "look.py"]: shutil.copy(os.path.join(ROOT, "src", f), APP)
+for f in ["arvox.py", "commands.py", "screen.py", "ai.py", "rules.py", "roman.py", "shortcut.py", "mic.py", "update.py", "suggest.py", "wake.py", "look.py", "files.py", "shell.py"]: shutil.copy(os.path.join(ROOT, "src", f), APP)
 shutil.copy(os.path.join(ROOT, "VERSION"), APP)
 shutil.copytree(os.path.join(ROOT, "src", "fonts"), os.path.join(APP, "fonts"))
 shutil.copytree(os.path.join(ROOT, "licenses"), os.path.join(STAGE, "licenses"))

@@ -14,6 +14,7 @@ from urllib.parse import quote_plus
 
 import requests
 
+import files
 import look
 import screen
 from ai import Problem, chat
@@ -61,6 +62,29 @@ EXAMPLES = [("", "क्रोम ओपन करो", steps(("app", "Chrome"))
             ("typing", "send kar do", steps(("tap", "Send"))),
             ("YouTube", "gaana aage badhao", steps(("media", "next"))),
             ("YouTube", "saari files delete kar do", steps())]
+FILE_RULES = """You turn spoken words into steps for the files on a Windows PC. The user message is a speech transcript between <command> tags, in Hindi, English or a mix. It may contain hearing mistakes; use the most sensible reading.
+Reply with one JSON object only: {"steps": [{"do": ..., ...}]}, in the order that was asked. Leave out fields that were not said.
+do: "open", "find" (only show where it is), "open_folder", "new_folder", "rename", "move", "copy", "delete", "select", "sort", "organize", "next", "previous", "undo".
+what: words from the name of the file or folder, in English letters, like "resume" or "data science notes". Keep "latest" if it was said. For new_folder, the name of the new folder in good English capitals. Empty when the user means this file, these files or the selected ones.
+kind: "pdf", "image", "screenshot", "video", "audio", "word", "powerpoint", "excel", "document", "text", "archive" or "folder", when said.
+place: the folder it is in, like "Downloads", when said. "here" for the open folder.
+to: for move and copy, the folder it goes to. new: for rename, the new name without the ending, in good English capitals.
+all: true for all files of that kind in one folder. days: a number, for files older than so many days.
+by: for sort "name", "date", "size" or "type"; for organize "type", "date" or "subject".
+"Organize", "clean up" or "arrange" a folder means "organize". Study files by subject means by "subject".
+A <typing/> tag means the cursor is in a text box. Then reply {"steps": []} for anything that could be a message to a person, and give steps only when the computer is clearly told to do something with files.
+When the words are not about files or folders on the PC, reply {"steps": [{"do": "other"}]}. Never add steps, names or folders that were not said."""
+FILE_EXAMPLES = [("mera resume khol do", {"do": "open", "what": "resume"}), ("downloads me jo latest pdf hai wo kholo", {"do": "open", "what": "latest", "kind": "pdf", "place": "Downloads"}),
+                 ("desktop pe new projects naam ka folder banao", {"do": "new_folder", "what": "New Projects", "place": "Desktop"}),
+                 ("is file ka naam data science unit one kar do", {"do": "rename", "new": "Data Science Unit 1"}),
+                 ("invoice wali pdf ko documents me daal do", {"do": "move", "what": "invoice", "kind": "pdf", "to": "Documents"}),
+                 ("saare screenshots delete kar do jo ek mahine se purane hai", {"do": "delete", "kind": "screenshot", "all": True, "days": 30}),
+                 ("downloads folder ko saaf kar do", {"do": "organize", "place": "Downloads", "by": "type"}),
+                 ("college ki files subject ke hisab se arrange karo", {"do": "organize", "place": "College", "by": "subject"}),
+                 ("iot ke notes dhoondho", {"do": "find", "what": "iot notes"}), ("chrome me new tab kholo", {"do": "other"})]
+FILE_DO = {"open", "find", "open_folder", "new_folder", "rename", "move", "copy", "delete", "select", "sort", "organize", "next", "previous", "undo"}
+FILE_THING = r"\b(files?|folders?|directory|pdfs?|documents?|docs?|photos?|images?|pictures?|tasveer\w*|screenshots?|downloads?|desktop|recycle bin|ppts?|presentations?|excel|word file|spreadsheets?|notes|resume|cv|assignments?|study material|ye wali|selected)\b"
+FILE_ACT = r"\b(open|khol\w*|dikha\w*|show|find|dhoondh\w*|dhundh?\w*|khojo?|search|create|make|bana\w*|rename|naam|move|shift|daal\w*|dal do|copy|delete|hata\w*|mita\w*|remove|select|sort|organi[sz]e|arrange|saaf|clean|le jao|rakh\w*|undo|restore)\b"
 # Commands said most often need no AI at all.
 SITES = {"youtube": "youtube.com", "gmail": "mail.google.com", "google": "google.com", "github": "github.com",
          "instagram": "instagram.com", "facebook": "facebook.com", "linkedin": "linkedin.com", "chatgpt": "chatgpt.com"}
@@ -69,6 +93,7 @@ FILLER = r"\b(please|bhai|bro|zara|jara|ek|baar|ko|open|kholo|khol|kholna|khol d
 HEARD = {"krom": "chrome", "kroma": "chrome", "crome": "chrome", "yutyub": "youtube", "yootyoob": "youtube", "yutub": "youtube",
          "you tube": "youtube", "vhatsaep": "whatsapp", "whats app": "whatsapp", "sarch": "search", "sarcha": "search", "serch": "search", "surch": "search", "ple": "play", "skrol": "scroll", "scrol": "scroll", "daaun": "down", "ap": "up", "taib": "tab", "taeb": "tab", "nyu": "new", "nyoo": "new",
          "laaik": "like", "laik": "like", "sabsakraaib": "subscribe", "sabskraaib": "subscribe", "sabskraib": "subscribe", "sheyar": "share", "sheyara": "share", "seting": "settings", "setings": "settings", "setting": "settings", "nambars": "numbers", "nambarsa": "numbers", "batan": "button", "batana": "button", "link": "link", "linka": "link", "pres": "press", "taip": "tap",
+         "daaunlods": "downloads", "daaunlodas": "downloads", "daaunlod": "download", "pest": "paste", "andu": "undo", "pholdar": "folder", "foldar": "folder", "phaails": "files", "faailen": "files", "phaailen": "files", "phaailon": "files", "faail": "file", "rijyoom": "resume", "rijyoome": "resume", "rezyoome": "resume", "rejyoome": "resume", "peedeeeph": "pdf", "peedeeef": "pdf", "skreenshot": "screenshot", "skreenshots": "screenshots", "deskatop": "desktop", "dokyooments": "documents", "dokyuments": "documents", "daakyooments": "documents", "dokyooment": "document", "dokyument": "document", "dileet": "delete", "dilit": "delete", "reenem": "rename", "rinem": "rename", "moov": "move", "kopi": "copy", "kaapi": "copy", "kat": "cut", "selekt": "select", "silekt": "select", "orgenaaij": "organize", "organaaij": "organize", "orgenaaiz": "organize", "foto": "photo", "photoj": "photos", "imej": "image", "imejes": "images", "nots": "notes", "pikchars": "pictures", "phaaind": "find", "kriet": "create", "prejenteshan": "presentation", "eksel": "excel", "letest": "latest", "asaainment": "assignment", "det": "date", "nem": "name", "saaij": "size",
          "skipa": "skip", "eskip": "skip", "iskip": "skip", "skeep": "skip", "aid": "ad", "aed": "ad", "ed": "ad", "aiad": "ad", "eda": "ad", "aids": "ads", "add": "ad", "klik": "click", "poj": "pause", "pauj": "pause", "pawz": "pause", "myoot": "mute", "myut": "mute", "myoota": "mute", "anamyoot": "unmute", "volyoom": "volume", "volyum": "volume", "voolyoom": "volume", "veediyo": "video", "vidiyo": "video", "riphresh": "refresh", "refresha": "refresh", "baik": "back", "baek": "back", "phul": "full", "ful": "full", "skreen": "screen",
          "kloj": "close", "kloz": "close", "nekst": "next", "bukmaark": "bookmark", "minimaaij": "minimize", "minimaaiz": "minimize", "minimise": "minimize",
          "maiksimaaij": "maximize", "maiksimaaiz": "maximize", "maximise": "maximize", "vindo": "window", "notpaid": "notepad", "svich": "switch",
@@ -108,7 +133,10 @@ def decide(router, order, raw, spot):
     t = simple(raw); told = re.match(NAME, t)
     if told: raw = " ".join(raw.split()[2 if told.group(1) else 1:]); t = simple(raw)
     if waiting and time.time() < waiting["until"]:
-        if "things" in waiting:
+        if "rows" in waiting:
+            n = spoken_number(t)
+            if n: return [("picked", "", n)], "Files"
+        elif "things" in waiting:
             n = spoken_number(t)
             if n: return [("number", "", n)], f"Pressed {n}"
         elif re.fullmatch(YES, t): return [("yes", "", 0)], waiting["note"]
@@ -121,7 +149,7 @@ def decide(router, order, raw, spot):
     if not told:
         here = not writing and spot.site                                 # on YouTube or Google, a bare name is enough
         nowhere = spot.box == "none" and count <= 12                    # no place to write, so it is most likely something to do
-        if not re.search(ACTS, t) and not here and not nowhere and (writing or not quick(raw)): return None
+        if not re.search(ACTS, t) and not about_files(t) and not (quick(raw) or [("",)])[0][0] in ("file", "key") and not here and not nowhere and (writing or not quick(raw)): return None
     talk = writing and not told
     try: return prepare(router, order, raw, "typing" if talk else spot.site, not (talk and re.search(PEOPLE, t)))
     except Problem: return None                                          # not a command after all, so it is written
@@ -184,12 +212,38 @@ NOW = [(r"scroll", r"(up|oopar|upar)", ("scroll", "up")), (r"scroll", r"(top|sab
        (r"window", r"(close|band)", ("close", "")), (r"window", r"(chhota|chhoti|small)", ("min", "")), (r"window", r"(bada|badi|big)", ("max", ""))]
 
 
+DO_IT = r"(?: (?:kar|karo|kardo|karde|kr|krdo|kar do|do|de|dena|please|bhai))*"
+OPEN_IT = r"(?: ko)?(?: folder)?(?: ko)? (?:khol\w*|open|dikha\w*|show)" + DO_IT
+
+
+def quick_file(t):
+    """File commands that are always said in the same few words."""
+    if re.fullmatch(r"(undo|wapas (pehle jaisa|waisa hi)|pehle jaisa)( (karo|kar|kar do|kardo|the last one|last|that))*", t): return files.Job("undo")
+    m = re.fullmatch(r"(?:open |show |kholo )(?:the |my |mera )?(\w+)(?: folder)?|(?:mera |my )?(\w+)" + OPEN_IT, t)
+    if m:
+        name = files.SAME.get(m.group(1) or m.group(2), m.group(1) or m.group(2))
+        if name in files.PLACES: return files.Job("open_folder", name)
+    if re.fullmatch(r"(next|agla|agli) (file|document|pdf|photo|image|picture)" + r"(?: (?:khol\w*|open|dikha\w*|show))?" + DO_IT, t): return files.Job("next")
+    if re.fullmatch(r"(previous|pichhla|pichhli|pichla|pichli) (file|document|pdf|photo|image|picture)" + r"(?: (?:khol\w*|open|dikha\w*|show))?" + DO_IT, t): return files.Job("previous")
+    m = re.fullmatch(r"(?:files? (?:ko )?)?(?:sort )?(?:by )?(name|naam|date|size|type)(?: (?:se|ke hisab se|wise))?(?: sort)?" + DO_IT, t)
+    if m and "sort" in t: return files.Job("sort", by={"naam": "name"}.get(m.group(1), m.group(1)))
+    return None
+
+
+KEYS = [(r"(ise |isko |ye |this |selected )?(ko )?(copy)" + DO_IT, "copy"), (r"(yahan |yaha |here |ise |isko )?(ko )?(paste)( here)?" + DO_IT, "paste"), (r"(ise |isko |ye )?(ko )?(cut)" + DO_IT, "cut"),
+        (r"(select all|sab select|sabko select|sab kuch select|saari files select|saare files select)" + DO_IT, "all"), (r"(ek )?(folder )?(upar|oopar) (wale |ke )?(folder )(me |mein |pe )?(jao|chalo)|(go )?up one folder|parent folder( kholo)?", "up")]
+
+
 def quick(raw):
     """The most common commands, understood at once and without AI. Returns None when the AI should read it."""
     t = simple(raw)
     for words_, step in SCREEN:
         if re.fullmatch(words_, t): return [step + (0,)]
     if re.fullmatch(r"(show|screen pe|screen par)?( the)? ?(numbers?|nambar)( (dikhao?|dikha do|show|karo|lagao))*", t): return [("numbers", "", 0)]
+    for words_, key in KEYS:
+        if re.fullmatch(words_, t): return [("key", key, 0)]
+    file_ = quick_file(t)
+    if file_: return [("file", file_, 0)]
     if label(t): return [label(t)]
     for key, rest, step in NOW:
         if re.search(rf"\b{key}\b", t):
@@ -200,6 +254,35 @@ def quick(raw):
     if name in SITES: return [("site", SITES[name], 0)]
     if name in PROGRAMS: return [("app", name.capitalize() if name != "whatsapp" else "WhatsApp", 0)]
     return None
+
+
+def read_files(text):
+    """The AI's answer about files as steps, or None when it was about something else."""
+    m = re.search(r"\{.*\}", text, re.S)
+    try: rows = json.loads(m.group())["steps"]
+    except (AttributeError, ValueError, KeyError, TypeError): raise Problem("Odd reply from AI", "bad")
+    if not isinstance(rows, list) or len(rows) > 6: raise Problem("Odd reply from AI", "bad")
+    out = []
+    for r in rows:
+        if not isinstance(r, dict): raise Problem("Odd reply from AI", "bad")
+        if r.get("do") == "other": return None
+        if r.get("do") not in FILE_DO: raise Problem("Odd reply from AI", "bad")
+        text_ = lambda key: " ".join(romanize(str(r.get(key) or "")).split())[:120]
+        days = r.get("days"); days = days if isinstance(days, int) and 0 < days < 4000 else 0
+        out.append(("file", files.Job(r["do"], text_("what"), text_("kind").lower(), text_("place"), text_("to"), r.get("all") is True, days, text_("by").lower(), text_("new")), 0))
+    return out
+
+
+def about_files(t): return bool(re.search(FILE_THING, t) and re.search(FILE_ACT, t))
+
+
+def understand_files(router, order, raw, where):
+    messages = [{"role": "system", "content": FILE_RULES}]
+    for said, answer in FILE_EXAMPLES:
+        messages += [{"role": "user", "content": f"<command>{said}</command>"}, {"role": "assistant", "content": json.dumps({"steps": [answer]})}]
+    messages.append({"role": "user", "content": ("<typing/>" if where == "typing" else "") + f"<command>{raw[:600]}</command>"})
+    out, _, _ = router.run("chat", order, lambda provider, url, key, model, how, left: read_files(chat(url, key, model, messages, min(left, 7), provider)), 11)
+    return out
 
 
 ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media"}
@@ -223,6 +306,9 @@ def read_form(text):
 def understand(router, order, raw, where="", fast=True):
     found = quick(raw) if fast else None
     if found: return found
+    if files.allowed["on"] and about_files(simple(raw)):
+        found = understand_files(router, order, raw, where)
+        if found is not None: return found
     messages = [{"role": "system", "content": RULES}]
     def ask(site, said): return ("<typing/>" if site == "typing" else f"<screen>{site}</screen>" if site else "") + f"<command>{said}</command>"
     for site, said, answer in EXAMPLES:
@@ -247,6 +333,7 @@ def prepare(router, order, raw, where="", fast=True):
     """Everything that can be done before the key is let go. Returns (steps ready to run, words to show)."""
     ready, notes = [], []
     for do, what, n in understand(router, order, raw, where, fast):
+        if do == "file": ready.append((do, what, n)); notes.append("Files"); continue
         if do == "youtube" and what.lower() in ("", "youtube", "video", "videos"): do, what = "site", "youtube.com"
         if do in ("app", "site", "google", "youtube", "write", "tap") and not what: raise Problem("Not a command", "bad")
         if do == "write" and not faithful(raw, what): what = finish(tidy(after_write(raw), "Clean"), "Clean")          # only what was really said
@@ -256,6 +343,7 @@ def prepare(router, order, raw, where="", fast=True):
             ready.append((do, what, n))
             note = {"app": "Opening " + what, "write": "Written", "close": "Closing " + (what or "window"), "min": "Minimized", "max": "Maximized",
                     "restore": "Restored", "scroll": "Scrolling", "tap": "Pressed " + what,
+                    "key": {"copy": "Copied", "paste": "Pasted", "cut": "Cut", "all": "All selected"}.get(what, "Up one folder"),
                     "media": {"next": "Next", "previous": "Previous", "mute": "Mute", "louder": "Volume up", "quieter": "Volume down"}.get(what, "Play or pause"), "tab": {"new": "New tab", "close": "Tab closed", "bookmark": "Bookmarked", "back": "Back", "forward": "Forward", "refresh": "Refreshed"}.get(what, "Switching tab")}[do]
         notes.append(note)
     if not ready: raise Problem("Not a command", "bad")
@@ -306,8 +394,8 @@ def start_menu():
     out = {}
     for base in ("ProgramData", "APPDATA"):
         top = os.path.join(os.environ.get(base) or "", "Microsoft", "Windows", "Start Menu", "Programs")
-        for folder, _, files in os.walk(top):
-            for f in files:
+        for folder, _, names in os.walk(top):
+            for f in names:
                 name, kind = os.path.splitext(f)
                 if kind.lower() == ".lnk" and not re.search(r"uninstall|remove|repair|reset", name, re.I): out[name] = os.path.join(folder, f)
     return out
@@ -374,7 +462,11 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
     text, sure = None, False
     if ready[0][0] == "no": waiting.clear(); return None
     if ready[0][0] == "yes": ready, sure = waiting.get("steps") or [], True
-    shown = waiting.get("things") or []; waiting.clear()
+    shown, rows, rest = waiting.get("things") or [], waiting.get("rows") or [], waiting.get("rest"); waiting.clear()
+    if ready and ready[0][0] == "picked":
+        n = ready[0][2]
+        if not 0 < n <= len(rows): raise Problem("That number is not there", "bad")
+        job = rest[0][1]; job.items = [rows[n - 1].path]; ready = rest
     if not ready: raise Problem("Say it again, please", "bad")
     for i, (do, what, n) in enumerate(ready):
         if stopped(): raise Problem("Stopped", "bad")
@@ -385,6 +477,16 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "write": text = what
         elif do == "scroll": scroll(what)
         elif do == "media": screen.media(what)
+        elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])
+        elif do == "file":
+            if what.act == "undo" and time.time() - files.changed["at"] > 900: screen.press(0x5A, screen.CTRL); continue      # nothing of Arvox's own to undo, so it is the app's undo
+            try: note = files.do(what, sure, ai)
+            except Problem as p:
+                if p.kind == "ask": waiting.update(steps=[("file", p.job, 0)] + ready[i + 1:], until=time.time() + 25, note="Files")
+                if p.kind == "pick": waiting.update(rows=p.rows, rest=[("file", p.job, 0)] + ready[i + 1:], until=time.time() + 25, note="Files")
+                raise
+            sure = False
+            if notes is not None: notes.append(note)
         elif do == "numbers": show_numbers(look.all_numbers(), ())
         elif do == "number":
             thing = what if isinstance(what, look.Thing) else shown[n - 1] if 0 < n <= len(shown) else None

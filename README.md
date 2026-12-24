@@ -105,6 +105,23 @@ Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox w
 | *"Pause karo"*, *"mute"*, *"volume kam karo"* | Controls what is playing |
 | *"Back jao"*, *"refresh karo"* | Moves around in the browser |
 
+**And your files**
+
+| Say something like | And this happens |
+|---|---|
+| *"Mera resume kholo"*, *"latest PDF kholo"* | Finds the file by name and opens it. If several fit, say the number |
+| *"IoT ke notes dhoondho"* | Shows where they are |
+| *"Desktop pe New Projects naam ka folder banao"* | Makes the folder |
+| *"Is file ka naam Data Science Unit 1 kar do"* | Renames the selected file |
+| *"Invoice ko Documents me daal do"* | Moves it. *"Copy karo"* makes a copy |
+| *"Downloads organize karo"* | Sorts loose files into folders by type, date or subject |
+| *"Saare screenshots select karo"*, *"date se sort karo"* | Works in the open folder |
+| *"Next file"* | Opens the next one in the same folder |
+| *"Ye file delete karo"* | Asks first, then uses the Recycle Bin |
+| *"Undo karo"* | Puts back the last move, rename, copy or new folder |
+
+This works only in Desktop, Documents, Downloads, Pictures, Music and Videos, and in folders you add in **Commands**. Nothing is ever overwritten, and programs are never started from a file.
+
 You can ask for several things in one go. Press **Esc** to stop.
 
 **Already on YouTube?** Just say a name, like *"CarryMinati"*. It plays in the same tab. Say *"new tab mein"* when you want a new one.
@@ -163,6 +180,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
 - To press a button, Arvox reads the names of the buttons in front of you. This happens on your PC, and no picture of your screen is ever made or sent. If your words do not match a button, the names go to your AI provider, which picks one.
+- **Files:** Arvox looks up file names on your PC. It never reads or sends what is inside them. Only when you sort a folder *by subject*, the file names in it go to your AI provider.
 - A suggestion you send from **About** opens in your own email app, so you see it before it goes.
 
 ## 🔄 Update or remove

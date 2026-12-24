@@ -37,6 +37,8 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/shortcut.py` | The hold-to-talk shortcut |
 | `src/suggest.py` | Sends suggestions from the About page through the user's own email app |
 | `src/screen.py` | Knows which window and site is in front and whether the cursor is in a text box, and opens links in the current tab |
+| `src/files.py` | Finds, opens, moves, renames, sorts and deletes files, with undo |
+| `src/shell.py` | Talks to File Explorer and the Recycle Bin |
 | `src/look.py` | Finds buttons, links and boxes in the front window and presses them |
 | `src/commands.py` | Decides between writing and acting. Runs one or more steps in order |
 | `src/mic.py` | Recording and voice detection |
@@ -80,6 +82,14 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - A locked PC does not listen to orders.
 - The model is Google's speech embedding with a small network on top, trained on computer-made voices and public recordings.
 
+## Files
+
+- Works only inside six standard folders and folders the user added. Links that lead out of them do not count, and whole drives, the user folder and Windows folders cannot be added.
+- Names are kept in memory and refreshed in the background. Matching happens on the PC. Several good matches are shown with numbers.
+- Windows itself moves and copies. A name that is taken gets (2), so nothing is overwritten. Every move, copy, rename and new folder can be undone until Arvox is closed.
+- Deleting needs a yes, uses the Recycle Bin, and is refused on drives that have none. Moving more than 10 files and organizing also need a yes.
+- Programs and scripts are never opened from a file. File contents are never read.
+
 ## Pressing what is on the screen
 
 - Windows UI Automation gives the name, type and place of every control in the front window and its open menus, the same way it does for screen readers. The best match is clicked with the mouse. If something covers it, it is pressed through Windows instead.
@@ -109,7 +119,7 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 
 - Keys are stored in Windows Credential Manager, never in a file or log.
 - One key writes and acts. At key down, Windows is asked what kind of element has the cursor, never what is written in it. In a text box, only a clear command acts, and the AI is asked when a sentence could be either. When unsure, Arvox writes. "Likho" forces writing and "Arvox" forces acting.
-- Spoken commands: the AI only fills in a list of steps, each with an action from a fixed list. `commands.py` allows opening apps and https websites, searching, playing a video, typing text, closing or resizing windows, scrolling, browser tabs, media keys and pressing something visible. No step deletes files, buys or runs a typed command. A button whose name means send, post, delete or similar is pressed only after a spoken yes within 20 seconds. Pay and buy buttons and password boxes are never touched. Typed text never includes Enter, so nothing is sent. Closing a window is the same as pressing its X.
+- Spoken commands: the AI only fills in a list of steps, each with an action from a fixed list. `commands.py` allows opening apps and https websites, searching, playing a video, typing text, closing or resizing windows, scrolling, browser tabs, media keys and pressing something visible. No step buys or runs a typed command. File steps have their own fixed list and their own rules, below. A button whose name means send, post, delete or similar is pressed only after a spoken yes within 20 seconds. Pay and buy buttons and password boxes are never touched. Typed text never includes Enter, so nothing is sent. Closing a window is the same as pressing its X.
 - The current site is read from the window title, so a bare name works on YouTube and Google. The current tab is reused only when it is empty, a Google page, or YouTube for another video. Anything else opens in a new tab, so unsaved work is never lost.
 - For a video, Arvox asks YouTube for the results page and opens the first normal video. If that fails, the results page opens.
 - Whisper's own confidence numbers are used to drop words it made up from silence. On Groq a second Whisper listens again without a language hint, but only when the first answer is unsure or looks like English written in Hindi letters. Free limits are small, so this matters. Cleaned text that contains too much that was not said is rejected.

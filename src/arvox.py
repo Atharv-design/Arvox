@@ -19,10 +19,11 @@ import keyring
 from pynput import keyboard
 from PySide6.QtCore import (Property, QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRectF, Qt, QTimer)
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QFontMetrics, QLinearGradient, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import commands
+import files
 import look
 import screen
 import shortcut
@@ -50,15 +51,16 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": []}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
-SAY = [("\u201cOpen Chrome\u201d", "Opens any app"), ("\u201cOpen Notepad and write hello\u201d", "Opens it, then types"),
+SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cPlay Kesariya\u201d", "Plays it on YouTube"), ("\u201cSearch Mumbai weather\u201d", "Searches Google"),
-       ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also close, next, bookmark"),
-       ("\u201cScroll down\u201d", "Also up, top, bottom"), ("\u201cSkip ad\u201d", "Also pause, mute, volume"),
-       ("\u201cClick Subscribe\u201d", "Presses what you see")]
+       ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also scroll, back, refresh"),
+       ("\u201cSkip ad\u201d", "Also pause, mute, volume"),
+       ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, delete"),
+       ("\u201cOrganize Downloads\u201d", "Say \u201cundo\u201d to go back")]
 
 
 # ---------------------------------------------------------------- settings
@@ -550,16 +552,20 @@ class Popup(QWidget):
         out.addLayout(row)
 
     def appear(self):
-        self.adjustSize()
-        pill, area = self.app.pill.geometry(), self.app.pill.screen().availableGeometry()
-        x = max(area.left(), min(pill.center().x() - self.width() // 2, area.right() - self.width()))
-        y = pill.top() - self.height() + 26
-        if y < area.top(): y = pill.bottom() - 20                  # the pill sits at the top of the screen
+        self.adjustSize(); x, y = self.place()
         w = self.app.window
         if w and w.isVisible() and not w.isMinimized():
             mid = w.frameGeometry().center(); x, y = mid.x() - self.width() // 2, mid.y() - self.height() // 2
         self.move(x, y); self.show()
         glide(self, b"pos", QPointF(x, y + 26).toPoint(), QPointF(x, y).toPoint(), 380, QEasingCurve.OutBack)
+
+    def place(self):
+        """Moves it next to the pill."""
+        pill, area = self.app.pill.geometry(), self.app.pill.screen().availableGeometry()
+        x = max(area.left(), min(pill.center().x() - self.width() // 2, area.right() - self.width()))
+        y = pill.top() - self.height() + 26
+        if y < area.top(): y = pill.bottom() - 20                  # the pill sits at the top of the screen
+        self.move(x, y); return x, y
 
     def later(self): self.app.put(later=[self.new["version"], time.time() + 86400]); self.close()
     def go(self): self.close(); self.app.start_update()
@@ -649,13 +655,15 @@ class Window(QWidget):
     # -- page 2
     def do_page(self):
         page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(9); c.box.addWidget(label("Voice commands", 16, 800))
+        c = Card(8); c.box.addWidget(label("Voice commands", 16, 800))
         self.one_key = label("", 13, 400, SOFT); c.box.addWidget(self.one_key)
         for words, what in SAY:
             row = QHBoxLayout(); row.addWidget(label(words, 14, 600)); row.addStretch(); row.addWidget(label(what, 13, 400, SOFT)); c.box.addLayout(row)
         c.box.addWidget(label("Hinglish works too, like \u201cChrome kholo\u201d. Press Esc to stop.", 13, 400, SOFT)); col.addWidget(c)
-        c = Card(4); c.box.addWidget(label("Does something have no name?", 14, 600))
-        c.box.addWidget(label("Say \u201cShow numbers\u201d, then the number on it. No picture of your screen is ever made or sent.", 13, 400, SOFT, True)); col.addWidget(c)
+        c = Card(6); row = QHBoxLayout(); row.setSpacing(8); row.addWidget(label("Files by voice", 14, 600)); row.addStretch()
+        self.more = button("Add folder", "soft", self.add_folder, 12); row.addWidget(self.more)
+        row.addWidget(Switch(self.app.cfg["files"], "Files by voice", self.use_files)); c.box.addLayout(row)
+        self.where = label("", 12, 400, SOFT, True); self.where.setTextFormat(Qt.PlainText); c.box.addWidget(self.where); col.addWidget(c); self.show_folders()
         c = Card(6); c.box.addWidget(label("Anything else is typed for you. To type a sentence that sounds like a command, begin with \u201cLikho\u201d.", 13, 400, SOFT, True)); col.addWidget(c)
         col.addStretch()
         return page
@@ -726,6 +734,25 @@ class Window(QWidget):
         col.addWidget(button("\u00a9 2026 Atharv Gupta. Free and open source, GPL-3.0", "link", lambda: webbrowser.open(LICENSE), 11), 0, Qt.AlignHCenter)
         col.addStretch()
         return page
+
+    def use_files(self, on): self.app.put(files=on); files.allowed["on"] = on
+
+    def show_folders(self):
+        more = [os.path.basename(p) for p in self.app.cfg["folders"]]
+        self.where.setText("Works only in Desktop, Documents, Downloads, Pictures, Music, Videos" + (", " + ", ".join(more) if more else "") + ".")
+        self.more.setText("Remove added" if len(more) > 3 else "Add folder")
+
+    def add_folder(self):
+        """Lets Arvox work in one more folder."""
+        have = self.app.cfg["folders"]
+        if len(have) > 3: have = []
+        else:
+            path = QFileDialog.getExistingDirectory(self, "Let Arvox use a folder")
+            if not path: return
+            path = os.path.normpath(path); why = files.may_add(path)
+            if why: self.where.setText(why + "."); return
+            have = have + [path] if path not in have else have
+        self.app.put(folders=have); files.allowed["more"] = have; files.shelf.stale = True; self.show_folders()
 
     def send_idea(self):
         name, text = self.who.text().strip(), self.idea.toPlainText().strip()[:1000]
@@ -957,6 +984,31 @@ class Badges(QWidget):
             p.setPen(QColor(CARD)); p.drawText(r, Qt.AlignCenter, str(n))
 
 
+class Picker(QWidget):
+    """A short list of files with numbers. The user says a number, or clicks a line."""
+    def __init__(self, app):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.app = app; self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setFixedWidth(430)
+        self.box = QVBoxLayout(self); self.box.setContentsMargins(28, 24, 28, 30); self.box.setSpacing(2)
+
+    def show_for(self, rows):
+        while self.box.count(): self.box.takeAt(0).widget().deleteLater()
+        self.box.addWidget(label("Which one?", 15, 800))
+        for n, r in enumerate(rows, 1):
+            line = QPushButton(); line.setCursor(Qt.PointingHandCursor); line.setAccessibleName(f"{n} {r.name}"); line.clicked.connect(lambda _=0, n=n: self.app.choose(n))
+            line.setStyleSheet(f"QPushButton {{ background: {CARD}; border: none; border-radius: 10px; }} QPushButton:hover {{ background: {TINT}; }}"); line.setFixedHeight(40)
+            row = QHBoxLayout(line); row.setContentsMargins(8, 2, 8, 2); row.setSpacing(10)
+            mark = label(str(n), 13, 800, CORAL); mark.setFixedWidth(16); row.addWidget(mark)
+            text = QVBoxLayout(); text.setSpacing(0); f = QFontMetrics(font(13, 600))
+            name = label(f.elidedText(r.name, Qt.ElideMiddle, 320), 13, 600); name.setTextFormat(Qt.PlainText); text.addWidget(name)
+            where = label(f"{os.path.basename(os.path.dirname(r.path))}, {time.strftime('%d %b %Y', time.localtime(r.when))}", 11, 400, SOFT); where.setTextFormat(Qt.PlainText)
+            text.addWidget(where); row.addLayout(text, 1); self.box.addWidget(line)
+        QTimer.singleShot(0, self.appear)
+
+    def appear(self): self.adjustSize(); Popup.place(self); self.show(); self.raise_()
+    def paintEvent(self, e): Popup.paintEvent(self, e)
+
+
 class Early:
     """Text made during a pause, while the key is still down. If nothing more is said, it is ready at release."""
     def __init__(self, heard):
@@ -981,7 +1033,8 @@ class Arvox:
         self.router = Router(FOLDER, get_key, lambda: self.cfg["custom_url"],
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
         self.keys_out = keyboard.Controller()
-        self.pill = Pill(self); self.pill.show(); self.badges = Badges()
+        self.pill = Pill(self); self.pill.show(); self.badges, self.picker = Badges(), Picker(self)
+        files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
         self.keys.busy = lambda: self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
@@ -1139,6 +1192,7 @@ class Arvox:
         shortcut.settle()
         self.show("held"); self.held_at, self.fail = time.time(), None
         spot, turn = self.spot, self.turn + 1
+        files.shelf.warm()
         look.live.start(lambda: self.turn <= turn and self.state == "held", lambda: spot.box == "box")       # the buttons on the screen, read while the user talks
         self.turn += 1; self.early = None; self.hands = hands
         self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
@@ -1234,6 +1288,17 @@ class Arvox:
         w.tabs.choose("Set up"); w.prov.choose("Google" if have != ["Google"] else "Groq")
         w.tell("Today's free limit is used up. Add a second free key and Arvox goes on by itself.", CORAL)
 
+    def choose(self, n):
+        """A line in the list of files was clicked instead of said."""
+        if self.state in ("held", "work") or "rows" not in commands.waiting: return
+        self.turn += 1; self.show("work"); my, order = self.turn, providers(self.cfg)
+
+        def run():
+            try: commands.run([("picked", "", n)], "", lambda: self.halt == my, (self.router, order), notes := []); self.events.put(("did", " \u2192 ".join(notes)))
+            except Problem as p: self.events.put((p.kind if p.kind in ("ask", "pick", "numbers") else "problem", str(p)))
+            except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
+        threading.Thread(target=run, daemon=True).start()
+
     def again(self):
         if self.state in ("held", "work") or not self.unsent: return
         self.heard = ""; self.show("work")
@@ -1291,8 +1356,9 @@ class Arvox:
                     if stopped(): return
                     if look.last: self.note_speed(do=1, listen=listen, clean=clean, wait=time.time() - t0, **look.last); look.last.clear()
                     if p.kind == "ask": self.events.put(("ask", str(p))); return
+                    if p.kind == "pick": self.events.put(("pick", str(p))); return
                     if p.kind == "numbers": self.events.put(("numbers", str(p))); return
-                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "media", "yes", "no"): raise                 # in a text box, the words are written instead
+                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "media", "yes", "no", "file", "picked", "key"): raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
@@ -1350,7 +1416,8 @@ class Arvox:
                 if name == "down": self.down()
                 elif name == "wake": self.down(True)
                 elif name == "numbers": self.badges.show_for(commands.waiting.get("things") or []); self.show("label", value, 15)
-                elif name == "ask": self.show("label", value, 6)
+                elif name == "pick": self.show("label", value, 25); self.picker.show_for(commands.waiting.get("rows") or [])
+                elif name == "ask": self.show("label", value, 12)
                 elif name == "did": self.said = value; self.show("done", "", 2.4)
                 elif name == "up": self.up(value)
                 elif name == "cancel": self.up(None, keep=False)
@@ -1367,6 +1434,7 @@ class Arvox:
         except Exception: log_error(sys.exc_info())
         now = time.time()
         if self.badges.isVisible() and (now > commands.waiting.get("until", 0) or "things" not in commands.waiting): self.badges.hide()
+        if self.picker.isVisible() and (now > commands.waiting.get("until", 0) or "rows" not in commands.waiting): self.picker.hide()
         if self.state == "held" and now - self.held_at > MAX_SECONDS: self.up(front_window())
         if self.until and now > self.until: self.show("idle")
         self.n += 1

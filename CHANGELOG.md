@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.8.0
+- Files by voice: "Open my resume", "latest PDF kholo"
+- Move, copy, rename, make folders. Say "undo" to go back
+- "Organize Downloads" sorts it by type or subject
+- Several files fit? Say the number
+- Deleting asks first and uses the Recycle Bin
+- Copy, paste and select all by voice
+
 ## 0.7.0
 - Say "Skip ad" or "Like karo", and it is pressed
 - Reads the screen on your PC. No picture is made or sent

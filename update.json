@@ -1,10 +1,10 @@
 {
- "version": "0.7.0",
- "size": 25403697,
- "sha256": "084f06c470aec03645090c8ecd729f800fc19172bd400de0aecc7f0d9cfde64e",
+ "version": "0.8.0",
+ "size": 25414614,
+ "sha256": "43f0dfa87bd7624453cbd35189112e15d132f31612cd287694a073ae1a46276d",
  "news": [
-  "Say \"Skip ad\" or \"Like karo\", and it is pressed",
-  "Reads the screen on your PC. No picture is made or sent",
-  "Say \"Show numbers\", then a number, to press anything"
+  "Files by voice: \"Open my resume\", \"latest PDF kholo\"",
+  "Move, copy, rename, make folders. Say \"undo\" to go back",
+  "\"Organize Downloads\" sorts it by type or subject"
  ]
 }
