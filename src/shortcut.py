@@ -61,6 +61,7 @@ class Shortcut:
     def __init__(self, text, send):
         self.set(text); self.send = send
         self.active, self.eaten, self.capture, self.busy = False, set(), False, lambda: False
+        self.touched = lambda: None                              # a real key was pressed, and not for Arvox
         options = {"win32_event_filter": self._windows} if WIN else {}
         self.listener = keyboard.Listener(**options)
 
@@ -95,7 +96,7 @@ class Shortcut:
             self.eaten.add(vk); self.send("stop", None); return True
         if (ctrl, shift, vk) == self.combo and not alt and not win:
             self.eaten.add(vk); self.active = True; self.send("down", None); return True
-        return False
+        self.touched(); return False
 
 
 def settle():

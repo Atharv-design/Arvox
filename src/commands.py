@@ -16,6 +16,7 @@ import requests
 
 import files
 import guide
+import hands
 import look
 import screen
 import sound
@@ -35,6 +36,8 @@ Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}
 "youtube": find or play a video, song, film or creator on YouTube. what = the search words with correct spelling of names. Use it whenever something should be played or watched, or searched on YouTube, even if Chrome or YouTube is also named. One "youtube" step already opens YouTube.
 "ask": a question about what is on the screen now, like "what does this page say", "ye error kya hai", "mera order kab aayega". what = the question.
 "show": the user wants to know where something is on the screen, not to press it. what = its label.
+"work": something that needs several presses in the app, website or Windows Settings, where the buttons in between were not named, like "dark mode on kar do" in a website, "github pe meri repositories kholo", "is video ki quality 720 kar do", "wallpaper badlo", "unread mails dikhao". what = the whole goal in simple English, with every name and word the user said. One "work" step does all of it, so give no other steps with it. Never use it for a single visible button, for playing or searching, or for a question.
+"take": copy information from the page that is open, like an email address, a price or a table. what = what to copy.
 "guide": the user wants to be taught how to do something in the app that is open. what = the goal.
 "write": type text where the cursor is. what = exactly the text to type, with punctuation, in English letters, without the word "likho" or "write".
 "close", "min", "max", "restore": close, minimize, maximize or restore a window. what = the app's name, "" for the current window, "all" for every window. For "close everything except Chrome", one "close" with what = "all except Chrome".
@@ -73,6 +76,8 @@ EXAMPLES = [("", "क्रोम ओपन करो", steps(("app", "Chrome"))
             ("", "settings wale button pe click karo", steps(("tap", "Settings"))),
             ("", "search box me laptop bag likho", steps(("tap", "Search box"), ("write", "Laptop bag"))),
             ("typing", "send kar do", steps(("tap", "Send"))),
+            ("app Settings", "wallpaper ko slideshow kar do", steps(("work", "Set the desktop background to slideshow"))),
+            ("YouTube", "is video ki quality 1080 kar do", steps(("work", "Set the quality of this video to 1080p"))),
             ("", "bold karne wala button dikhao kahan hai", steps(("show", "Bold"))),
             ("", "excel me chart banana sikhao", steps(("guide", "Make a chart in Excel"))),
             ("YouTube", "gaana aage badhao", steps(("media", "next"))),
@@ -231,6 +236,12 @@ def decide(router, order, raw, spot):
     writing, count = spot.box == "box", len(t.split())
     if writing and not told and re.search(REPORTED, t): return None                       # "Mummy bol rahi thi volume kam karo" is a story, not an order
     if (writing or (not spot.box and getattr(spot, "app", "") != "File Explorer")) and erase(t): return [erase(t)], "Deleted" if erase(t)[1] not in ("undo", "redo", "newline") else {"undo": "Undone", "redo": "Done again", "newline": "New line"}[erase(t)[1]]
+    m = re.fullmatch(wishes.THAT, t) if shown_last["what"] and time.time() - shown_last["at"] < 180 else None
+    if m:
+        how, what = m.group("how") or m.group("how2"), shown_last["what"]; on = bool(re.fullmatch(wishes.ON, how))
+        return [("set", (what, on), 0) if on or re.fullmatch(wishes.OFF, how) else ("tap", what, 0)], "Working"
+    hand = wishes.by_hand(t, raw, writing and not told and not getattr(spot, "hands", False))
+    if hand: return hand, "Working"
     if not (count > 7 or quick(raw)):
         close = sound.meant(t, writing and not told)                       # "Rom open kar" sounds like "Chrome open kar"
         if close:
@@ -304,6 +315,7 @@ def spoken_number(t):
 
 YES, NO = r"(hey |arvox )*(haan|han|haa|ha|yes|yeah|yep|ok|okay|sure|confirm|ji|haan ji|kar do|karo|yes please|do it)( (kar|karo|kardo|kar do|do|bhai|please|press))*", r"(no|nahi|nahin|na|cancel|mat karo|rehne do|stop)"
 tongue = {"is": "Hinglish"}             # the language of answers
+shown_last = {"what": "", "at": 0}      # what was pointed at, for "now enable it"
 waiting = {}                            # a press that waits for a yes: its steps, and until when
 
 
@@ -459,7 +471,7 @@ def understand_files(router, order, raw, where):
     return out
 
 
-ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find"}
+ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find", "work", "take"}
 
 
 def read_form(text):
@@ -510,6 +522,7 @@ def prepare(router, order, raw, where="", fast=True, app="", page=False, form=No
     given = form; form = form or understand(router, order, raw, where, fast, app)
     if (app or page) and not given: form = stay(form, raw, app)
     for do, what, n in form:
+        if do in ("work", "take"): ready.append((do, raw if do == "take" else (what or raw, raw), 0)); notes.append("Working"); continue
         if do in ("ask", "show", "guide"): ready.append((do, raw if do == "ask" else what, n)); notes.append("Looking"); continue
         if do == "file": ready.append((do, what, n)); notes.append("Files"); continue
         if do == "find": ready.append((do, what, n) if what else ("tap", "search box", 0)); notes.append("Searching " + what[:30]); continue
@@ -661,7 +674,22 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "media": screen.media(what)
         elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])
         elif do == "ask": guide.answer(what, ai, tongue["is"])
-        elif do == "show": guide.where(what, n, raw, ai, tongue["is"])
+        elif do == "show": shown_last.update(what=what, at=time.time()); guide.where(what, n, raw, ai, tongue["is"])
+        elif do == "work": raise guide.Show(work=what if isinstance(what, tuple) else (what, what))
+        elif do == "take": hands.take(what, ai)
+        elif do == "link": raise guide.Show(copy=hands.address(), card="", title="")
+        elif do == "select": note = hands.select(what); notes is None or notes.append("Selected " + note[:30])
+        elif do == "click":
+            name = look.tap(what[1], n, raw, ai, sure, stopped, what[0]) if what[1] else look.here(what[0])
+            if notes is not None: notes.append(f"{what[0].capitalize()} clicked {name[:30]}")
+        elif do == "set":
+            try: note = hands.setting(what[0], what[1], screen.app_now(), sure, stopped)
+            except Problem as p:
+                if p.kind == "ask": waiting.update(steps=ready[i:], until=time.time() + 20, note=what[0].capitalize())
+                raise
+            sure = False
+            if note is None: raise guide.Show(work=(raw, raw))                             # not visible as a switch, so the way there is looked for
+            if notes is not None: notes.append(note)
         elif do == "guide": raise guide.Show(guide=guide.Guide(what, ai, tongue["is"]))
         elif do == "step": raise guide.Show(step=what)
         elif do == "clear": raise guide.Show(clear=True)
@@ -689,6 +717,10 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             sure = False
             if notes is not None: notes.append("Pressed " + name[:40])
         elif do == "tap":
+            picked = hands.either(what, raw)
+            if picked:
+                if notes is not None: notes.append("Selected " + picked[:30])
+                continue
             try: name = look.tap("skip" if what == "skip" else what, n, raw, ai, sure, stopped)
             except Problem as p:
                 if p.kind == "ask": waiting.update(steps=ready[i:], until=time.time() + 20, note="Pressed " + what)

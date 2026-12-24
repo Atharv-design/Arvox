@@ -241,18 +241,32 @@ def careful(name, sure):
 
 
 # ---------------------------------------------------------------- pressing
-def click(thing, eyes=None):
-    """A real mouse click in the middle of the control."""
+hand = {"at": None}                    # where Arvox last put the mouse, to notice when the user moves it
+
+
+def click(thing, eyes=None, button="left"):
+    """A real mouse click in the middle of the control: "left", "right" or "double"."""
     x, y = thing.middle(); spot = w.POINT(x, y)
     pid = lambda h: (USER.GetWindowThreadProcessId(h, ctypes.byref(out := w.DWORD())), out.value)[1]
     under = USER.GetAncestor(USER.WindowFromPoint(spot), 2)
     if under != thing.window and pid(under) != pid(thing.window):
-        if eyes and thing.press and eyes.invoke(thing): return
+        if button == "left" and eyes and thing.press and eyes.invoke(thing): return
         raise Problem("Something is covering it", "bad")
-    USER.SetCursorPos(x, y); time.sleep(.05)
-    two = (screen.Input * 2)()
-    for one, flag in zip(two, (2, 4)): one.type = 0; one.mouse = screen.Mouse(0, 0, 0, flag, 0, 0)
-    USER.SendInput(2, two, ctypes.sizeof(screen.Input))
+    USER.SetCursorPos(x, y); hand["at"] = (x, y); time.sleep(.05)
+    tapping(button)
+
+
+def tapping(button="left"):
+    """Presses a mouse button where the pointer is."""
+    flags = {"left": (2, 4), "right": (8, 16), "double": (2, 4, 2, 4)}[button]; all_ = (screen.Input * len(flags))()
+    for one, flag in zip(all_, flags): one.type = 0; one.mouse = screen.Mouse(0, 0, 0, flag, 0, 0)
+    USER.SendInput(len(flags), all_, ctypes.sizeof(screen.Input))
+
+
+def here(button):
+    """A right or double click where the mouse is now."""
+    if not screen.WIN: raise Problem("This works on Windows only", "bad")
+    tapping(button); return "here"
 
 
 PICK = """A user of a Windows PC asked, by voice, to press something. You get the request and a numbered list of the controls that are on the screen now, from top to bottom.
@@ -312,7 +326,7 @@ class Live:
 live = Live()
 
 
-def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False):
+def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False, button="left"):
     """Finds something on the screen and presses it. Returns its name. Never says it is done when it is not."""
     last.clear(); last["tap"] = 0
     if not screen.WIN: raise Problem("This works on Windows only", "bad")
@@ -321,9 +335,9 @@ def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False):
     begin = time.time(); skip = want == "skip"
     thing = find(want, live.fresh(window), n)                               # already read while the user was talking
     if thing and not skip:
-        last.update(seen=len(live.things), hunt=0, live=1); careful(thing.name, sure)
+        last.update(seen=len(live.things), hunt=0, live=1); careful(thing.name, sure or button == "right")
         if thing.secret: raise Problem("I never use password boxes", "bad")
-        try: click(thing); last.update(tap=1, box=int(thing.kind == "text box")); return thing.name or thing.hint
+        try: click(thing, None, button); last.update(tap=1, box=int(thing.kind == "text box")); return thing.name or thing.hint
         except Problem: pass                                                # covered, so it is pressed through Windows below
     end = begin + (9 if skip else 1.6 if screen.program_of(window) in screen.BROWSERS else .5)      # a skip button comes after some seconds, and Chrome starts to answer only when asked
     with Eyes() as eyes:
@@ -343,10 +357,10 @@ def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False):
             shown = numbers(things)
             if not shown: raise Problem("This app does not show its buttons", "bad")
             missing = Problem("Say the number", "numbers"); missing.things = shown; raise missing
-        careful(thing.name, sure)
+        careful(thing.name, sure or button == "right")                          # a right click only opens a menu
         if thing.secret: raise Problem("I never use password boxes", "bad")
         if screen.current() != window: raise Problem("The window changed", "bad")
-        click(thing, eyes); last.update(tap=1, box=int(thing.kind == "text box"))
+        click(thing, eyes, button); last.update(tap=1, box=int(thing.kind == "text box"))
         if skip:                                                           # proof that it worked, before anyone sees a tick
             for try_ in range(2):
                 time.sleep(.45)

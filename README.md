@@ -85,6 +85,16 @@ Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox w
 
 **Live mode.** Switch it on in Commands and tap your shortcut, or say "Hey Arvox". Then just keep talking: "open Chrome" ... "new tab" ... "volume down". Each thing is done while you say the next one, and the mic stays on. To stop, tap the shortcut again, say "bas", press **Esc** or click the stop button. After two minutes without your voice it stops by itself. Holding the shortcut works as always. Live mode sends a request for each thing you say, so a free AI limit is used up faster.
 
+**It can do the steps for you.** "Turn on dark mode", "set this video to 720", "open my repositories on GitHub". Arvox looks at the window, presses one thing, looks again, and goes on until it is done. The pill shows each step.
+
+| While it works | And this happens |
+|---|---|
+| Press **Esc**, click the stop button or say "stop" | It ends at once |
+| Move the mouse or type | It waits, and the PC is yours |
+| Say "wait", "continue" or "next step" | It waits, goes on, or does one step |
+
+It asks before it sends, posts or deletes something. It never pays and never touches passwords. Each step is one request to your AI, so a free limit is used up faster. It can get stuck in a complicated app, and then it says so.
+
 **It stays where you are.** "Search Riya" in WhatsApp searches WhatsApp, and "new tab" in Notepad opens a Notepad tab. The browser is used only when you name it, or Google, YouTube or a website.
 
 **Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". Two seconds after your last word it stops by itself. To stop sooner, click the button beside the waves, or press **Esc** to drop it. The key keeps working too.

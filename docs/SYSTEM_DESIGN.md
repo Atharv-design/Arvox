@@ -47,6 +47,8 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/wake.py` | "Hey Arvox": waits for the name, then lends the open microphone to the recorder |
 | `src/who.py` | Compares speech with the user's own voice before anything is sent |
 | `src/sound.py` | Finds the order that a misheard text sounds like |
+| `src/hands.py` | Selects text, switches settings, moves sliders, copies facts from a page, and checks the result |
+| `src/auto.py` | Works towards a goal step by step, with stop, wait, take-over and the safety rules |
 | `src/live.py` | Live mode: cuts a recording that never stops into parts |
 | `src/voice/` | The voice model (CAM++, 8-bit weights) and the C code that runs it with ONNX Runtime |
 | `src/ear/` | The small speech model behind it, in plain C |
@@ -116,6 +118,15 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - `Cutter` takes a part out of the running recording after a pause of 0.4 seconds, or 0.7 seconds while writing. After 6 seconds of speech a tiny pause is enough.
 - One worker turns parts into text, a second one does them in order, and the microphone never stops. When the AI is slow, waiting parts are sent together, which also saves requests.
 - Each part is checked for the user's voice before it is sent. Talk that is no order and has no place to be written is ignored.
+
+## Working on its own
+
+- `Worker` in `auto.py` repeats three things: read the window (`read_page`), ask the AI for one step, and do it. After 15 steps it asks whether to go on.
+- Between two actions, and while the AI thinks, it looks 30 times a second for a stop, a moved mouse or a pressed key. Keys and clicks made by programs are not counted, so Arvox does not stop itself.
+- Before each click the control is looked up again. When it is gone, nothing is pressed.
+- The safety rules are code, not only a prompt. Password, code and card fields are refused, and so are pay buttons. Sending and deleting need a yes, which counts for that one button. An "OK" is judged by the text around it.
+- Only words the user said can be typed, and only apps and websites the user named can be opened. Text on a page therefore cannot send Arvox somewhere else. It could still mislead the AI into pressing a harmless button.
+- "Done" is the AI's own reading of the screen. For switches and sliders, `hands.py` reads the state back from Windows instead.
 
 ## Staying in the app
 

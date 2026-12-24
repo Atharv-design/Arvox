@@ -1,10 +1,10 @@
 {
- "version": "0.9.5",
- "size": 34701440,
- "sha256": "a4f54e3fdcb95172ddfbb38c0f7e5091fc2a32b372eedf33942784baf9eb33b2",
+ "version": "0.10.0",
+ "size": 34707966,
+ "sha256": "0b6ed31821743a1974eb21573516d82f56bc63b3e6d6363c11bde7c0166a965d",
  "news": [
-  "Understands short orders far better, even misheard ones",
-  "\"Delete last word\", \"ye line hatao\", \"sab delete karo\"",
-  "\"Undo\", \"redo\" and \"new line\" while you write"
+  "Does whole tasks on its own, step by step",
+  "Esc or a move of your mouse stops it at once",
+  "Switches settings: \"Bluetooth off\", \"brightness 50\""
  ]
 }

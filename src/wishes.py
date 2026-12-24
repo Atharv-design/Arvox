@@ -56,3 +56,71 @@ def about_screen(t, raw, site="", writing=False):
         if re.fullmatch(HOW, t): return [("guide", raw, 0)]
     elif re.search(r"\b(guide me|sikha\w*|step by step|yahan|isme|is (?:page|app|site|website))\b", t) and re.fullmatch(HOW, t): return [("guide", raw, 0)]
     return None
+
+
+# ---------------------------------------------------------------- more than a click
+KAR = r"(?: (?:kar|karo|kardo|karde|kr|kro|krdo|kar do|do|de|dena|please|bhai|yaar|zara|na))*"
+PE = r"(?: (?:pe|par|pr|ko|wale|wala|wali|button|icon))*"
+RIGHT = [rf"(?P<what>.+?){PE} (?P<how>right|double) ?click{KAR}", r"(?:please )?(?P<how>right|double) ?click(?: (?:on|the|karo|kar))* (?P<what>.+?)" + PE + KAR]
+UNIT = r"(?P<unit>word|shabd|line|sentence|paragraph|para)"
+SELECT = r"(?:select|highlight|mark)"
+RANGE = [rf"(?:text )?(?P<a>.+?) se (?:lekar |le kar |leke )?(?P<b>.+?) tak(?: ka| ki| ke| sab| pura| poora| text)*(?: ko)? {SELECT}{KAR}", rf"{SELECT} (?:the )?(?:text )?from (?P<a>.+?) (?:to|till|until|up to) (?P<b>.+)"]
+WORDS = [rf"(?:word|text|line|shabd) (?P<what>.+?)(?: ko)? {SELECT}{KAR}", rf"(?P<what>.+?) (?:word|text|shabd|wala text|likha hua|wali line)(?: ko)? {SELECT}{KAR}", rf"{SELECT} the (?:words?|text) (?P<what>.+)"]
+ON, OFF = r"(?:on|enable|chalu|chaalu|start|activate)", r"(?:off|disable|bandh?|deactivate)"
+SWITCH = [rf"(?P<what>.+?)(?: ko)? (?P<how>{ON}|{OFF}){KAR}", rf"(?:please )?(?:turn |switch )(?P<how>on|off)(?: the| my)? (?P<what>.+)", rf"(?:please )?(?P<how>enable|disable)(?: the| my)? (?P<what>.+)", r"(?:please )?(?:turn|switch)(?: the| my)? (?P<what>.+?) (?P<how>on|off)"]
+KNOWN = r"(?:bluetooth|wi ?fi|night light|airplane mode|flight mode|(?:mobile )?hotspot|dark mode|dark theme|light mode|light theme|do not disturb|battery saver|energy saver|location|notifications|transparency effects|game mode|clipboard history|captions?|subtitles?|autoplay)"
+NOT_HERE = r"\b(pc|laptop|computer|system|phone|mobile|tv|fan|ac|light|lights|bulb|geyser|gas|motor|camera|screen|file|files|folder|tab|window|app|gate|darwaza|music|song|gaana|video|sound|awaaz|arvox|alarm|timer|recording|meeting|call)\b"
+LEVEL = [rf"(?P<what>brightness|volume|awaaz|sound|roshni)(?: ko)? (?P<n>\d{{1,3}})(?: (?:percent|pe|par|pr|tak|parcent))*{KAR}", rf"(?:set |put |make )(?:the )?(?P<what>brightness|volume|sound)(?: to| at)? (?P<n>\d{{1,3}})(?: percent)?"]
+FULL = rf"(?P<what>brightness|volume|awaaz|sound|roshni)(?: ko)? (?P<how>full|maximum|max|poora|puri|poori|aadha|aadhi|half|minimum|min){KAR}"
+MORE = rf"(?P<what>brightness|roshni)(?: ko)?(?: thoda| thodi)? (?P<how>badha\w*|zyada|increase|up|tez|kam|ghata\w*|decrease|down|low){KAR}|(?P<how2>increase|decrease|lower|raise)(?: the)? (?P<what2>brightness)"
+HERE = r"(?:(?:is|iss|ye|yeh|this|the|current) )?(?:page|website|site|webpage|screen|window|app|email|mail|article|tab)"
+TAKE = [rf"{HERE} (?:se|par se|pe se|me se|mein se|ka|ki|ke) (?P<what>.+?)(?: ko)? copy{KAR}", rf"yahan se (?P<what>.+?)(?: ko)? copy{KAR}", rf"copy (?:the |all the |all )?(?P<what>.+?) (?:from|on|of) (?:here|{HERE})", rf"(?P<what>(?:.+ )?(?:email(?: id| address)?|phone number|mobile number|contact number|address|price|otp|tracking number|order number|order id|table|heading|title|code))(?: ko)? copy{KAR}"]
+MENU = [rf"(?P<a>\w+(?: \w+)?) menu (?:me|mein|se|ke andar)(?: jaa?o| jaake| jaakar| jakar| ja ke| aur)? (?P<b>.+?)(?: (?:pe|par|pr|ko))?(?: (?:click|jao|chalo|khol\w*|open|daba\w*|press|select|chuno)){KAR}", r"(?:from |in )(?:the )?(?P<a>\w+(?: \w+)?) menu (?:click|choose|select|open|press)(?: on)?(?: the)? (?P<b>.+)", r"(?:click|choose|select|open|press)(?: on)?(?: the)? (?P<b>.+?) (?:from|in) (?:the )?(?P<a>\w+(?: \w+)?) menu"]
+LONG = r"\b(aur|and|phir|then|uske baad)\b"
+TALK = r"\b(kab|kya|kyu\w*|kyon|kaise|kahan|kaun|hai|hain|tha|thi|hoga|hogi|raha|rahi|rahe|gaya|gayi|main|tumne|maine|usne|kal)\b"
+SELF = rf"(?P<what>.+?) (?:khud(?: se)?|apne aap|automatically|khudse) (?:kar\w*|kr\w*|kho?l\w*|dhoondh?\w*|chala\w*|bana\w*|laga\w*){KAR}"
+
+THAT = (r"(?:(?:now|ab|ok|please) )*(?:turn |switch )?(?P<how>enable|disable|on|off|click|press|open)(?: on)? (?:it|this|that)(?: (?:now|please))*"
+        rf"|(?:(?:ab|now|ok) )*(?:isko|ise|usko|use|ye|yeh|it)(?: ko)? (?P<how2>{ON}|{OFF}|click|press|daba\w*|khol\w*|open){KAR}")
+
+
+def by_hand(t, raw, writing=False):
+    """The steps for a right click, a selection, a switch, a level, a menu, or something to copy. None when it is none of these."""
+    t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
+    if len(t.split()) > 14 or re.search(LONG, t): return None
+    if re.fullmatch(rf"(?:yahan |yaha |here |iss? pe |ispe |isko )?(?P<how>right|double) ?click(?: (?:here|yahan|karo))*{KAR}", t): return [("click", ("double" if "double" in t else "right", ""), 0)]
+    for p in RIGHT:
+        m = re.fullmatch(p, t)
+        if m and not re.search(TALK, m.group("what")): what = m.group("what"); return [("click", (m.group("how"), "" if re.match(r"(?:is|iss|ye|yeh|this|yahan|here|it)\b", what) else what), 0)]
+    m = re.fullmatch(rf"(?:(?:ye|yeh|is|iss|this|the|current|poori|puri|poora|pura|wali|wala) )*{UNIT}(?: ko)? {SELECT}{KAR}", t) or re.fullmatch(rf"{SELECT} (?:(?:this|the|current|whole) )*{UNIT}", t)
+    if m: return [("select", {"shabd": "word", "sentence": "line", "para": "paragraph"}.get(m.group("unit"), m.group("unit")), 0)]
+    for p in RANGE:
+        m = re.fullmatch(p, t)
+        if m: return [("select", m.group("a") + " | " + m.group("b"), 0)]
+    for p in WORDS:
+        m = re.fullmatch(p, t)
+        if m and not re.fullmatch(r"(?:sab|saara|sara|poora|pura|all|ye|yeh|this|is|the|kuch|sab kuch|saari)", m.group("what")): return [("select", m.group("what"), 0)]
+    for p in LEVEL:
+        m = re.fullmatch(p, t)
+        if m and int(m.group("n")) <= 100: return [("set", ("brightness" if m.group("what") in ("brightness", "roshni") else "volume", int(m.group("n"))), 0)]
+    m = re.fullmatch(FULL, t)
+    if m: how = m.group("how"); return [("set", ("brightness" if m.group("what") in ("brightness", "roshni") else "volume", 50 if how in ("aadha", "aadhi", "half") else 0 if how in ("minimum", "min") else 100), 0)]
+    m = re.fullmatch(MORE, t)
+    if m: return [("set", ("brightness", "+" if re.match(r"badha|zyada|incr|up|tez|raise", m.group("how") or m.group("how2")) else "-"), 0)]
+    for p in SWITCH:
+        m = re.fullmatch(p, t)
+        if not m or re.search(TALK, t): continue
+        what = re.sub(r"^(?:mera|meri|mere|my|the|ye|is|laptop ka|pc ka|windows ka) ", "", m.group("what")); on = bool(re.fullmatch(ON, m.group("how")))
+        if re.fullmatch(KNOWN, what) and not (writing and len(t.split()) > 5): return [("set", (what.replace("wifi", "wi fi").replace("theme", "mode"), on), 0)]
+        if m.group("how") in ("on", "off", "enable", "disable") and not writing and len(what.split()) < 5 and not re.search(NOT_HERE, what): return [("set", (what, on), 0)]
+    if writing: return None
+    for p in MENU:
+        m = re.fullmatch(p, t)
+        if m and m.group("a") not in ("start", "is", "the"): return [("tap", m.group("a"), 0), ("tap", m.group("b"), 0)]
+    if re.fullmatch(rf"(?:{HERE} )?(?:ka |ki )?(?:link|url|address bar)(?: ko)? copy{KAR}|copy (?:the |this )?(?:page |site |website )?(?:link|url)", t): return [("link", "", 0)]
+    if not re.search(FILE, t):
+        for p in TAKE:
+            m = re.fullmatch(p, t)
+            if m and not re.fullmatch(r"(?:sab|sab kuch|all|everything|text|ye|this|it|selected.*)", m.group("what")): return [("take", raw, 0)]
+    m = re.fullmatch(SELF, t)
+    return [("work", raw, 0)] if m else None

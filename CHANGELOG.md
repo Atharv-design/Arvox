@@ -1,5 +1,16 @@
 # What's new in Arvox
 
+## 0.10.0
+- Does whole tasks on its own, step by step
+- Esc or a move of your mouse stops it at once
+- Switches settings: "Bluetooth off", "brightness 50"
+- Say "wait", "continue", "next step" or "stop" while it works
+- Asks before it sends or deletes. It never pays and never touches passwords
+- Right click and double click on anything you name
+- Selects a word, a line, or everything from one word to another
+- Copies an email address, a price or a table from the page
+- After "Where is dark mode?" you can say "now enable it"
+
 ## 0.9.5
 - Understands short orders far better, even misheard ones
 - "Delete last word", "ye line hatao", "sab delete karo"
