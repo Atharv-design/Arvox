@@ -28,7 +28,7 @@ import shortcut
 import suggest
 import update
 import wake
-from ai import PROVIDERS, Problem, Router, nice
+from ai import PROVIDERS, Problem, Router, nice, plenty
 from mic import Recorder
 from roman import romanize
 from rules import LANGS, STYLES, cleanup
@@ -88,7 +88,7 @@ def get_key(provider):
 
 def providers(cfg):
     """The chosen provider first, then every other one that has a saved key."""
-    rest = [p for p in PROVIDERS if p != cfg["provider"]] if cfg["backup"] else []
+    rest = [p for p in PROVIDERS if p != cfg["provider"]] if cfg["backup"] or not get_key(cfg["provider"]) else []
     return [p for p in [cfg["provider"]] + rest if get_key(p)]
 
 
@@ -614,7 +614,7 @@ class Window(QWidget):
         self.s2 = Step(2); row.addWidget(self.s2); row.addWidget(label("AI key", 15, 800)); row.addStretch()
         self.get = button("Get a free key", "link", lambda: webbrowser.open(PROVIDERS[self.app.cfg["provider"]]["keys"]))
         row.addWidget(self.get); c.box.addLayout(row)
-        self.prov = Chips(list(PROVIDERS), self.app.cfg["provider"], self.pick_provider, 12); c.box.addWidget(self.prov)
+        self.prov = Chips(list(PROVIDERS), self.app.cfg["provider"], self.pick_provider, 11); c.box.addWidget(self.prov)
         self.link = QLineEdit(); self.link.setFont(font(13)); self.link.setPlaceholderText("Provider link, like https://.../v1")
         self.link.setText(self.app.cfg["custom_url"]); self.link.textEdited.connect(self.link_edited)
         c.box.addWidget(self.link)
@@ -859,13 +859,14 @@ class Window(QWidget):
         name = self.app.cfg["provider"]
         self.check_id += 1
         self.link.setVisible(name == "Custom"); self.get.setVisible(bool(PROVIDERS[name]["keys"]))
-        self.get.setText("Get a key" if name == "OpenAI" else "Get a free key")
+        self.get.setText({"OpenAI": "Get a key", "FreeLLMAPI": "Get FreeLLMAPI"}.get(name, "Get a free key"))
         self.key.setText(get_key(name)); self.hint(); self.fetch.setEnabled(True); self.show_models()
 
     def hint(self):
         text = "Your key is saved on this PC." if self.key.text() else "Your key stays on this PC."
         if self.app.cfg["provider"] == "Google":
             text += " With free keys, Google may use what you say to improve its products."
+        if self.app.cfg["provider"] == "FreeLLMAPI" and not self.key.text(): text = "Open FreeLLMAPI on this PC, then paste its key."
         self.tell(text, SOFT)
 
     def tell(self, text, color): self.key_text.setText(text); self.key_text.setStyleSheet(f"color: {color};")
@@ -943,7 +944,7 @@ class Arvox:
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
-        self.ears, self.hands = None, False
+        self.ears, self.hands, self.asked = None, False, 0
         self.window, self.spot, self.said = None, screen.Spot(False), ""
         self.turn, self.halt, self.early, self.used, self.no_early = 0, -1, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
@@ -1157,8 +1158,9 @@ class Arvox:
         here = lambda: self.turn == turn and self.state == "held"
         while here():
             time.sleep(.02)
-            if rec.heard < 5 or rec.heard <= seen + 1 or rec.silence() < .24 or time.time() < after: continue
-            if not self.allowed("listen", 8): continue
+            # After a pause that was only a pause, a longer one is needed, so free requests are not wasted.
+            if rec.heard < 5 or rec.heard <= seen + 1 or rec.silence() < (.6 if seen else .3) or time.time() < after: continue
+            if not plenty("whisper-large-v3") or not self.allowed("listen", 6): continue
             seen, t = rec.heard, time.time()
             pcm = rec.so_far()
             job = self.early = Early(seen)
@@ -1191,6 +1193,14 @@ class Arvox:
         self.heard = ""
         self.show("work" if keep else "idle")
         threading.Thread(target=self.work, args=(dict(self.cfg), window, keep, time.time()), daemon=True).start()
+
+    def more_keys(self, why):
+        """With a single key, a free limit stops everything. Then the way to a second free key is shown, once a day."""
+        have = providers({**self.cfg, "backup": True})
+        if why != "Free limit reached" or len(have) > 1 or time.time() - self.asked < 86400: return
+        self.asked = time.time(); self.open(); w = self.window
+        w.tabs.choose("Set up"); w.prov.choose("Google" if have != ["Google"] else "Groq")
+        w.tell("Today's free limit is used up. Add a second free key and Arvox goes on by itself.", CORAL)
 
     def again(self):
         if self.state in ("held", "work") or not self.unsent: return
@@ -1311,7 +1321,7 @@ class Arvox:
                 elif name == "heard": self.heard = value
                 elif name == "quiet": self.show("idle")
                 elif name == "text": self.paste(*value)
-                elif name == "problem": self.show("error", value, 3)
+                elif name == "problem": self.show("error", value, 3); self.more_keys(value)
                 elif name in ("captured", "trying") and self.window and self.keys.capture:
                     (self.window.caught if name == "captured" else self.window.trying)(*value)
                 elif name == "call": value()

@@ -10,6 +10,7 @@ import threading
 import time
 import wave
 from urllib.parse import urlparse
+import socket
 
 import requests
 
@@ -19,9 +20,11 @@ PROVIDERS = {
     "Google": {"url": "https://generativelanguage.googleapis.com/v1beta/openai",
                "keys": "https://aistudio.google.com/apikey"},
     "NVIDIA": {"url": "https://integrate.api.nvidia.com/v1", "keys": "https://build.nvidia.com/settings/api-keys"},
+    "FreeLLMAPI": {"url": "http://127.0.0.1:3001/v1", "keys": "https://freellmapi.co"},          # runs on the user's own PC
     "OpenAI": {"url": "https://api.openai.com/v1", "keys": "https://platform.openai.com/api-keys"},
     "Custom": {"url": "", "keys": ""},
 }
+LOCAL_PORTS = (31415, 3001, 31416, 31417)                   # its Windows app, then its server
 # Used only when a provider's model list cannot be fetched.
 KNOWN = {
     "Groq": ["whisper-large-v3", "whisper-large-v3-turbo", "openai/gpt-oss-120b", "openai/gpt-oss-20b",
@@ -30,6 +33,7 @@ KNOWN = {
     "NVIDIA": ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "openai/gpt-oss-120b", "openai/gpt-oss-20b",
                "meta/llama-3.3-70b-instruct"],
     "OpenAI": ["gpt-transcribe", "gpt-4o-mini-transcribe", "whisper-1", "gpt-4o-mini"],
+    "FreeLLMAPI": ["auto:fast", "auto"],
     "Custom": [],
 }
 NVIDIA_WHISPER = "b702f636-f60c-4a3d-a6f4-f3568c13bd7d"       # from build.nvidia.com, may be replaced over time
@@ -60,6 +64,8 @@ def by_patterns(ids, patterns):
 def pick(provider, task, ids):
     """Best first list of (model, how). how: file = upload, chat = audio inside chat, riva = NVIDIA speech."""
     ids = [i[7:] if i.startswith("models/") else i for i in ids]
+    if provider == "FreeLLMAPI":                                          # it chooses the real model by itself
+        return [("whisper-large-v3", "file"), ("auto", "file")] if task == "speech" else [("auto:fast", "chat"), ("auto:smart", "chat"), ("auto", "chat")]
     if provider == "Google":
         lite = [i for i in ids if re.fullmatch(r"gemini-\d+(\.\d+)?-flash-lite", i)]
         full = [i for i in ids if re.fullmatch(r"gemini-\d+(\.\d+)?-flash", i)]
@@ -103,6 +109,13 @@ def seconds(value, default):
 
 
 HTTP = requests.Session()
+LEFT = {}                       # model: how many free requests are left today, as the provider reports it
+
+
+def plenty(model, least=30):
+    """False when today's free requests are running out. Extra calls that only save time are then skipped."""
+    left, at = LEFT.get(model, (least, 0))
+    return left >= least or time.time() - at > 3 * 3600
 
 
 def call(method, url, key, timeout=12, listing=False, **kw):
@@ -113,7 +126,9 @@ def call(method, url, key, timeout=12, listing=False, **kw):
     except requests.exceptions.Timeout:
         raise Problem("Too slow, try again", "server", 30)
     except requests.exceptions.RequestException:
-        raise Problem("No internet", "net")
+        raise Problem("FreeLLMAPI is not open" if "//127.0.0.1" in url else "No internet", "net")
+    left = r.headers.get("x-ratelimit-remaining-requests", "")
+    if left.isdigit(): LEFT[(kw.get("json") or kw.get("data") or {}).get("model")] = (int(left), time.time())
     if r.status_code == 200:
         try: return r.json()
         except ValueError: raise Problem("Odd reply from AI", "server", 60)
@@ -276,6 +291,17 @@ def heard(out):
     return " ".join(kept), sum(sure) / len(sure) if sure else -3.0, str(out.get("language") or "").lower()
 
 
+# Small English words written in Hindi letters: the sign of an English sentence that was forced into Hindi.
+ENGLISH = set("""\u0906\u0908 \u090f\u092e \u092f\u0942 \u0906\u0930 \u0926 \u0926\u093f \u0907\u091c \u0935\u0940 \u0939\u0948\u0935 \u0939\u0948\u091c \u0935\u094d\u0939\u093e\u091f \u0939\u093e\u0909 \u0926\u093f\u0938 \u0926\u0948\u091f \u091f\u0942 \u090f\u0902\u0921 \u090f\u0923\u094d\u0921 \u092b\u0949\u0930 \u092e\u093e\u0908 \u092e\u093e\u092f \u092f\u094b\u0930 \u0935\u093f\u0932 \u0915\u0948\u0928 \u0935\u093e\u0902\u091f \u0928\u0949\u091f \u0921\u094b\u0902\u091f \u0907\u091f \u0907\u0928 \u0911\u0928 \u0911\u092b \u0935\u0949\u091f \u0939\u093e\u092f \u0939\u0947 \u0939\u0948\u0932\u094b \u0939\u0947\u0932\u094b \u092a\u094d\u0932\u0940\u091c \u0938\u0930 \u0939\u093f\u092e \u0939\u0930 \u0926\u0947 \u0935\u093e\u091c \u092c\u0940 \u0921\u0942 \u0917\u094b \u0932\u0947\u091f \u092e\u0940 \u092b\u094d\u0930\u0949\u092e \u0935\u093f\u0926""".split())
+HINDI = set("""\u0939\u0948 \u0939\u0948\u0902 \u0915\u093e \u0915\u0940 \u0915\u0947 \u0915\u094b \u092e\u0947\u0902 \u0938\u0947 \u0915\u0930 \u0915\u0930\u094b \u0915\u0930\u0928\u093e \u0914\u0930 \u092f\u093e \u0928\u0939\u0940\u0902 \u092d\u0940 \u0924\u094b \u092f\u0947 \u092f\u0939 \u0935\u094b \u0935\u0939 \u0915\u094d\u092f\u093e \u0915\u0948\u0938\u0947 \u0939\u094b \u0925\u093e \u0925\u0940 \u0930\u0939\u093e \u0930\u0939\u0940 \u0930\u0939\u0947 \u091c\u093e \u0926\u094b \u0915\u0932 \u0906\u091c \u0905\u092d\u0940 \u092c\u0939\u0941\u0924 \u092e\u0941\u091d\u0947 \u092e\u0947\u0930\u093e \u092e\u0947\u0930\u0940 \u0924\u0941\u092e \u0924\u0942 \u0906\u092a \u0939\u092e \u092a\u0930 \u092a\u0947 \u0916\u094b\u0932\u094b \u091a\u0932\u093e\u0913 \u091a\u0932\u093e \u0932\u093f\u0916\u094b \u092d\u093e\u0908 \u092f\u093e\u0930 \u092e\u0948\u0902 \u092e\u0948\u0902\u0928\u0947 \u091c\u094b \u0915\u093f""".split())
+
+
+def sounds_english(text):
+    words = [w for w in re.split("[\\s.,!?;:\u0964\"'-]+", text) if w]
+    if not words or not re.search("[\u0900-\u097f]", text): return False
+    return sum(w in ENGLISH for w in words) >= max(1, len(words) // 5) and not any(w in HINDI for w in words)
+
+
 class Router:
     def __init__(self, folder, get_key, get_custom_url, get_choice=lambda task: {}):
         self.file = os.path.join(folder, "models.json")
@@ -283,18 +309,33 @@ class Router:
         self.lock = threading.Lock()
         self.nvidia = Nvidia()
         self.rest, self.best = {}, {}         # paused models, last model that worked
+        self.local, self.looked = "", 0       # where FreeLLMAPI was found on this PC
         try:
             with open(self.file, encoding="utf-8") as f: self.lists = json.load(f)
         except (OSError, ValueError): self.lists = {}
 
     def url(self, provider):
+        if provider == "FreeLLMAPI": return self.local or PROVIDERS[provider]["url"]
         return (self.get_custom_url() if provider == "Custom" else PROVIDERS[provider]["url"]).strip().rstrip("/")
+
+    def find_local(self):
+        """Looks for FreeLLMAPI on this PC. A closed port can take Windows two seconds, so the answer is remembered."""
+        if self.local or time.time() - self.looked < 30: return bool(self.local)
+        self.looked = time.time()
+        for port in LOCAL_PORTS:
+            try:
+                with socket.create_connection(("127.0.0.1", port), .25): self.local = f"http://127.0.0.1:{port}/v1"; return True
+            except OSError: pass
+        return False
 
     def cache_name(self, provider):
         return "Custom " + self.url(provider) if provider == "Custom" else provider
 
     def refresh(self, provider, key, timeout=8):
-        out = call("GET", self.url(provider) + "/models", key, timeout, listing=True)
+        if provider == "FreeLLMAPI":
+            self.looked = 0
+            if not self.find_local(): raise Problem("Open FreeLLMAPI on this PC first", "net")
+        out = call("GET", self.url(provider) + "/models" + ("?available=true" if provider == "FreeLLMAPI" else ""), key, timeout, listing=True)
         ids = [m["id"] for m in out.get("data") or [] if isinstance(m, dict) and isinstance(m.get("id"), str)]
         if ids:
             with self.lock:
@@ -307,6 +348,7 @@ class Router:
 
     def refresh_old(self, providers):
         """Runs in the background, so new models are picked up without slowing anyone down."""
+        if "FreeLLMAPI" in providers: self.find_local()
         for p in providers:
             if time.time() - self.lists.get(self.cache_name(p), {}).get("at", 0) > DAY:
                 try: self.refresh(p, self.get_key(p))
@@ -334,6 +376,7 @@ class Router:
         for provider in providers:
             key = self.get_key(provider)
             if not key: continue
+            if provider == "FreeLLMAPI" and not self.find_local(): last = last or Problem("FreeLLMAPI is not open", "net"); continue
             for model, how in self.models(provider, task):
                 slot = (provider, task, model)
                 if self.rest.get(slot, 0) > time.time():
@@ -347,6 +390,7 @@ class Router:
                     return result, provider, model
                 except Problem as p:
                     last = p
+                    if p.kind == "net" and provider == "FreeLLMAPI": self.local = ""          # closed or moved
                     if p.kind in ("key", "net"): break                    # nothing else here can work
                     if p.kind != "bad": self.rest[slot] = time.time() + p.wait
                     if self.best.get((provider, task)) == model: del self.best[(provider, task)]
@@ -362,19 +406,18 @@ class Router:
             if how == "riva":
                 return self.nvidia.transcribe(key, model, pcm, language, left)
             if how == "file":
-                detail = "whisper" in model and provider in ("Groq", "OpenAI")
+                detail = "whisper" in model and provider in ("Groq", "OpenAI", "FreeLLMAPI")
                 data = {"model": model, "response_format": "verbose_json" if detail else "json", "temperature": "0"}
                 if language: data["language"] = language
                 if prompt: data["prompt"] = prompt
-                second = self.second_ear(url, key, model, wav, words, left) if hinglish and provider == "Groq" and model == "whisper-large-v3" else None
                 out = call("POST", url + "/audio/transcriptions", key, left, data=data,
                            files={"file": ("speech.wav", wav, "audio/wav")})
                 if not detail: return str(out.get("text") or "").strip()
                 text, sure, _ = heard(out)
-                if second:
-                    second["done"].wait(.4)
+                if hinglish and provider == "Groq" and model == "whisper-large-v3" and (sure < -.45 or sounds_english(text)):
+                    second = self.second_ear(url, key, wav, words, min(left, 4))
                     # A fully English sentence is heard better when Whisper is not told to expect Hindi.
-                    if second.get("language") in ("english", "en") and second["text"] and second["sure"] > max(-.7, sure - .1): return second["text"]
+                    if second and second[2] in ("english", "en") and second[0] and second[1] > max(-.7, sure - .1): return second[0]
                 return text
             text = chat(url, key, model, [
                 {"role": "system", "content": LISTEN + ("\nWords this speaker uses: " + words if words else "")},
@@ -389,23 +432,17 @@ class Router:
         if prompt and text.strip() and text.strip() in prompt: text = ""      # Whisper echoed the hint, not speech
         return text, who, model
 
-    def second_ear(self, url, key, main, wav, words, left):
-        """Lets the other Whisper listen at the same time and find the language by itself. It has a free limit of its own."""
+    def second_ear(self, url, key, wav, words, left):
+        """Lets the other Whisper listen again and find the language by itself. It has a free limit of its own, and is asked
+        only when the first answer looks wrong, because free limits are small."""
         other = "whisper-large-v3-turbo"; slot = ("Groq", "speech", other)
-        if self.rest.get(slot, 0) > time.time() or other not in (self.lists.get("Groq", {}).get("ids") or KNOWN["Groq"]): return None
-        box = {"done": threading.Event(), "text": "", "sure": -3.0}
-
-        def run():
-            try:
-                data = {"model": other, "response_format": "verbose_json", "temperature": "0"}
-                if words: data["prompt"] = words[:300]
-                box["text"], box["sure"], box["language"] = heard(call("POST", url + "/audio/transcriptions", key, left, data=data,
-                                                                       files={"file": ("speech.wav", wav, "audio/wav")}))
-            except Problem as p:
-                if p.kind == "limit": self.rest[slot] = time.time() + p.wait
-            finally: box["done"].set()
-        threading.Thread(target=run, daemon=True).start()
-        return box
+        if self.rest.get(slot, 0) > time.time() or other not in (self.lists.get("Groq", {}).get("ids") or KNOWN["Groq"]) or not plenty(other, 15): return None
+        data = {"model": other, "response_format": "verbose_json", "temperature": "0"}
+        if words: data["prompt"] = words[:300]
+        try: return heard(call("POST", url + "/audio/transcriptions", key, left, data=data, files={"file": ("speech.wav", wav, "audio/wav")}))
+        except Problem as p:
+            if p.kind == "limit": self.rest[slot] = time.time() + p.wait
+            return None
 
     def rewrite(self, providers, rules, raw, limit=0, examples=(), check=None):
         slow = len(raw) / 200                          # longer speech gets more time

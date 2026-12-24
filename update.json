@@ -1,10 +1,10 @@
 {
- "version": "0.6.0",
- "size": 25393952,
- "sha256": "bfa44429b567978dfcc940023250f33b9d47145df979ec24226267fa15f88805",
+ "version": "0.6.1",
+ "size": 25392940,
+ "sha256": "b1f2a8f6e3773420f8c4685d9a9ed34e3ca1ccac8b40d1ac0f3194b3f5a12e4d",
  "news": [
-  "Say \"Hey Arvox\" and just talk, no key needed",
-  "Hears you better, with far fewer made-up words",
-  "Several steps at once: \"Open Notepad and write ...\""
+  "Your free key now lasts longer",
+  "FreeLLMAPI added: many free keys in one",
+  "Shows what to do when a free limit is reached"
  ]
 }

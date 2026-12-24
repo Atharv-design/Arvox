@@ -57,11 +57,14 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | Google AI | Gemini Flash-Lite, then Flash | Same |
 | NVIDIA | Hosted Whisper, then an omni model | gpt-oss, then Llama |
 | OpenAI | gpt-transcribe | Mini models |
+| FreeLLMAPI | whisper-large-v3, then its own choice | Its fast route, then its smart route |
+
+FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 31415 and 3001, and skips it when it is closed.
 
 ## Speed
 
 - The connection opens while the user is still speaking.
-- When the user pauses with the key down, Arvox already makes the text (`work_ahead`). If nothing more is said, it is ready at release. This runs only on Groq and NVIDIA, where requests are free, at most 8 times a minute.
+- When the user pauses with the key down, Arvox already makes the text (`work_ahead`). If nothing more is said, it is ready at release. This runs only on Groq and NVIDIA, where requests are free, at most 6 times a minute, and not when fewer than 30 free requests are left for the day.
 - `speed.json` keeps the timing of the last 30 dictations on the PC. It holds numbers only.
 - The microphone is opened through WASAPI, with the older way as a fallback. A slow microphone cuts off the first word.
 - Very short text skips the cleanup step when no translation or script change is needed.
@@ -100,7 +103,7 @@ Whisper hears Hinglish best as Hindi, so its raw transcript often contains Hindi
 - Spoken commands: the AI only fills in a list of steps, each with an action from a fixed list. `commands.py` allows opening apps and https websites, searching, playing a video, typing text, closing or resizing windows, scrolling and browser tabs. No step deletes files, sends, buys or runs a typed command. Typed text never includes Enter, so nothing is sent. Closing a window is the same as pressing its X.
 - The current site is read from the window title, so a bare name works on YouTube and Google. The current tab is reused only when it is empty, a Google page, or YouTube for another video. Anything else opens in a new tab, so unsaved work is never lost.
 - For a video, Arvox asks YouTube for the results page and opens the first normal video. If that fails, the results page opens.
-- Whisper's own confidence numbers are used to drop words it made up from silence. On Groq a second Whisper listens at the same time without a language hint, and is used when the whole sentence is English. Cleaned text that contains too much that was not said is rejected.
+- Whisper's own confidence numbers are used to drop words it made up from silence. On Groq a second Whisper listens again without a language hint, but only when the first answer is unsure or looks like English written in Hindi letters. Free limits are small, so this matters. Cleaned text that contains too much that was not said is rejected.
 - Dictated text is passed to the AI as data. The AI has no tools, so spoken instructions cannot make it act.
 - The keyboard hook looks only for the shortcut. Nothing typed is stored or logged.
 - Arvox never asks for admin rights.

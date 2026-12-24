@@ -50,9 +50,10 @@ Arvox uses your own AI key, which is why it can be free. Pick a provider, click 
 | **Groq** | [console.groq.com/keys](https://console.groq.com/keys) | Best place to start |
 | **Google AI** | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | On free keys, [Google may use your data to improve its products](https://ai.google.dev/gemini-api/docs/pricing) |
 | **NVIDIA** | [build.nvidia.com](https://build.nvidia.com/settings/api-keys) | A handy backup |
+| **FreeLLMAPI** | [freellmapi.co](https://freellmapi.co) | For developers. A free app that joins many free keys into one. Open it on this PC, and Arvox finds it |
 | **OpenAI** | [platform.openai.com](https://platform.openai.com/api-keys) | Paid |
 
-Free keys have daily limits. Add two or three, and Arvox moves to the next one when a limit is reached.
+Free keys have daily limits, and Groq's is about 100 requests a day for each model. **Add two or three keys**, and Arvox moves to the next one by itself when a limit is reached.
 
 ### 4. Say something
 

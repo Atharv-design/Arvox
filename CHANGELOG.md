@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.6.1
+- Your free key now lasts longer
+- FreeLLMAPI added: many free keys in one
+- Shows what to do when a free limit is reached
+
 ## 0.6.0
 - Say "Hey Arvox" and just talk, no key needed
 - Hears you better, with far fewer made-up words
