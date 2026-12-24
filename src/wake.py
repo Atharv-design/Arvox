@@ -16,6 +16,7 @@ from array import array
 from collections import deque
 from operator import mul
 
+import who
 from mic import BLOCK, RATE, open_stream
 from rules import bones, romanize
 
@@ -35,7 +36,9 @@ def after_name(text):
     keep = lambda rest: " ".join(spoken[len(spoken) - len(rest.split()):]) if same else rest.strip()       # in its own script, for the AI
     for found in NAME.finditer(plain):
         hey = plain[found.start():found.start(1)].strip(" ,.!")
-        if hey or re.fullmatch(r"(?i)a+r+v[aou]+(x|ks|cks|kes|cs|xs|chs)", found.group(1)): return keep(plain[found.end():])       # "our box" alone is not the name
+        if hey or re.fullmatch(r"(?i)a+r+v[aou]+(x|ks|cks|kes|cs|xs|chs)", found.group(1)):                    # "our box" alone is not the name
+            again = NAME.match(plain[found.end():])                                                         # "Hey Arvox, Arvox, open Chrome"
+            return keep(plain[found.end() + (again.end() if again and re.match(r"(?i)a+r+v", again.group(1)) else 0):])
     words = plain.split()
     for i in range(min(8, len(words))):
         for size in (1, 2):                                # "Arbocks" or "Are walks"
@@ -142,36 +145,45 @@ def load_voice(folder):
     except (OSError, ValueError, KeyError, TypeError): return None
 
 
-def save_voice(folder, rows):
+def load_who(folder, part="who"):
+    """The numbers that describe the user's voice, or with "called", the voice while saying the name. None when there are none."""
+    try:
+        with open(os.path.join(folder, "voice.json"), encoding="utf-8") as f: row = array("f", base64.b64decode(json.load(f)[part]))
+        return row if len(row) == who.SIZE else None
+    except (OSError, ValueError, KeyError, TypeError): return None
+
+
+def save_voice(folder, rows, *voice):
     path = os.path.join(folder, "voice.json")
     if not rows:
         try: os.remove(path)
         except OSError: pass
         return
     os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f: json.dump({k: base64.b64encode(r).decode() for k, r in zip(("clean", "noisy"), rows)}, f)
+    with open(path, "w", encoding="utf-8") as f: json.dump({k: base64.b64encode(r).decode() for k, r in zip(("clean", "noisy", "who", "called"), [*rows] + [v.tobytes() for v in voice if v])}, f)
 
 
 class Takes:
     """Cuts a running recording into the single times the name was said."""
     def __init__(self, rec): self.rec, self.used, self.rows = rec, 0, []
 
-    def look(self):
+    def look(self, least=.3, most=2.2, pause=.5):
         """Call this often. True when one more was heard, "long" when it was more than the name, otherwise None."""
         rec = self.rec
-        if not rec.first or rec.silence() < .5: return None
+        if not rec.first or rec.silence() < pause: return None
         length, data = (rec.last - rec.first) * BLOCK / RATE, list(rec.data)
         cut = b"".join(data[max(self.used, rec.first - 13):rec.last + 13]); self.used = rec.last + 13
         rec.first = rec.heard = rec.run = 0
-        if length < .3: return None                                  # a cough or a click
-        if length > 2.2: return "long"
+        if length < least: return None                                  # a cough or a click
+        if length > most: return "long"
         self.rows.append(cut); return True
 
 
 class Listener:
     """Keeps the microphone open and calls `heard` when the name is said. The same open microphone is then lent to the
     recorder, so not a single word is lost."""
-    def __init__(self, heard, mine=None):
+    def __init__(self, heard, mine=None, owner=None):
+        self.owner = owner                                   # only this voice may wake it
         self.heard, self.ear, self.stream, self.guest = heard, Ear(mine), None, None
         self.on, self.back, self.wait = True, deque(maxlen=int(BACK * RATE / BLOCK)), deque(maxlen=400)
         self.bell, self.beat, self.calm, self.fast, self.works = threading.Event(), 0, 0, True, False
@@ -191,6 +203,12 @@ class Listener:
         past = list(self.back)[-int(seconds * RATE / BLOCK):]
         recorder.borrow(past, self.give_back); self.guest = recorder
         return True
+
+    def allowed(self):
+        """True when the name was said by the user, or when nobody recorded a voice."""
+        if not self.owner: return True
+        one = who.model.print(who.trimmed(b"".join(list(self.back)[-int(1.5 * RATE / BLOCK):])))
+        return one is None or who.like(one, self.owner) >= .44
 
     def give_back(self): self.guest = None; self.wait.clear(); self.calm = -1
 
@@ -227,5 +245,5 @@ class Listener:
                     while quiet: hit = self.ear.hears(quiet.popleft()) or hit
                     if self.ear.hears(now) or hit:
                         how = self.ear.how; self.ear.reset(); piece = b""
-                        if not locked(): self.heard(how)
+                        if not locked() and self.allowed(): self.heard(how)
         self.close()

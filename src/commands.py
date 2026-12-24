@@ -197,6 +197,7 @@ def label(t):
         words_, n = m.group("what").split(), 0
         if len(words_) > 1 and words_[0] in ORDER: n = ORDER[words_.pop(0)]
         words_ = [x for x in words_ if x not in ("the", "ye", "is", "wala", "wale", "wali", "zara", "please", "bhai", "arvox", "ko")]
+        if re.search(r"\b(kab|kya|kyu\w*|kaise|kahan|kaun|hai|hain|he|tha|thi|hoga|hogi|raha|rahi|rahe|gaya|gayi|main|mera|meri|tera|tumne|maine|kal)\b", " ".join(words_)): return None         # "press conference kab hai"
         if words_ and words_ not in (["yahan"], ["here"], ["button"], ["enter"]): return ("tap", " ".join(words_), n)
     return None
 
@@ -244,10 +245,10 @@ KEYS = [(r"(ise |isko |ye |this |selected )?(ko )?(copy)" + DO_IT, "copy"), (r"(
         (r"(select all|sab select|sabko select|sab kuch select|saari files select|saare files select)" + DO_IT, "all"), (r"(ek )?(folder )?(upar|oopar) (wale |ke )?(folder )(me |mein |pe )?(jao|chalo)|(go )?up one folder|parent folder( kholo)?", "up")]
 
 
-THEN = r"(?:\b(?:aur (?:phir|fir|uske baad|haan)|and then|and also|uske baad|uske bad|iske baad|iske bad|aur|and|then|phir se(?! )|phir|fir|also)\b|\|)"
+THEN = r"(?:\b(?:aur (?:phir|fir|uske baad|haan)|and then|and also|uske baad|uske bad|iske baad|iske bad|aur|and|then|phir se(?! )|phir|fir|also|(?<=karo )or(?= )|(?<=kar )or(?= )|(?<=kro )or(?= )|(?<=do )or(?= ))\b|\|)"
 APPS = {"chrome", "google chrome", "edge", "microsoft edge", "firefox", "brave", "whatsapp", "telegram", "discord", "spotify", "notepad", "calculator", "paint", "word", "excel", "powerpoint", "outlook", "teams", "zoom", "vlc", "steam",
         "settings", "camera", "calendar", "photos", "file explorer", "explorer", "task manager", "vs code", "visual studio code", "cursor", "obs", "slack", "notion", "figma", "canva", "terminal"}
-ON_IT = r"(?: (?:kar|karo|kardo|karde|kr|kro|krdo|krde|kar do|do|de|dena|karna|krna|please|bhai|zara|jara|na))*"
+ON_IT = r"(?: (?:kar|karo|kardo|karde|kr|kro|krdo|krde|kar do|do|de|dena|karna|krna|please|bhai|yaar|zara|jara|na))*"
 WINDOW = [("close", r"(?:band|close|exit|quit|bandh)"), ("min", r"(?:minimi[sz]e|chhota|chhoti|chota|choti|neeche)"), ("max", r"(?:maximi[sz]e|bada|badi)"), ("restore", r"restore"),
           ("app", r"(?:open|launch|start|chalu|khol|kholo|kholna|khol do|kholdo|khol de)")]
 VIDEO = r"(?:(?:youtube|yt)(?: (?:ka|ki|ke|pe|par|pr|me|mein|wala|wali|wale))?(?: (?:jo|chal|raha|rahi|hai|he|wo|woh|vo|ye|us|usko|use))* )?(?:(?:the|ye|is|wo|jo) )*(?:(?:video|gaana|gana|song|music|movie|film)(?: (?:jo|chal|raha|rahi|hai|he|wo|woh|vo|us|usko|use))* )?(?:ko )?"
@@ -266,6 +267,14 @@ def known_app(name):
 
 def one(t):
     """A single plain command as a step, or None. Only for words that leave no doubt."""
+    t = re.sub(r"^(?:(?:bhai|bro|please|zara|jara|arvox) )+(?=\S)", "", t)
+    if re.fullmatch(r"(?:sound|awaaz|awaj|volume)(?: ko)? (?:band|off|mute|bandh)" + ON_IT, t): return ("media", "mute", 0)
+    if re.fullmatch(r"(?:video|gaana|gana|song|music|movie)(?: ko)? (?:band|play|start|chala|chalao|chalu|resume)" + ON_IT, t): return ("media", "pause", 0)
+    if re.fullmatch(r"(?:wapas|vapas|vaapas|piche|peeche)(?: (?:jao|chalo|ja|aao|ao))" + ON_IT, t): return ("tab", "back", 0)
+    if re.fullmatch(r"(?:page (?:ke|ka|ki) )?(?:sabse|ekdum|bilkul) (?:upar|oopar)(?: (?:jao|chalo|scroll|le chalo))" + ON_IT, t): return ("scroll", "top", 0)
+    if re.fullmatch(r"(?:page (?:ke|ka|ki) )?(?:(?:sabse|ekdum|bilkul) (?:neeche|niche)|(?:end|bottom|last)(?: tak| me| mein| pe)?)(?: (?:jao|chalo|scroll|le chalo))" + ON_IT, t): return ("scroll", "bottom", 0)
+    if re.fullmatch(r"(?:(?:thoda|thoda sa|aur|page) )*(?:neeche|niche)(?: (?:jao|chalo|scroll))" + ON_IT, t): return ("scroll", "down", 0)
+    if re.fullmatch(r"(?:(?:thoda|thoda sa|aur|page) )*(?:upar|oopar)(?: (?:jao|chalo|scroll))" + ON_IT, t): return ("scroll", "up", 0)
     for do, verb in WINDOW:
         m = re.fullmatch(rf"(?P<a>.+?) {verb}{ON_IT}", t) or re.fullmatch(rf"(?:please )?{verb}(?: (?:kar|karo|kro|do|the))* (?P<a>.+?)", t)
         name = m and (known_app(m.group("a")) or (do != "app" and {"youtube": "YouTube", "yt": "YouTube", "gmail": "Gmail", "github": "GitHub", "instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "chatgpt": "ChatGPT"}.get(m.group("a").replace(" ko", "").strip())))
@@ -279,6 +288,8 @@ def several(raw):
     """Two or more plain commands in one sentence. None when a part is not clear, because then the AI reads all of it."""
     parts = [simple(x) for x in re.split(r"[,;.|\u0964]+", romanize(raw))]
     parts = [" ".join(x.split()) for p in parts for x in re.split(THEN, p) if x.strip()]
+    parts = [re.sub(r"^(?:pehle|first|sabse pehle) (?=\S+ \S)", "", p) for p in parts]
+    parts = [x for p in parts for x in ([p[:len(p) // 2]] * 2 if len(p) > 11 and p[:len(p) // 2] == p[len(p) // 2 + 1:] else [p])]             # "close tab close tab"
     if not 1 < len(parts) < 7: return None
     out, names = [], []
     for p in parts:
@@ -409,7 +420,7 @@ def prepare(router, order, raw, where="", fast=True):
             note = {"app": "Opening " + what, "write": "Written", "close": "Closing " + (what or "window"), "min": "Minimized", "max": "Maximized",
                     "restore": "Restored", "scroll": "Scrolling", "tap": "Pressed " + what,
                     "key": {"copy": "Copied", "paste": "Pasted", "cut": "Cut", "all": "All selected"}.get(what, "Up one folder"),
-                    "media": {"next": "Next", "previous": "Previous", "mute": "Mute", "louder": "Volume up", "quieter": "Volume down"}.get(what, "Play or pause"), "tab": {"new": "New tab", "close": "Tab closed", "bookmark": "Bookmarked", "back": "Back", "forward": "Forward", "refresh": "Refreshed"}.get(what, "Switching tab")}[do]
+                    "media": {"next": "Next", "previous": "Previous", "mute": "Mute", "louder": "Volume up", "quieter": "Volume down"}.get(what, "Play or pause"), "numbers": "Numbers", "mark": "Marked", "clear": "Cleared", "step": "Next step", "tab": {"new": "New tab", "close": "Tab closed", "bookmark": "Bookmarked", "back": "Back", "forward": "Forward", "refresh": "Refreshed"}.get(what, "Switching tab")}[do]
         notes.append(note)
     if not ready: raise Problem("Not a command", "bad")
     return ready, " \u2192 ".join(notes)[:70]

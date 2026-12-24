@@ -16,11 +16,14 @@ WORDS = dict(p.split("=") for p in """में=mein मैं=main नहीं
 क्यूं=kyun बहुत=bahut कुछ=kuch भाई=bhai कोई=koi हुआ=hua हुई=hui हुए=hue आप=aap अब=ab सब=sab जो=jo दूँ=du दूं=du करूँ=karu करूं=karu
 बोलूँ=bolu लूँ=lu लूं=lu पाऊंगा=paunga पाऊँगा=paunga आऊंगा=aunga आऊँगा=aunga जाऊंगा=jaunga जाऊँगा=jaunga करूंगा=karunga करूँगा=karunga
 दूंगा=dunga दूँगा=dunga बजे=baje आओ=aao जाओ=jao बताओ=batao इंग्लिश=English हिंदी=Hindi हिन्दी=Hindi हिंग्लिश=Hinglish फाइल=file
-मैसेज=message ईमेल=email प्रोजेक्ट=project टाइम=time सर=sir मैम=ma'am हेलो=hello हैलो=hello प्लीज=please प्लीज़=please ओके=ok""".split())
+मैसेज=message ईमेल=email प्रोजेक्ट=project टाइम=time सर=sir मैम=ma'am हेलो=hello हैलो=hello प्लीज=please प्लीज़=please ओके=ok
+रिज्यूमे=resume रेज्यूमे=resume रिज़्यूमे=resume इनवॉइस=invoice रिपोर्ट=report फोटो=photo वीडियो=video नोट्स=notes फोल्डर=folder स्क्रीनशॉट=screenshot बायोडाटा=biodata असाइनमेंट=assignment ॐ=Om""".split())
 
 
 def word(w):
-    if w in WORDS: return WORDS[w]
+    w = w.replace("\u0950", "ॐ")
+    known = WORDS.get(w) or WORDS.get(w.replace("\u093c", ""))              # with or without the dot under a letter
+    if known: return known
     units, i = [], 0                                          # [consonant, vowel, nasal]; vowel None = the unwritten "a"
     while i < len(w):
         c = w[i]; i += 1

@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.9.2
+- Listens only to your voice. Read ten short lines once
+- Other people and the TV cannot wake it or write with it
+- Your voice is checked on your PC before anything is sent
+- Switch it off in Preferences when somebody else needs it
+- Fixed: "Show numbers" by voice, and files with Hindi names
+- Understands more commands at once, like "neeche jao" or "gaana band karo"
+
 ## 0.9.1
 - Teach "Hey Arvox" your voice: say it five times
 - Two things at once: "Pause the video and close Chrome"

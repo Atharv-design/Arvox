@@ -44,7 +44,7 @@ class Lent:
 class Recorder:
     def __init__(self):
         self.level, self.speaking, self.live, self.closing = 0.0, False, False, None
-        self.fast = sys.platform == "win32"
+        self.fast = sys.platform == "win32"; self.guard, self.stranger, self.refused = None, False, False
 
     def clear(self):
         self.data, self.heard, self.first, self.last, self.floor = [], 0, 0, 0, None
@@ -107,7 +107,14 @@ class Recorder:
         """Seconds since the last voice."""
         return (len(self.data) - self.last) * BLOCK / RATE
 
-    def so_far(self): return louder(b"".join(list(self.data)))
+    def mine(self, data, loud):
+        """Leaves out what other people said. None when the user did not speak at all."""
+        if not self.guard: return data
+        drop = self.guard.judge(data, loud)
+        if drop is None: return None
+        return [b for i, b in enumerate(data) if not any(a <= i < z for a, z in drop)] if drop else data
+
+    def so_far(self): data = list(self.data); kept = self.mine(data, self.loud); self.stranger = kept is None; return louder(b"".join(kept or []))
 
     def finish_word(self, limit=.2):
         """Keeps the last syllable when the key is let go early. Returns at once if the voice already stopped."""
@@ -116,7 +123,7 @@ class Recorder:
 
     def stop(self):
         """Hands over the sound at once. Closing the microphone takes Windows a moment, so that happens on the side."""
-        stream, data, heard = self.stream, self.data, self.heard
+        stream, data, heard, loud = self.stream, self.data, self.heard, self.loud; self.refused = False
         self.data = []
 
         def close():
@@ -125,7 +132,9 @@ class Recorder:
         self.closing = threading.Thread(target=close); self.closing.start()
         self.level, self.speaking, self.live = 0.0, False, False
         first = max(0, (self.first or 0) - 12); last = self.last + 12       # silence at the ends only invites guesses
-        return louder(b"".join(data[first:last] if heard else data)), heard >= 7 and self.last > 0                  # at least 0.2 seconds of voice
+        spoke = heard >= 7 and self.last > 0
+        if spoke: data, loud = [bytes(BLOCK * 2)] * first + data[first:last], [0] * first + loud[first:last]; kept = self.mine(data, loud); self.refused = kept is None; data = kept[first:] if kept else []; first, last = 0, len(data)
+        return louder(b"".join(data[first:last] if heard else data)), spoke                  # at least 0.2 seconds of voice
 
 
 def louder(pcm):

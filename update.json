@@ -1,10 +1,10 @@
 {
- "version": "0.9.1",
- "size": 25433503,
- "sha256": "57ce165c58977d62228848866a13cc1ac6009f53ac409fbae4c3c669575fdcc0",
+ "version": "0.9.2",
+ "size": 34696863,
+ "sha256": "160e96b50fed8fa9f195fd0a53e1a35d4557ad78b63fe336a7bb2b9aec681228",
  "news": [
-  "Teach \"Hey Arvox\" your voice: say it five times",
-  "Two things at once: \"Pause the video and close Chrome\"",
-  "Faster: a slow AI no longer keeps you waiting"
+  "Listens only to your voice. Read ten short lines once",
+  "Other people and the TV cannot wake it or write with it",
+  "Your voice is checked on your PC before anything is sent"
  ]
 }

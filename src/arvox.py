@@ -31,6 +31,7 @@ import shortcut
 import suggest
 import update
 import wake
+import who
 import wishes
 from ai import PROVIDERS, Problem, Router, nice, plenty
 from mic import Recorder
@@ -53,7 +54,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": []}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "voice_asked": False}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -599,7 +600,7 @@ class Window(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.check_id, self.mic_test, self.takes = 0, None, None
+        self.check_id, self.mic_test, self.takes, self.got = 0, None, None, []
         self.teach_clock = QTimer(self); self.teach_clock.timeout.connect(self.teach_step)
         self.setWindowTitle(APP); self.setStyleSheet(f"Window {{ background: {CREAM}; }}")
         self.setAttribute(Qt.WA_StyledBackground)
@@ -614,7 +615,7 @@ class Window(QWidget):
         self.tabs = Chips(TABS, "Set up", self.show_tab, 12); self.tabs.setFixedWidth(288)
         top.addWidget(self.tabs); out.addLayout(top)
         self.pages = QStackedWidget(); out.addWidget(self.pages)
-        self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.do_page()); self.pages.addWidget(self.prefs_page()); self.pages.addWidget(self.about_page())
+        self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.do_page()); self.pages.addWidget(self.prefs_page()); self.pages.addWidget(self.about_page()); self.pages.addWidget(self.voice_page()); self.show_voice()
         self.main = MainButton("Done", self.main_clicked); out.addWidget(self.main)
         row = QHBoxLayout(); row.setContentsMargins(4, 0, 4, 0)
         star = self.star = button("\u2605  Star on GitHub", "link", lambda: webbrowser.open(GITHUB)); star.setToolTip(GITHUB)
@@ -689,8 +690,8 @@ class Window(QWidget):
     # -- page 3
     def prefs_page(self):
         cfg, app = self.app.cfg, self.app
-        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(10)
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(9)
+        c = Card(7)
         row = QHBoxLayout(); row.addWidget(label("Shortcut", 14, 600)); row.addStretch()
         self.hot = label(cfg["hotkey"], 14, 800); row.addWidget(self.hot)
         self.change = button("Change", "soft", self.catch_key); row.addWidget(self.change); c.box.addLayout(row)
@@ -701,9 +702,12 @@ class Window(QWidget):
         row.addWidget(lang); c.box.addLayout(row)
         row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0)
         words.addWidget(label("Say \u201cHey Arvox\u201d to start", 14, 600))
-        self.hey_text = label("", 12, 400, SOFT); words.addWidget(self.hey_text); row.addLayout(words, 1)
-        self.teach = button("", "soft", self.teach_voice, 12); row.addWidget(self.teach)
-        self.hey_switch = Switch(cfg["hey"], "Say Hey Arvox to start", app.set_hey); row.addWidget(self.hey_switch); c.box.addLayout(row)
+        words.addWidget(label("The mic stays on. Only this PC listens for the name.", 12, 400, SOFT)); row.addLayout(words, 1)
+        row.addWidget(Switch(cfg["hey"], "Say Hey Arvox to start", app.set_hey)); c.box.addLayout(row)
+        row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Listen only to my voice", 14, 600))
+        self.me_text = label("", 12, 400, SOFT); words.addWidget(self.me_text); row.addLayout(words, 1)
+        self.me_btn = button("", "soft", self.open_voice, 12); row.addWidget(self.me_btn)
+        self.me_switch = Switch(cfg["only_me"] and app.owner is not None, "Listen only to my voice", app.use_voice); row.addWidget(self.me_switch); c.box.addLayout(row)
         col.addWidget(c)
 
         c = Card(10); row = QHBoxLayout(); row.addWidget(label("Writing style", 14, 600)); row.addStretch()
@@ -720,37 +724,57 @@ class Window(QWidget):
                 ("Start with Windows", starts_with_windows(), lambda v: starts_with_windows(v))]:
             row = QHBoxLayout(); row.addWidget(label(text, 14, 400)); row.addStretch()
             row.addWidget(Switch(on, text, change)); c.box.addLayout(row)
-        col.addWidget(c)
-
-        c = Card(8); row = QHBoxLayout(); row.setSpacing(10)
+        row = QHBoxLayout(); row.setSpacing(10)
         words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Update notifications", 14, 600))
         self.news_text = label("Get a popup when new features are out.", 12, 400, SOFT); words.addWidget(self.news_text)
         row.addLayout(words, 1)
         self.look = button("Check now", "soft", lambda: app.look_for_update(True), 12); row.addWidget(self.look)
         row.addWidget(Switch(cfg["notify"], "Update notifications", lambda v: app.put(notify=v)))
         c.box.addLayout(row); col.addWidget(c); col.addStretch()
-        self.style_hint(cfg["style"]); self.show_voice()
+        self.style_hint(cfg["style"])
         return page
 
-    # -- learning the voice
-    TIMES = 5
+    # -- the user's voice
+    def voice_page(self):
+        """Reads a few lines with the user. Afterwards Arvox wakes up for and writes for this voice only."""
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
+        c = Card(10); c.box.addWidget(label("Your voice", 16, 800))
+        c.box.addWidget(label("Read each line the way you normally talk. After that, Arvox listens only to you.", 13, 400, SOFT, True)); col.addWidget(c)
+        c = Card(14); self.line_no = label("", 13, 600, SOFT); c.box.addWidget(self.line_no)
+        self.line = label("", 20, 800, INK, True); self.line.setMinimumHeight(118); self.line.setAlignment(Qt.AlignLeft | Qt.AlignVCenter); c.box.addWidget(self.line)
+        row = QHBoxLayout(); self.ear_wave = Logo(34, tile=False); self.ear_wave.wave = [.06] * 5; row.addWidget(self.ear_wave)
+        self.line_text = label("", 13, 400, SOFT, True); row.addWidget(self.line_text, 1); c.box.addLayout(row); col.addWidget(c)
+        c = Card(8); c.box.addWidget(label("Your voice stays on this PC as a list of numbers. The recordings are deleted. This keeps other people out, but it is not a lock.", 12, 400, SOFT, True))
+        row = QHBoxLayout(); self.teach = button("Start", "soft", self.teach_voice, 14, 800); row.addWidget(self.teach); row.addStretch()
+        self.forget = button("Forget my voice", "link", self.forget_voice, 12); row.addWidget(self.forget); c.box.addLayout(row); col.addWidget(c)
+        col.addStretch(); return page
+
+    def lines(self): return ["Hey Arvox"] * 5 + (READ_EN if self.app.cfg["language"] == "English" else READ)
 
     def show_voice(self, text=""):
-        known = self.app.voice is not None
-        self.hey_text.setText(text or ("The mic stays on. Only this PC listens." if known else "The mic stays on. Teach it your voice first."))
-        self.teach.setText("Cancel" if self.takes else "Forget" if known else "Teach")
+        """Keeps the voice page and its row in Preferences in step."""
+        known, all_, n = self.app.owner is not None, self.lines(), len(self.got)
+        self.me_text.setText("Others cannot wake it or write with it." if known else "Read a few lines once. It takes a minute.")
+        self.me_btn.setText("Record again" if known else "Record"); self.me_switch.setEnabled(known)
+        self.me_switch.blockSignals(True); self.me_switch.setChecked(known and self.app.cfg["only_me"]); self.me_switch.set_at(float(self.me_switch.isChecked())); self.me_switch.blockSignals(False)
+        self.forget.setVisible(known and not self.takes); self.teach.setText("Stop" if self.takes else "Start again" if known else "Start")
+        if self.takes: self.line_no.setText(f"{n + 1} of {len(all_)}"); self.line.setText(all_[n]); self.line_text.setText(text or ("Say it, then pause." if n < 5 else "Read it aloud."))
+        else: self.line_no.setText(""); self.line.setText("Arvox knows your voice." if known else "Five times the name, then five lines."); self.line_text.setText(text or ("Only you can use it now." if known and self.app.cfg["only_me"] else ""))
+
+    def open_voice(self):
+        self.pages.setCurrentIndex(len(TABS)); self.tabs.paint(""); self.got = []; self.app.put(voice_asked=True); self.show_voice()
+
+    def forget_voice(self): self.app.learned(None); self.show_voice("Forgotten.")
 
     def teach_voice(self):
         if self.takes: self.end_teaching(); self.show_voice(); return
-        if self.app.voice is not None: self.app.learned(None); self.show_voice(); return
         if self.mic_test or self.app.state in ("held", "work"): return
         if mic_blocked(): self.show_voice("Allow the microphone in Windows first."); return
         rec = Recorder()
         try:
             if not (self.app.ears and self.app.ears.lend(rec, .1)): rec.start()
         except Exception: self.show_voice("The microphone did not open."); return
-        self.takes = wake.Takes(rec); self.teach_until = time.time() + 40; self.show_voice(f"Say \u201cHey Arvox\u201d. 1 of {self.TIMES}")
-        self.teach_clock.start(60)
+        self.takes, self.got, self.teach_until = wake.Takes(rec), [], time.time() + 45; self.show_voice(); self.teach_clock.start(50)
 
     def end_teaching(self):
         self.teach_clock.stop(); takes, self.takes = self.takes, None
@@ -760,23 +784,41 @@ class Window(QWidget):
         return takes
 
     def teach_step(self):
-        new, n = self.takes.look(), len(self.takes.rows)
-        if new == "long": self.show_voice(f"Only \u201cHey Arvox\u201d, then a pause. {n + 1} of {self.TIMES}")
-        elif new and n < self.TIMES: self.show_voice(f"Good. Again, {n + 1} of {self.TIMES}")
-        elif new:
-            rows = self.end_teaching().rows; self.show_voice("Learning..."); self.teach.setEnabled(False)
+        rec, n, t = self.takes.rec, len(self.got), time.time()
+        for i in range(5):
+            goal = max(.3, rec.level) * (.45 + .55 * abs(math.sin(t * (6 + i % 3 * 1.7) + i * 1.3))) if rec.speaking else .06
+            self.ear_wave.wave[i] += (goal - self.ear_wave.wave[i]) * .4
+        self.ear_wave.update()
+        new = self.takes.look() if n < 5 else self.takes.look(1.1, 14, .9)
+        if new == "long": self.show_voice("Only the name, then a pause."); return
+        if not new:
+            if t > self.teach_until: self.end_teaching(); self.show_voice("I could not hear you. Try once more.")
+            return
+        self.teach_until = t + 45; raw = self.takes.rows[-1]
+        if n >= 5:
+            one = who.model.print(who.trimmed(raw)); before = [v for v, _ in self.got[5:]]
+            if one is None: self.end_teaching(); self.show_voice("This PC cannot run the voice check."); return
+            if before and who.like(one, who.average(before)) < .4: self.show_voice("That sounded different. Read it once more."); return
+            self.got.append((one, raw))
+        else: self.got.append((None, raw))
+        if len(self.got) < len(self.lines()): self.show_voice("Good. Next one."); return
+        got = self.got; self.end_teaching(); self.got = []; self.show_voice("Learning..."); self.teach.setEnabled(False)
 
-            def run():
-                try: found = wake.learn(rows)
-                except Exception: log_error(sys.exc_info()); found = None
-                self.app.events.put(("call", lambda: done(found)))
+        def run():
+            try:
+                name = wake.learn([raw for _, raw in got[:5]]); mine = who.average([v for v, _ in got[5:]])
+                said = who.model.print(b"".join(who.trimmed(raw) for _, raw in got[:5]))                       # the name must be the same person too
+                if said and who.like(said, mine) < .34: name = "other"
+                prints = [p for p in (who.model.print(who.trimmed(raw)) for _, raw in got[:5]) if p]; called = who.calling([v for v, _ in got[5:]], prints)
+            except Exception: log_error(sys.exc_info()); name, mine, called = None, None, None
+            self.app.events.put(("call", lambda: done(name, mine, called)))
 
-            def done(found):
-                self.teach.setEnabled(True)
-                if found: self.app.learned(found); self.hey_switch.blockSignals(True); self.hey_switch.setChecked(True); self.hey_switch.set_at(1.0); self.hey_switch.blockSignals(False); self.show_voice()
-                else: self.show_voice("Those did not sound alike. Try once more.")
-            threading.Thread(target=run, daemon=True).start()
-        elif time.time() > self.teach_until: self.end_teaching(); self.show_voice("I could not hear you. Try once more.")
+        def done(name, mine, called):
+            self.teach.setEnabled(True)
+            if name == "other": self.show_voice("The name and the lines sounded like two people. Try once more."); return
+            if not name: self.show_voice("The five names did not sound alike. Try once more."); return
+            self.app.learned(name, mine, called); self.show_voice()
+        threading.Thread(target=run, daemon=True).start()
 
     # -- page 4
     def about_page(self):
@@ -840,6 +882,7 @@ class Window(QWidget):
 
     # -- behaviour
     def show_tab(self, name):
+        if self.takes: self.end_teaching(); self.show_voice()
         self.pages.setCurrentIndex(TABS.index(name)); self.end_catch(); self.refresh()
         self.star.setVisible(name != "About")                 # that page has its own star button
         page = self.pages.currentWidget(); fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
@@ -1019,6 +1062,7 @@ class Window(QWidget):
 
     def closeEvent(self, e):
         self.end_catch(); self.stop_mic(); self.app.pill.place(); e.accept()
+        if self.takes: self.end_teaching(); self.show_voice()
 
 
 # ---------------------------------------------------------------- the app
@@ -1198,13 +1242,22 @@ class Early:
 
 
 
+# Read once, so that Arvox learns the voice in both languages.
+READ = ["Aaj mausam accha hai, chalo thodi der bahar ghoomne chalte hain.", "Please open my email and read the first message to me.",
+        "Kal subah das baje meeting hai, mujhe time pe yaad dila dena.", "My voice is my own, and Arvox should listen only to me.",
+        "Main jo bhi bolta hoon, wo saaf aur jaldi likha jana chahiye."]
+READ_EN = ["The weather is lovely today, so let us go for a short walk outside.", "Please open my email and read the first message to me.",
+           "The meeting starts at ten tomorrow morning, so remind me on time.", "My voice is my own, and Arvox should listen only to me.",
+           "Whatever I say should be written down clearly and quickly."]
+
+
 class Arvox:
     def __init__(self, qt, server=None, quiet=False):
         self.qt, self.server, self.cfg = qt, server, load_config()
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
-        self.ears, self.hands, self.asked, self.told, self.certain, self.woke, self.voice = None, False, 0, 0, True, 0, wake.load_voice(FOLDER)
+        self.ears, self.hands, self.asked, self.told, self.certain, self.woke, self.voice = None, False, 0, 0, True, 0, wake.load_voice(FOLDER); self.owner, self.called, self.refusals = wake.load_who(FOLDER), wake.load_who(FOLDER, "called"), 0
         self.window, self.spot, self.said = None, screen.Spot(False), ""
         self.turn, self.halt, self.early, self.used, self.no_early = 0, -1, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
@@ -1249,6 +1302,7 @@ class Arvox:
         self.window.load_provider(); self.window.refresh()
         if time.time() - self.looked > 60: self.look_for_update()
         self.window.show(); self.window.raise_(); self.window.activateWindow()
+        if self.cfg["mic_ok"] and providers(self.cfg) and not self.owner and not self.cfg["voice_asked"]: self.window.open_voice()       # once, after the first set up
         QTimer.singleShot(250, self.make_room)
 
     def make_room(self):
@@ -1261,17 +1315,22 @@ class Arvox:
         """Starts or stops waiting for "Hey Arvox"."""
         if self.ears: self.ears.stop(); self.ears = None
         if on:
-            try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)), self.voice)
+            try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)), self.voice, self.called if self.cfg["only_me"] else None)
             except OSError: log_error(sys.exc_info())
         self.put(hey=on)
         if self.window: self.window.refresh()
 
-    def learned(self, voice):
-        """Keeps or forgets how the user says the name, and starts to listen that way."""
-        self.voice = voice
-        try: wake.save_voice(FOLDER, voice)
+    def learned(self, voice, owner=None, called=None):
+        """Keeps or forgets the user's voice and how they say the name, and starts to listen that way."""
+        self.voice, self.owner, self.called = voice, owner, called
+        try: wake.save_voice(FOLDER, voice, owner, called)
         except OSError: log_error(sys.exc_info())
-        if voice or self.ears: self.set_hey(True)
+        if self.ears: self.set_hey(True)
+
+    def use_voice(self, on):
+        """Listens only to the user's voice, or to everybody."""
+        self.put(only_me=on)
+        if self.ears: self.set_hey(True)
 
     def quit(self):
         self.keys.stop()
@@ -1383,6 +1442,7 @@ class Arvox:
         self.turn += 1; self.early = None; self.hands = hands
         # A name that was heard clearly shows at once. A doubtful one is only a small light until the words prove it.
         self.certain = not hands or how > wake.CERTAIN or providers(self.cfg)[0] not in FREE; self.woke = round(how, 2) if hands else 0
+        self.rec.guard = who.Guard(self.owner) if self.owner and self.cfg["only_me"] else None
         self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
 
@@ -1393,8 +1453,17 @@ class Arvox:
         except Exception: self.fail = Problem("Mic is off"); self.hands = False; return
         self.mic_time = time.time() - t
         if self.hands: threading.Thread(target=self.wait_for_end, args=(turn,), daemon=True).start()
+        if self.rec.guard: threading.Thread(target=self.know, args=(turn,), daemon=True).start()
         if (providers(cfg) or [""])[0] in FREE:
             threading.Thread(target=self.work_ahead, args=(cfg, turn), daemon=True).start()
+
+    def know(self, turn):
+        """Checks whose voice it is while the user is still talking, so that nothing has to wait for it later."""
+        rec, guard = self.rec, self.rec.guard
+        while self.turn == turn and self.state == "held":
+            try: guard.judge(rec.data, rec.loud, False)
+            except Exception: log_error(sys.exc_info()); return
+            time.sleep(.15)
 
     def wait_for_end(self, turn):
         """After "Hey Arvox" there is no key to let go, so the end of the speech is noticed instead. A finished command
@@ -1440,7 +1509,9 @@ class Arvox:
             if not who or not plenty(model, 20 if self.hands else 40) or not self.allowed("listen", 6 if who in ("Groq", "NVIDIA") else 4): continue
             seen, t = rec.heard, time.time()
             pcm = rec.so_far()
+            if rec.stranger and not self.hands: continue                       # somebody else so far. Nothing is sent
             job = self.early = Early(seen)
+            if rec.stranger: job.other = True; job.done.set(); continue
             try:
                 raw, job.who = self.text_of(cfg, order, pcm, self.hands)
                 job.raw, job.other = raw or "", raw is None
@@ -1562,6 +1633,11 @@ class Arvox:
             if keep: self.rec.finish_word()
             pcm, spoke = self.rec.stop()
             if not keep: return
+            if self.rec.refused:
+                self.refusals += 1; self.note_speed(voice=max(0, self.rec.guard.best), let_in=0)
+                if self.hands: self.events.put(("quiet", None)); return
+                raise Problem("Not your voice?  Record it again in Preferences" if self.refusals % 3 == 0 else "That is not your voice", "voice")
+            self.refusals = 0
             if not spoke: self.events.put(("quiet", None)); return
             job = self.early
             if job and self.rec.heard <= job.heard + 1: job.wanted = True; job.done.wait()

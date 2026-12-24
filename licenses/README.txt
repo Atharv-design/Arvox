@@ -8,3 +8,5 @@ grpcio, requests, keyring, pynput (LGPL v3), sounddevice with PortAudio, cffi, c
 The "Hey Arvox" listener contains Google's speech embedding model (Apache License 2.0, https://www.kaggle.com/models/google/speech-embedding),
 converted to C. The part that knows the name was trained for Arvox with computer-made voices (Piper) and public recordings.
 Licence texts are in runtime\Lib\site-packages\*.dist-info. The Nunito font is under the SIL Open Font Licence.
+The voice check contains CAM++ from 3D-Speaker (Apache License 2.0, https://github.com/modelscope/3D-Speaker), with its numbers stored in 8 bits,
+and ONNX Runtime by Microsoft (MIT licence, ONNXRuntime-MIT.txt). Arvox was tuned with the AudioMNIST recordings (MIT licence), which are not included.
