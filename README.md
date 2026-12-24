@@ -81,7 +81,7 @@ The little pill at the bottom of your screen is Arvox.
 
 Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox works out whether to write or to act.
 
-**Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". It listens until you finish, and the key keeps working too.
+**Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". Two seconds after your last word it stops by itself. To stop sooner, click the button beside the waves, or press **Esc** to drop it. The key keeps working too.
 
 - **Cursor in a text box?** Arvox writes. A clear command like *"Chrome kholo"* still works.
 - **No text box?** Say what you want and it happens.
@@ -104,6 +104,19 @@ Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox w
 | *"Show numbers"*, then *"12"* | Puts a number on everything, for things without a name |
 | *"Pause karo"*, *"mute"*, *"volume kam karo"* | Controls what is playing |
 | *"Back jao"*, *"refresh karo"* | Moves around in the browser |
+
+**Ask about your screen**
+
+| Say something like | And this happens |
+|---|---|
+| *"Ye page samjhao"*, *"is error ka matlab kya hai"* | A small card explains it, and the lines it used are marked |
+| *"Aaj ka schedule kya hai"*, *"mera order kab aayega"* | Finds it in the window in front of you |
+| *"Ye button kya karta hai"* | Explains what is under your mouse |
+| *"Dark mode kahan hai"* | Draws a circle around it. If it is hidden, Arvox shows the way |
+| *"Excel me chart kaise banate hain"* | Guides you one step at a time. Do the step, and the next one comes |
+| *"Submit button pe note likho check this first"*, *"is pe arrow lagao"* | Draws on your screen. *"Saare marks hatao"* or **Esc** clears it |
+
+Here Arvox only points and explains. It presses nothing.
 
 **And your files**
 
@@ -163,6 +176,7 @@ Open **Preferences** to:
 | You see | Do this |
 |---|---|
 | **Music sounds dull with Bluetooth earphones** | Windows lowers their sound while a mic is on. Turn off **Hey Arvox** in Preferences, or use another mic |
+| **"Windows blocked this"** when moving files | Windows' Ransomware protection guards Documents and Pictures. In Windows Security, open Virus & threat protection, then Manage ransomware protection, then Allow an app, and choose Arvox |
 | **Mic is off** | In Windows Settings, open Privacy, then Microphone, and turn on "Let desktop apps access your microphone" |
 | **API key not accepted** | Copy the key again and paste it fresh |
 | **Free limit reached** | Wait a little, or add a key from another provider |
@@ -176,10 +190,11 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 
 ## 🔒 Your privacy
 
-- The mic is on only while you hold the key or test it. If you turn on **Hey Arvox**, it stays on, but your own PC listens for the name. Nothing is saved or sent until it hears "Hey Arvox".
+- The mic is on only while you hold the key or test it. If you turn on **Hey Arvox**, it stays on, but your own PC listens for the name. Nothing is saved or sent until it hears "Hey Arvox" or something very close to it. A small light on the pill shows that the mic is in use, and if the name was not there, the words are dropped.
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
 - To press a button, Arvox reads the names of the buttons in front of you. This happens on your PC, and no picture of your screen is ever made or sent. If your words do not match a button, the names go to your AI provider, which picks one.
+- **Your screen:** when you ask about it, or ask for a guide, the text and button names of the window in front go to your AI provider. Card numbers and what is in password boxes are left out. No picture is made. Do not ask about a window with text you want to keep private.
 - **Files:** Arvox looks up file names on your PC. It never reads or sends what is inside them. Only when you sort a folder *by subject*, the file names in it go to your AI provider.
 - A suggestion you send from **About** opens in your own email app, so you see it before it goes.
 

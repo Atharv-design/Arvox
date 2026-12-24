@@ -24,12 +24,14 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDi
 
 import commands
 import files
+import guide
 import look
 import screen
 import shortcut
 import suggest
 import update
 import wake
+import wishes
 from ai import PROVIDERS, Problem, Router, nice, plenty
 from mic import Recorder
 from roman import romanize
@@ -56,11 +58,11 @@ NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
 SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
-       ("\u201cPlay Kesariya\u201d", "Plays it on YouTube"), ("\u201cSearch Mumbai weather\u201d", "Searches Google"),
+       ("\u201cPlay Kesariya\u201d", "Or \u201cSearch Mumbai weather\u201d"),
        ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also scroll, back, refresh"),
        ("\u201cSkip ad\u201d", "Also pause, mute, volume"),
-       ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, delete"),
-       ("\u201cOrganize Downloads\u201d", "Say \u201cundo\u201d to go back")]
+       ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, organize"),
+       ("\u201cExplain this page\u201d", "Answers from your screen"), ("\u201cWhere is dark mode?\u201d", "Circles it, or guides you")]
 
 
 # ---------------------------------------------------------------- settings
@@ -367,7 +369,7 @@ class Pill(QWidget):
         self.app = app
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setWindowTitle("Arvox pill"); self.setCursor(Qt.PointingHandCursor); self.setFixedSize(380, 70)
-        self.w, self.h, self.grab, self.moved, self.over = 54.0, 26.0, None, False, False
+        self.w, self.h, self.grab, self.moved, self.over, self.hot = 54.0, 26.0, None, False, False, False; self.setMouseTracking(True)
         self.wave, self.heard_at = deque([0.0] * self.BARS, self.BARS), 0
         self.last, self.since = "idle", 0.0
         self.big = QFontMetrics(font(14, 600))
@@ -387,6 +389,8 @@ class Pill(QWidget):
         if e.button() == Qt.LeftButton: self.grab, self.moved = e.position().toPoint(), False
 
     def mouseMoveEvent(self, e):
+        hot = self.on_stop(e.position())
+        if hot != self.hot: self.hot = hot; self.setToolTip("Stop listening" if hot else ""); self.update()
         if self.grab is None: return
         if (e.position().toPoint() - self.grab).manhattanLength() > 5: self.moved = True
         if self.moved: self.move(e.globalPosition().toPoint() - self.grab)
@@ -394,6 +398,7 @@ class Pill(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton: return
         if self.moved: self.app.put(x=self.x(), y=self.y())
+        elif self.on_stop(e.position()): self.app.up(front_window())             # what was said so far is used. Esc drops it
         elif self.app.state == "idle":
             self.app.set_style(STYLES[(STYLES.index(self.app.cfg["style"]) + 1) % 3])
         self.grab = None
@@ -405,6 +410,7 @@ class Pill(QWidget):
     # -- motion
     def scene(self):
         a = self.app
+        if a.state in ("held", "work") and not a.certain: return "idle"
         if a.state == "held": return "wave" if a.rec.live else "wait"
         if a.state == "work": return "clean" if a.heard else "read"
         if a.state == "done": return "words"
@@ -413,7 +419,7 @@ class Pill(QWidget):
     def size_for(self, sc):
         text = {"clean": self.app.heard, "words": self.app.said}.get(sc, self.app.note)
         wide = self.big.horizontalAdvance(text[-80:].replace("\n", " "))
-        return {"idle": (62, 30) if self.over else (54, 26), "wait": (74, 32), "wave": (184, 42), "read": (150, 40),
+        return {"idle": (62, 30) if self.over else (54, 26), "wait": (74, 32), "wave": (222, 42), "read": (150, 40),
                 "clean": (min(340, wide + 44), 40), "words": (min(340, wide + 66), 40)}.get(sc, (min(340, wide + 38), 34))
 
     def moving(self):
@@ -449,7 +455,10 @@ class Pill(QWidget):
         clip = QPainterPath(); clip.addRoundedRect(box.adjusted(1, 1, -1, -1), r, r); p.setClipPath(clip)
         getattr(self, "draw_" + sc, self.draw_note)(p, box, x, y, t, age)
 
-    def draw_idle(self, p, box, x, y, t, age): draw_logo(p, x, y, self.h * .56, LOGO)
+    def draw_idle(self, p, box, x, y, t, age):
+        draw_logo(p, x, y, self.h * .56, LOGO)
+        if self.app.state == "held":                                   # the microphone is in use while the name is checked, and that is never hidden
+            p.setPen(Qt.NoPen); p.setBrush(QColor(CORAL)); p.drawEllipse(QPointF(box.right() - 10, y), 3, 3)
 
     def draw_wait(self, p, box, x, y, t, age):
         p.setPen(Qt.NoPen); p.setBrush(QColor("#CDBFAE"))
@@ -462,11 +471,16 @@ class Pill(QWidget):
         p.drawEllipse(QPointF(box.left() + 18, y), 4, 4)            # recording light
         for i, v in enumerate(self.wave):
             c = QColor(LOGO if v else "#E3CDBB"); half = v * 13
-            p.setPen(QPen(c, 3.4, Qt.SolidLine, Qt.RoundCap)); bx = self.bar_x(x - 5, i)
+            p.setPen(QPen(c, 3.4, Qt.SolidLine, Qt.RoundCap)); bx = self.bar_x(x - 24, i)
             p.drawLine(QPointF(bx, y - half), QPointF(bx, y + half + .01))
         s = int(t - self.app.held_at)
         p.setPen(QColor(SOFT)); p.setFont(font(12, 600))
-        p.drawText(QRectF(box.right() - 40, box.top(), 32, box.height()), Qt.AlignCenter, f"{s // 60}:{s % 60:02d}")
+        p.drawText(QRectF(box.right() - 74, box.top(), 32, box.height()), Qt.AlignCenter, f"{s // 60}:{s % 60:02d}")
+        c = self.stop_at(); p.setPen(Qt.NoPen); p.setBrush(QColor("#A8441A" if self.hot else CORAL)); p.drawEllipse(c, 14, 14)      # the stop button
+        p.setBrush(QColor(CARD)); p.drawRoundedRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), 2.5, 2.5)
+
+    def stop_at(self): return QPointF(self.width() / 2 + self.w / 2 - 21, self.height() / 2)
+    def on_stop(self, spot): c = self.stop_at(); return self.last == "wave" and math.hypot(spot.x() - c.x(), spot.y() - c.y()) < 19
 
     def draw_read(self, p, box, x, y, t, age):
         """A light reads the recorded wave and turns it into lines of text."""
@@ -984,6 +998,120 @@ class Badges(QWidget):
             p.setPen(QColor(CARD)); p.drawText(r, Qt.AlignCenter, str(n))
 
 
+class Stage(QWidget):
+    """A clear sheet over the screen on which circles, arrows and notes are drawn. The mouse goes straight through it."""
+    def __init__(self):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.marks, self.zero, self.ratio, self.until = [], QPointF(), 1.0, 0
+        self.timer = QTimer(self); self.timer.setInterval(33); self.timer.timeout.connect(self.beat)
+
+    def show_marks(self, marks, seconds=0.0):
+        self.marks, self.until = marks, time.time() + seconds if seconds else 0
+        self.settle(); self.timer.start()
+
+    def clear(self): self.marks = []; self.timer.stop(); self.hide()
+
+    def settle(self):
+        """Lies over the monitor where the marks are. Windows counts real pixels, Qt counts scaled ones."""
+        box = next((m.box for m in self.marks if m.box), None)
+        if not box: self.hide(); return
+        x, y, home = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, QApplication.primaryScreen()
+        for s in QApplication.screens():
+            g, k = s.geometry(), s.devicePixelRatio()
+            if g.x() <= x < g.x() + g.width() * k and g.y() <= y < g.y() + g.height() * k: home = s
+        self.zero, self.ratio = home.geometry().topLeft(), home.devicePixelRatio()
+        if self.geometry() != home.geometry(): self.setGeometry(home.geometry())
+        if not self.isVisible(): self.show(); self.raise_()
+        self.update()
+
+    def beat(self):
+        now = time.time()
+        if self.until and now > self.until: self.clear(); return
+        if any(now - m.born < 1.1 for m in self.marks): self.update()             # only while something is being drawn
+
+    def spot(self, m):
+        a, b, c, d = m.box; z, k = self.zero, self.ratio
+        return QRectF((a - z.x()) / k, (b - z.y()) / k, (c - a) / k, (d - b) / k)
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); now, taken = time.time(), []
+        for m in self.marks:
+            if not m.box: continue
+            r, grown = self.spot(m), 1.0 if calm() else min(1.0, (now - m.born) / .55); grown = 1 - (1 - grown) ** 3
+            line = QPainterPath()
+            if m.shape == "box": r = r.adjusted(-5, -4, 5, 4); line.addRoundedRect(r, 7, 7); p.setPen(Qt.NoPen); p.setBrush(QColor(225, 106, 50, int(34 * grown))); p.drawPath(line)
+            elif m.shape == "circle":
+                pad = max(10, min(r.width(), r.height()) * .35)
+                r = r.adjusted(-pad, -pad * .8, pad, pad * .8); line.arcMoveTo(r, 100); line.arcTo(r, 100, -360 * grown - (12 if grown == 1 else 0))
+            elif m.shape == "arrow":
+                right = r.left() < self.width() * .75; tip = QPointF(r.right() + 6 if right else r.left() - 6, r.center().y()); way = 1 if right else -1
+                tail = QPointF(tip.x() + way * 78 * grown, tip.y() + (52 if tip.y() < self.height() * .8 else -52) * grown)
+                line.moveTo(tail); line.quadTo(QPointF(tail.x() - way * 10, tip.y()), tip)
+                line.moveTo(QPointF(tip.x() + way * 13, tip.y() - 9)); line.lineTo(tip); line.lineTo(QPointF(tip.x() + way * 13, tip.y() + 9))
+            p.setBrush(Qt.NoBrush)
+            if m.shape != "note":
+                p.setPen(QPen(QColor(255, 255, 255, 215), 7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); p.drawPath(line)
+                p.setPen(QPen(QColor(LOGO), 3.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); p.drawPath(line)
+            if m.text.strip() and grown > .5: self.note(p, m, r, taken)
+
+    def note(self, p, m, r, taken):
+        """A small label next to the control, on the side where there is room."""
+        f = font(13, 600); fm = QFontMetrics(f); want = fm.boundingRect(0, 0, 230, 400, Qt.TextWordWrap, m.text); w, h = want.width() + 26, want.height() + 16; room = QRectF(6, 6, self.width() - 12, self.height() - 12)
+        for x, y in ((r.center().x() - w / 2, r.bottom() + 10), (r.center().x() - w / 2, r.top() - h - 10), (r.right() + 12, r.center().y() - h / 2), (r.left() - w - 12, r.center().y() - h / 2)):
+            box = QRectF(max(room.left(), min(x, room.right() - w)), y, w, h)
+            if room.contains(box) and not box.intersects(r) and not any(box.intersects(o) for o in taken): break
+        taken.append(box)
+        p.setPen(Qt.NoPen)
+        for i in range(8, 0, -1): p.setBrush(QColor(0, 0, 0, 6)); p.drawRoundedRect(box.adjusted(-i, -i + 3, i, i + 3), 11 + i, 11 + i)
+        p.setBrush(QColor(CARD)); p.setPen(QPen(QColor("#F0B48F"), 1)); p.drawRoundedRect(box, 11, 11)
+        p.setPen(QColor(INK)); p.setFont(f); p.drawText(box.adjusted(13, 8, -11, -7), Qt.TextWordWrap, m.text)
+
+
+class Talk(QWidget):
+    """The card with an answer, or with the next step of a lesson. It never takes the cursor away."""
+    def __init__(self, app):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.app, self.speaking, self.avoid, self.plain = app, False, None, True
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setFixedWidth(424)
+        out = QVBoxLayout(self); out.setContentsMargins(30, 24, 30, 32); out.setSpacing(8)
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(Logo(26)); self.title = label("", 14, 800); row.addWidget(self.title); row.addStretch()
+        self.side = label("", 12, 400, SOFT); row.addWidget(self.side); out.addLayout(row)
+        self.text = label("", 14, 400, INK, True); self.text.setTextFormat(Qt.PlainText); out.addWidget(self.text)
+        self.foot = label("", 11, 400, SOFT, True); out.addWidget(self.foot)
+        row = QHBoxLayout(); row.setSpacing(8); self.a, self.b, self.c = (button("", "soft", f, 13) for f in (self.first, self.second, self.third))
+        for x in (self.a, self.b, self.c): x.setFixedHeight(32); row.addWidget(x, 1)
+        out.addLayout(row); self.kind = ""
+
+    def answer(self, title, text):
+        self.kind = "answer"; self.title.setText(title); self.side.setText(""); self.text.setText(text); self.foot.setText("Read as text from the window in front. No picture was made."); self.foot.setVisible(self.plain)
+        self.a.setText("Listen"); self.b.setText("Copy"); self.c.setText("Close"); self.b.show(); self.appear()
+
+    def step(self, number, text, done=False, busy=False):
+        self.kind = "step"; self.title.setText("Done" if done else f"Step {number}"); self.side.setText("Looking..." if busy else ""); self.text.setText(text); self.foot.setText("Do it, and the next step comes by itself. Or say \u201cnext\u201d."); self.foot.setVisible(not done)
+        self.a.setText("Listen"); self.b.setText("Next"); self.b.setVisible(not done); self.b.setEnabled(not busy); self.c.setText("Close" if done else "Stop"); self.appear()
+
+    def appear(self):
+        self.text.setFixedHeight(self.text.heightForWidth(self.width() - 60)); self.adjustSize(); x, y = Popup.place(self)
+        if self.avoid:                                          # never on top of the thing it talks about
+            area = self.app.pill.screen().availableGeometry(); mine = QRectF(x, y, self.width(), self.height())
+            if mine.intersects(self.avoid):
+                for x, y in ((area.right() - self.width(), area.bottom() - self.height()), (area.left(), area.bottom() - self.height()), (area.right() - self.width(), area.top()), (area.left(), area.top())):
+                    if not QRectF(x, y, self.width(), self.height()).intersects(self.avoid): self.move(x, y); break
+        self.show(); self.raise_()
+
+    def quiet(self): guide.voice.stop(); self.speaking = False; self.a.setText("Listen")
+
+    def first(self):
+        if self.speaking: self.quiet(); return
+        self.speaking = True; self.a.setText("Stop voice"); guide.voice.say(self.text.text(), lambda: self.app.events.put(("call", self.quiet)))
+
+    def second(self): self.app.qt.clipboard().setText(self.text.text()) or self.b.setText("Copied") if self.kind == "answer" else self.app.next_step("the user asked for the next step")
+    def third(self): self.app.clear_stage()
+    def hideEvent(self, _): self.speaking and self.quiet()
+    def paintEvent(self, e): Popup.paintEvent(self, e)
+
+
 class Picker(QWidget):
     """A short list of files with numbers. The user says a number, or clicks a line."""
     def __init__(self, app):
@@ -1017,7 +1145,6 @@ class Early:
         self.plan, self.other = None, False
 
 
-OPEN_END = r"(\b(and|or|but|then|to|the|a|with|because|that|aur|ya|lekin|phir|fir|ki|ke|ka|kyunki|toh|jo|jab|agar|matlab)|[,:])\W*$"      # more is coming
 
 
 class Arvox:
@@ -1026,17 +1153,18 @@ class Arvox:
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
-        self.ears, self.hands, self.asked = None, False, 0
+        self.ears, self.hands, self.asked, self.certain, self.woke = None, False, 0, True, 0
         self.window, self.spot, self.said = None, screen.Spot(False), ""
         self.turn, self.halt, self.early, self.used, self.no_early = 0, -1, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
         self.router = Router(FOLDER, get_key, lambda: self.cfg["custom_url"],
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
         self.keys_out = keyboard.Controller()
-        self.pill = Pill(self); self.pill.show(); self.badges, self.picker = Badges(), Picker(self)
+        self.pill = Pill(self); self.pill.show(); self.badges, self.picker, self.stage, self.talk = Badges(), Picker(self), Stage(), Talk(self)
+        self.follower, self.lesson, self.count, self.thinking, self.due, self.why, self.showing = None, None, 0, False, 0, "", False
         files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
-        self.keys.busy = lambda: self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
+        self.keys.busy = lambda: self.showing or self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
@@ -1048,7 +1176,7 @@ class Arvox:
             if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
         if self.cfg.pop("moved", False): self.put(); self.show("label", f"Your shortcut is now {self.cfg['hotkey']}", 8)
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
-        threading.Thread(target=lambda: (time.sleep(8), commands.store_apps()), daemon=True).start()
+        threading.Thread(target=lambda: (time.sleep(8), commands.store_apps(), files.shelf.warm()), daemon=True).start()
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
         if self.cfg["hey"]: self.set_hey(True)
         if not quiet or not order: self.open()
@@ -1082,7 +1210,7 @@ class Arvox:
         """Starts or stops waiting for "Hey Arvox"."""
         if self.ears: self.ears.stop(); self.ears = None
         if on:
-            try: self.ears = wake.Listener(lambda: self.events.put(("wake", None)))
+            try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)))
             except OSError: log_error(sys.exc_info())
         self.put(hey=on)
         if self.window: self.window.refresh()
@@ -1182,11 +1310,11 @@ class Arvox:
         self.state, self.note = state, note
         self.until = time.time() + seconds if seconds else 0
 
-    def down(self, hands=False):
+    def down(self, hands=False, how=1.0):
         """The key went down, or with hands=True, "Hey Arvox" was said."""
         if self.state in ("held", "work"): return          # key repeat, or still busy
         if hands and (not providers(self.cfg) or self.keys.capture or (self.window and self.window.mic_test)): return
-        self.spot = screen.Spot()                          # a new look at where the cursor is
+        self.spot = screen.Spot(); self.spot.hands = hands        # a new look at where the cursor is
         if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
         if self.window: self.window.stop_mic()
         shortcut.settle()
@@ -1195,6 +1323,8 @@ class Arvox:
         files.shelf.warm()
         look.live.start(lambda: self.turn <= turn and self.state == "held", lambda: spot.box == "box")       # the buttons on the screen, read while the user talks
         self.turn += 1; self.early = None; self.hands = hands
+        # A name that was heard clearly shows at once. A doubtful one is only a small light until the words prove it.
+        self.certain = not hands or how > wake.CERTAIN or providers(self.cfg)[0] not in FREE; self.woke = round(how, 2) if hands else 0
         self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
 
@@ -1210,19 +1340,19 @@ class Arvox:
 
     def wait_for_end(self, turn):
         """After "Hey Arvox" there is no key to let go, so the end of the speech is noticed instead. A finished command
-        is done quickly. While writing, there is time to think, and more of it after words like "and"."""
+        is done quickly. Everything else ends two seconds after the last word."""
         rec, began = self.rec, time.time()
-        time.sleep(.3); start = rec.heard                                   # the last sound of the name itself
+        rec.near(); time.sleep(.3); start = rec.heard                                   # the last sound of the name itself
         while self.turn == turn and self.state == "held":
             time.sleep(.03)
             job, quiet = self.early, rec.silence()
             fresh = job and job.done.is_set() and rec.heard <= job.heard + 1
             if rec.heard - start < 6:
-                if time.time() - began > 5: self.events.put(("cancel", None)); return
+                if time.time() - began > 3.5: self.note_speed(wake=self.woke, name=int(bool(job and job.done.is_set() and not job.other))); self.events.put(("cancel", None)); return
                 continue
-            if fresh and job.other: self.events.put(("cancel", None)); return               # somebody said something else
-            wait = 1.8
-            if fresh and job.raw: wait = (.65 if len(job.plan[0]) == 1 and commands.quick(job.raw) else .9) if job.plan else 3.0 if re.search(OPEN_END, romanize(job.raw), re.I) else 1.8
+            if fresh and job.other: self.note_speed(wake=self.woke, name=0); self.events.put(("cancel", None)); return               # somebody said something else
+            wait = 2.0
+            if fresh and job.raw: wait = (.65 if len(job.plan[0]) == 1 and commands.quick(job.raw) else .9) if job.plan else 2.0
             if quiet > wait: self.events.put(("up", front_window())); return
 
     def text_of(self, cfg, order, pcm, hands):
@@ -1253,6 +1383,7 @@ class Arvox:
             try:
                 raw, job.who = self.text_of(cfg, order, pcm, self.hands)
                 job.raw, job.other = raw or "", raw is None
+                if raw is not None: self.certain = True
                 job.listen = time.time() - t
                 quiet = here() and rec.heard <= seen + 1
                 if re.search(r"\w", job.raw) and (job.wanted or (quiet and self.allowed("clean", 4))):
@@ -1288,6 +1419,64 @@ class Arvox:
         w.tabs.choose("Set up"); w.prov.choose("Google" if have != ["Google"] else "Groq")
         w.tell("Today's free limit is used up. Add a second free key and Arvox goes on by itself.", CORAL)
 
+    # -- pointing at things and lessons
+    def display(self, what):
+        """Puts an answer, marks or a lesson on the screen."""
+        self.show("idle")
+        if what.get("step"): self.next_step("the user said it is done") if self.lesson else self.show("label", "No lesson is running", 2); return
+        keep = [m for m in self.stage.marks if m.shape == "note" or m.text == " "] if what.get("marks") and not what.get("card") else []      # drawings stay together
+        self.clear_stage()
+        if what.get("clear"): self.show("label", "Cleared", 1.2); return
+        if what.get("guide"):
+            self.lesson, self.count = what["guide"], 0; wishes.teaching["on"] = True; self.talk.avoid = None; self.talk.step(1, "Looking at the window...", busy=True); self.next_step(); return
+        marks = keep + (what.get("marks") or []); drawn = any(m.shape == "note" or m.text == " " for m in marks)
+        if marks: self.stage.show_marks(marks, 0 if what.get("card") or drawn else 14); self.follow(marks)
+        if what.get("card"): self.talk.plain = bool(marks) or what.get("title") == "On your screen"; self.talk.avoid = self.around(marks); self.talk.answer(what.get("title") or "Arvox", what["card"])
+        elif what.get("note"): self.said = "Here: " + what["note"] if not drawn else "Marked"; self.show("done", "", 2.4)
+
+    def around(self, marks):
+        """The place of the marks in Qt's own measure, so the card can stay clear of it."""
+        boxes = [self.stage.spot(m).translated(QPointF(self.stage.zero)) for m in marks if m.box]
+        out = boxes[0] if boxes else None
+        for b in boxes[1:]: out = out.united(b)
+        return out
+
+    def follow(self, marks, event=lambda what: None):
+        if self.follower: self.follower.stop()
+        mine = [None]
+        def tell(now): self.events.put(("call", lambda: self.follower is mine[0] and self.stage.isEnabled() and self.stage.settle()))
+        self.follower = mine[0] = guide.Follower(marks, tell, lambda what: self.events.put(("call", lambda: self.follower is mine[0] and event(what))))
+
+    def clear_stage(self):
+        if self.follower: self.follower.stop(); self.follower = None
+        self.lesson, self.thinking, self.due = None, False, 0; wishes.teaching["on"] = False; self.stage.clear(); self.talk.hide()
+
+    def stepped(self, what):
+        """The user pressed the circled control, or the window changed. A moment later the next step is worked out."""
+        if not self.lesson or self.lesson.done or self.thinking: return
+        if what == "pressed" or (what in ("moved", "title", "enter") and not (self.lesson.thing and what == "title")): self.due = time.time() + (1.0 if what == "pressed" else 1.4); self.why = {"pressed": "the user pressed it"}.get(what, "the window changed")
+
+    def next_step(self, why=""):
+        if not self.lesson or self.thinking: return
+        self.thinking, self.due, lesson = True, 0, self.lesson; self.stage.clear()
+        if self.count: self.talk.step(self.count, self.talk.text.text(), busy=True)
+
+        def run():
+            fine = True
+            try: out = lesson.next(why)
+            except Problem as p: fine = False; out = (str(p) + ". Say \u201cnext\u201d to try again.", None, False)
+            except Exception: fine = False; log_error(sys.exc_info()); out = ("Something broke. Say \u201cnext\u201d to try again.", None, False)
+
+            def done():
+                if self.lesson is not lesson: return
+                self.thinking = False; self.count += fine; say, thing, end = out
+                marks = [guide.Mark("circle", thing, "")] if thing else []
+                self.stage.show_marks(marks) if marks else self.stage.clear(); self.talk.avoid = self.around(marks)
+                self.talk.step(max(1, self.count), say, end); self.follow(marks, self.stepped)
+                if end: wishes.teaching["on"] = False; lesson.done = True
+            self.events.put(("call", done))
+        threading.Thread(target=run, daemon=True).start()
+
     def choose(self, n):
         """A line in the list of files was clicked instead of said."""
         if self.state in ("held", "work") or "rows" not in commands.waiting: return
@@ -1295,7 +1484,7 @@ class Arvox:
 
         def run():
             try: commands.run([("picked", "", n)], "", lambda: self.halt == my, (self.router, order), notes := []); self.events.put(("did", " \u2192 ".join(notes)))
-            except Problem as p: self.events.put((p.kind if p.kind in ("ask", "pick", "numbers") else "problem", str(p)))
+            except Problem as p: self.events.put(("show", p.what) if p.kind == "show" else (p.kind if p.kind in ("ask", "pick", "numbers") else "problem", str(p)))
             except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
         threading.Thread(target=run, daemon=True).start()
 
@@ -1322,7 +1511,7 @@ class Arvox:
 
     def think(self, cfg, window, pcm, t0, job=None):
         try:
-            order, my = providers(cfg), self.turn
+            order, my, hands_free = providers(cfg), self.turn, self.hands
             stopped = lambda: self.halt == my
             self.unsent = pcm
             t = time.time()
@@ -1333,6 +1522,7 @@ class Arvox:
                 listen = time.time() - t
             self.unsent = None
             if stopped(): return
+            if hands_free and raw is not None: self.certain = True
             if not re.search(r"\w", raw or ""): self.events.put(("quiet", None)); return
             self.events.put(("heard", romanize(raw)))
             t = time.time()
@@ -1344,41 +1534,43 @@ class Arvox:
                 while shortcut.modifiers_held() and time.time() - t < 3: time.sleep(.01)
                 try:
                     shortcut.allow_front()
+                    commands.tongue["is"] = cfg["language"]
                     text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])
                     if text:                                         # the writing part of "open Notepad and write ..."
                         self.spot = screen.Spot(False); self.spot.box = screen.focus()
                         self.events.put(("text", (text, "", front_window(), time.time() - t0)))
                     else: self.events.put(("did", " \u2192 ".join(notes) or plan[1]))
-                    self.note_speed(do=1, audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
+                    self.note_speed(do=1, step=plan[0][0][0], audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                                     wait=time.time() - t0, early=bool(job), **look.last); look.last.clear()
                     return
                 except Problem as p:
                     if stopped(): return
-                    if look.last: self.note_speed(do=1, listen=listen, clean=clean, wait=time.time() - t0, **look.last); look.last.clear()
+                    if look.last: self.note_speed(do=1, step=plan[0][0][0], listen=listen, clean=clean, wait=time.time() - t0, **look.last); look.last.clear()
+                    if p.kind == "show": self.events.put(("show", p.what)); return
                     if p.kind == "ask": self.events.put(("ask", str(p))); return
                     if p.kind == "pick": self.events.put(("pick", str(p))); return
                     if p.kind == "numbers": self.events.put(("numbers", str(p))); return
-                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "media", "yes", "no", "file", "picked", "key"): raise                 # in a text box, the words are written instead
+                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "media", "yes", "no", "file", "picked", "key", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
             if stopped(): return
             self.via = NAMES.get(who, who)
             self.events.put(("text", (text, why, window, time.time() - t0)))
-            self.note_speed(audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
+            self.note_speed(cursor=self.spot.box or "?", audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                             wait=time.time() - t0, early=bool(job))
         except Problem as p: self.events.put(("problem", str(p)))
         except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
 
     def note_speed(self, **numbers):
-        """Keeps the timing of the last 30 dictations on this PC. Only numbers, never words."""
+        """Keeps the timing of the last 30 dictations on this PC. Only numbers and which kind of step it was, never words."""
         path = os.path.join(FOLDER, "speed.json")
         try:
             try:
                 with open(path, encoding="utf-8") as f: rows = json.load(f)
             except (OSError, ValueError): rows = []
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(rows[-29:] + [{k: round(v, 2) for k, v in numbers.items()}], f)
+                json.dump(rows[-29:] + [{k: v if isinstance(v, str) else round(v, 2) for k, v in numbers.items()}], f)
         except (OSError, TypeError): pass
 
     def paste(self, text, why, window, took):
@@ -1414,13 +1606,17 @@ class Arvox:
             while True:
                 name, value = self.events.get_nowait()
                 if name == "down": self.down()
-                elif name == "wake": self.down(True)
+                elif name == "wake": self.down(True, value)
                 elif name == "numbers": self.badges.show_for(commands.waiting.get("things") or []); self.show("label", value, 15)
                 elif name == "pick": self.show("label", value, 25); self.picker.show_for(commands.waiting.get("rows") or [])
                 elif name == "ask": self.show("label", value, 12)
-                elif name == "did": self.said = value; self.show("done", "", 2.4)
+                elif name == "did":
+                    if self.talk.isVisible() and not self.lesson: self.clear_stage()
+                    self.said = value; self.show("done", "", 2.4)
                 elif name == "up": self.up(value)
                 elif name == "cancel": self.up(None, keep=False)
+                elif name == "show": self.display(value)
+                elif name == "stop" and self.state in ("idle", "label", "done", "error") and (self.talk.isVisible() or self.stage.isVisible()): self.clear_stage(); self.show("idle")
                 elif name == "stop" and self.state == "held" and self.hands: self.up(None, keep=False)
                 elif name == "stop" and self.state == "work": self.halt = self.turn; self.show("label", "Stopped", 1.2)
                 elif name == "heard": self.heard = value
@@ -1432,7 +1628,8 @@ class Arvox:
                 elif name == "call": value()
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())
-        now = time.time()
+        now = time.time(); self.showing = self.talk.isVisible() or self.stage.isVisible()        # then Esc clears the screen
+        if self.due and now > self.due and self.state not in ("held", "work"): self.next_step(self.why)
         if self.badges.isVisible() and (now > commands.waiting.get("until", 0) or "things" not in commands.waiting): self.badges.hide()
         if self.picker.isVisible() and (now > commands.waiting.get("until", 0) or "rows" not in commands.waiting): self.picker.hide()
         if self.state == "held" and now - self.held_at > MAX_SECONDS: self.up(front_window())

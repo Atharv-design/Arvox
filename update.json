@@ -1,10 +1,10 @@
 {
- "version": "0.8.0",
- "size": 25414614,
- "sha256": "43f0dfa87bd7624453cbd35189112e15d132f31612cd287694a073ae1a46276d",
+ "version": "0.9.0",
+ "size": 25427369,
+ "sha256": "c3c063808604c686c84fd1847cfb4b496f4606a7fad8049e526daca258c2f937",
  "news": [
-  "Files by voice: \"Open my resume\", \"latest PDF kholo\"",
-  "Move, copy, rename, make folders. Say \"undo\" to go back",
-  "\"Organize Downloads\" sorts it by type or subject"
+  "Ask about your screen: \"Ye page samjhao\"",
+  "\"Dark mode kahan hai?\" It draws a circle around it",
+  "\"Chart kaise banau?\" It guides you step by step"
  ]
 }

@@ -1,5 +1,15 @@
 # What's new in Arvox
 
+## 0.9.0
+- Ask about your screen: "Ye page samjhao"
+- "Dark mode kahan hai?" It draws a circle around it
+- "Chart kaise banau?" It guides you step by step
+- Draw circles, arrows and notes that follow the window
+- Listen to any answer with Windows' own voice
+- Works with every AI provider. No picture of your screen is made
+- "Hey Arvox" opens far less often by mistake, and stops 2 seconds after you do
+- New stop button beside the waves
+
 ## 0.8.0
 - Files by voice: "Open my resume", "latest PDF kholo"
 - Move, copy, rename, make folders. Say "undo" to go back

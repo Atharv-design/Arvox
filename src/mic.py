@@ -48,6 +48,7 @@ class Recorder:
 
     def clear(self):
         self.data, self.heard, self.first, self.last, self.floor = [], 0, 0, 0, None
+        self.run, self.loud, self.bar = 0, [], 0
         self.level, self.speaking, self.live = 0.0, False, False
 
     def borrow(self, past, give_back):
@@ -90,10 +91,17 @@ class Recorder:
         rms = math.sqrt(sum(v * v for v in s) / max(1, len(s)))
         if self.floor is None: self.floor = min(rms, 400)
         self.floor = rms if rms < self.floor else self.floor * 1.003
-        self.speaking = rms > max(130, self.floor * 2.5)
-        if self.speaking:
-            self.heard += 1; self.last = len(self.data); self.first = self.first or self.last
+        self.speaking = rms > max(130, self.floor * 2.5, self.bar)
+        self.loud.append(rms if self.speaking else 0); self.run = self.run + 1 if self.speaking else 0
+        if self.speaking: self.heard += 1
+        if self.run >= 3:                                              # a click of a key or the mouse is too short to be a voice
+            self.last = len(self.data); self.first = self.first or self.last - 2
         self.level = min(1.0, rms / 3500) if self.speaking else 0.0
+
+    def near(self):
+        """From now on, only a voice about as loud as the last words counts. A TV or people further away are silence then."""
+        said = sorted(v for v in self.loud[-45:] if v)
+        if len(said) > 6: self.bar = .22 * said[int(len(said) * .75)]
 
     def silence(self):
         """Seconds since the last voice."""
@@ -117,7 +125,7 @@ class Recorder:
         self.closing = threading.Thread(target=close); self.closing.start()
         self.level, self.speaking, self.live = 0.0, False, False
         first = max(0, (self.first or 0) - 12); last = self.last + 12       # silence at the ends only invites guesses
-        return louder(b"".join(data[first:last] if heard else data)), heard >= 7                  # at least 0.2 seconds of voice
+        return louder(b"".join(data[first:last] if heard else data)), heard >= 7 and self.last > 0                  # at least 0.2 seconds of voice
 
 
 def louder(pcm):

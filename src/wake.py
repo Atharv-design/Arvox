@@ -15,10 +15,10 @@ from mic import BLOCK, RATE, open_stream
 from rules import bones, romanize
 
 STEP = 1280                          # the ear works in pieces of 80 ms
-SURE, NEED = .5, 3                   # so many pieces out of the last four must be this sure
+SURE, NEED, CERTAIN = .5, 3, .8                   # so many pieces out of the last four must be this sure
 BACK = 2.0                           # seconds handed over from before the name was recognised
 LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ear.dll" if sys.platform == "win32" else "ear.so")
-NAME = re.compile(r"\b(?:h[ae]y+|hi|hai|hello|hel+o|he|ok|okay|a+y|are|arey|arre)?[\s,.!]*\b(a+r+[vwb][aou]+(?:x|ks|cks|kes|cs|xs|chs|cas|kas)|arvo|a+r+vo[ck]+|harvo(?:x|ks)|har?box|arbox|r ?vox|our ?(?:vox|box|works)|"
+NAME = re.compile(r"\b(?:h[ae]y+|e+y|hi|hai|hello|hel+o|he|ok|okay|a+y|are|arey|arre)?[\s,.!]*\b(a+r+[vwb][aou]+(?:x|ks|cks|kes|cs|xs|chs|cas|kas)|arvo|a+r+vo[ck]+|harvo(?:x|ks)|har?box|arbox|r ?vox|our ?(?:vox|box|works)|"
                   r"are ?(?:vox|box|works)|a+r+[\s-]?(?:vox|box|voks|walks|works)|airvox|avox|ar[bv]ocs|ervox|orvox|urvox|marvox|hervox)\b[\s,.!?:;-]*", re.I)
 
 
@@ -29,14 +29,14 @@ def after_name(text):
     same = len(spoken) == len(plain.split())
     keep = lambda rest: " ".join(spoken[len(spoken) - len(rest.split()):]) if same else rest.strip()       # in its own script, for the AI
     for found in NAME.finditer(plain):
-        if found.group(1): break
-    if found: return keep(plain[found.end():])
+        hey = plain[found.start():found.start(1)].strip(" ,.!")
+        if hey or re.fullmatch(r"(?i)a+r+v[aou]+(x|ks|cks|kes|cs|xs|chs)", found.group(1)): return keep(plain[found.end():])       # "our box" alone is not the name
     words = plain.split()
     for i in range(min(8, len(words))):
         for size in (1, 2):                                # "Arbocks" or "Are walks"
             sound = "".join(words[i:i + size])
             hey = i > 0 and re.match(r"(h[ae]y+|hi|hello|ok|okay)\W*$", words[i - 1], re.I)
-            if re.match(r"\W*[aeiouh]", sound, re.I) and difflib.SequenceMatcher(None, bones(sound), "rvks").ratio() >= (.78 if hey else .86):
+            if re.match(r"\W*[aeiouh]", sound, re.I) and difflib.SequenceMatcher(None, bones(sound), "rvks").ratio() >= (.78 if hey else 2):
                 return keep(" ".join(words[i + size:]))
     return None
 
@@ -56,13 +56,14 @@ class Ear:
         self.lib.ear_new.restype = ctypes.c_void_p; self.lib.ear_feed.restype = ctypes.c_float
         self.lib.ear_feed.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
         self.lib.ear_reset.argtypes = [ctypes.c_void_p]
-        self.me = self.lib.ear_new(); self.last = deque(maxlen=4)
+        self.me = self.lib.ear_new(); self.last, self.how = deque(maxlen=4), 0
 
     def reset(self): self.lib.ear_reset(self.me); self.last.clear()
 
     def hears(self, raw):
         """True at the moment the name was said."""
         self.last.append(self.lib.ear_feed(self.me, raw, len(raw) // 2, None, None))
+        self.how = sorted(self.last)[-NEED:][0] if len(self.last) >= NEED else 0         # the weakest of the three best
         return sum(v > SURE for v in self.last) >= NEED
 
 
@@ -124,6 +125,6 @@ class Listener:
                     hit = False
                     while quiet: hit = self.ear.hears(quiet.popleft()) or hit
                     if self.ear.hears(now) or hit:
-                        self.ear.reset(); piece = b""
-                        if not locked(): self.heard()
+                        how = self.ear.how; self.ear.reset(); piece = b""
+                        if not locked(): self.heard(how)
         self.close()

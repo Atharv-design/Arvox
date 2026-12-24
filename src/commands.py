@@ -15,8 +15,10 @@ from urllib.parse import quote_plus
 import requests
 
 import files
+import guide
 import look
 import screen
+import wishes
 from ai import Problem, chat
 from roman import romanize
 from rules import faithful, finish, tidy
@@ -29,6 +31,9 @@ Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}
 "site": open a website. what = its domain, like "github.com". Use this for YouTube, Gmail and other sites when nothing should be played or searched.
 "google": search the web. what = the search words.
 "youtube": find or play a video, song, film or creator on YouTube. what = the search words with correct spelling of names. Use it whenever something should be played or watched, or searched on YouTube, even if Chrome or YouTube is also named. One "youtube" step already opens YouTube.
+"ask": a question about what is on the screen now, like "what does this page say", "ye error kya hai", "mera order kab aayega". what = the question.
+"show": the user wants to know where something is on the screen, not to press it. what = its label.
+"guide": the user wants to be taught how to do something in the app that is open. what = the goal.
 "write": type text where the cursor is. what = exactly the text to type, with punctuation, in English letters, without the word "likho" or "write".
 "close", "min", "max", "restore": close, minimize, maximize or restore a window. what = the app's name, "" for the current window, "all" for every window.
 "scroll": what = "up", "down", "top" or "bottom".
@@ -60,6 +65,8 @@ EXAMPLES = [("", "क्रोम ओपन करो", steps(("app", "Chrome"))
             ("", "settings wale button pe click karo", steps(("tap", "Settings"))),
             ("", "search box me laptop bag likho", steps(("tap", "Search box"), ("write", "Laptop bag"))),
             ("typing", "send kar do", steps(("tap", "Send"))),
+            ("", "bold karne wala button dikhao kahan hai", steps(("show", "Bold"))),
+            ("", "excel me chart banana sikhao", steps(("guide", "Make a chart in Excel"))),
             ("YouTube", "gaana aage badhao", steps(("media", "next"))),
             ("YouTube", "saari files delete kar do", steps())]
 FILE_RULES = """You turn spoken words into steps for the files on a Windows PC. The user message is a speech transcript between <command> tags, in Hindi, English or a mix. It may contain hearing mistakes; use the most sensible reading.
@@ -84,7 +91,7 @@ FILE_EXAMPLES = [("mera resume khol do", {"do": "open", "what": "resume"}), ("do
                  ("iot ke notes dhoondho", {"do": "find", "what": "iot notes"}), ("chrome me new tab kholo", {"do": "other"})]
 FILE_DO = {"open", "find", "open_folder", "new_folder", "rename", "move", "copy", "delete", "select", "sort", "organize", "next", "previous", "undo"}
 FILE_THING = r"\b(files?|folders?|directory|pdfs?|documents?|docs?|photos?|images?|pictures?|tasveer\w*|screenshots?|downloads?|desktop|recycle bin|ppts?|presentations?|excel|word file|spreadsheets?|notes|resume|cv|assignments?|study material|ye wali|selected)\b"
-FILE_ACT = r"\b(open|khol\w*|dikha\w*|show|find|dhoondh\w*|dhundh?\w*|khojo?|search|create|make|bana\w*|rename|naam|move|shift|daal\w*|dal do|copy|delete|hata\w*|mita\w*|remove|select|sort|organi[sz]e|arrange|saaf|clean|le jao|rakh\w*|undo|restore)\b"
+FILE_ACT = r"\b(kahan|kidhar|where|open|khol\w*|dikha\w*|show|find|dhoondh\w*|dhundh?\w*|khojo?|search|create|make|bana\w*|rename|naam|move|shift|daal\w*|dal do|copy|delete|hata\w*|mita\w*|remove|select|sort|organi[sz]e|arrange|saaf|clean|le jao|rakh\w*|undo|restore)\b"
 # Commands said most often need no AI at all.
 SITES = {"youtube": "youtube.com", "gmail": "mail.google.com", "google": "google.com", "github": "github.com",
          "instagram": "instagram.com", "facebook": "facebook.com", "linkedin": "linkedin.com", "chatgpt": "chatgpt.com"}
@@ -146,6 +153,8 @@ def decide(router, order, raw, spot):
     then_write = re.search(ACTS + r".{0,40}\b(likh\w*|write|type)\b", " ".join(t.split()[:12]))      # "open Notepad and write ..."
     long = count > (90 if then_write else 16)
     if not t or (long and not told): return None
+    see = wishes.about_screen(t, raw, spot.site, writing and not told and not getattr(spot, "hands", False))
+    if see: return see, "Looking"
     if not told:
         here = not writing and spot.site                                 # on YouTube or Google, a bare name is enough
         nowhere = spot.box == "none" and count <= 12                    # no place to write, so it is most likely something to do
@@ -200,6 +209,7 @@ def spoken_number(t):
 
 
 YES, NO = r"(hey |arvox )*(haan|han|haa|ha|yes|yeah|yep|ok|okay|sure|confirm|ji|haan ji|kar do|karo|yes please|do it)( (kar|karo|kardo|kar do|do|bhai|please|press))*", r"(no|nahi|nahin|na|cancel|mat karo|rehne do|stop)"
+tongue = {"is": "Hinglish"}             # the language of answers
 waiting = {}                            # a press that waits for a yes: its steps, and until when
 
 
@@ -285,7 +295,7 @@ def understand_files(router, order, raw, where):
     return out
 
 
-ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media"}
+ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide"}
 
 
 def read_form(text):
@@ -333,9 +343,10 @@ def prepare(router, order, raw, where="", fast=True):
     """Everything that can be done before the key is let go. Returns (steps ready to run, words to show)."""
     ready, notes = [], []
     for do, what, n in understand(router, order, raw, where, fast):
+        if do in ("ask", "show", "guide"): ready.append((do, raw if do == "ask" else what, n)); notes.append("Looking"); continue
         if do == "file": ready.append((do, what, n)); notes.append("Files"); continue
         if do == "youtube" and what.lower() in ("", "youtube", "video", "videos"): do, what = "site", "youtube.com"
-        if do in ("app", "site", "google", "youtube", "write", "tap") and not what: raise Problem("Not a command", "bad")
+        if do in ("app", "site", "google", "youtube", "write", "tap", "show", "ask", "guide") and not what: raise Problem("Not a command", "bad")
         if do == "write" and not faithful(raw, what): what = finish(tidy(after_write(raw), "Clean"), "Clean")          # only what was really said
         if do == "media" and what not in screen.MEDIA: raise Problem("Not a command", "bad")
         if do in ("site", "google", "youtube"): target, note = link(do, what, raw); ready.append(("url", target, n))
@@ -478,6 +489,15 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "scroll": scroll(what)
         elif do == "media": screen.media(what)
         elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])
+        elif do == "ask": guide.answer(what, ai, tongue["is"])
+        elif do == "show": guide.where(what, n, raw, ai, tongue["is"])
+        elif do == "guide": raise guide.Show(guide=guide.Guide(what, ai, tongue["is"]))
+        elif do == "step": raise guide.Show(step=what)
+        elif do == "clear": raise guide.Show(clear=True)
+        elif do == "mark":
+            shape, name, words_ = what
+            if re.fullmatch(r"(ye|yeh|is|iss|this|it|yahan|here|mouse)", name): guide.at_pointer(shape, words_)
+            guide.where(name, n, raw, ai, tongue["is"], shape, words_ or " ")
         elif do == "file":
             if what.act == "undo" and time.time() - files.changed["at"] > 900: screen.press(0x5A, screen.CTRL); continue      # nothing of Arvox's own to undo, so it is the app's undo
             try: note = files.do(what, sure, ai)

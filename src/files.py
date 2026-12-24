@@ -111,15 +111,35 @@ class Shelf:
                 except OSError: pass
         return out
 
-    def get(self, fresh=60):
+    def renew(self):
+        """Reads everything again. On a full PC this takes some seconds, so it runs in the background."""
         with self.lock:
-            if self.stale or time.time() - self.at > fresh:
-                self.items, self.at, self.stale = self.read(), time.time(), False
-            return self.items
+            began = time.time(); found = self.read(); self.items, self.at, self.stale = found, began, False
+
+    def get(self):
+        """The names, at once. Only the very first time does anybody wait. Files that just arrived in the main folders are always there."""
+        if not self.at: self.renew()
+        known, new = {it.path for it in self.items}, []
+        for root in places().values():
+            try:
+                with os.scandir(root) as rows:
+                    for e in rows:
+                        if e.path in known or e.name.startswith((".", "~$")) or e.name.lower() == "desktop.ini": continue
+                        try: s = e.stat(follow_symlinks=False)
+                        except OSError: continue
+                        if not getattr(s, "st_file_attributes", 0) & 6: new.append(Item(e.path, e.name, e.is_dir(follow_symlinks=False), s.st_mtime, s.st_size))
+            except OSError: pass
+        self.items = self.items + new
+        return self.items
+
+    def changed(self, gone, came):
+        """Arvox moved something itself, so the list is put right without reading everything again."""
+        gone = tuple(os.path.normcase(p) for p in gone); keep = [it for it in self.items if os.path.normcase(it.path) not in gone and not os.path.normcase(it.path).startswith(tuple(p + os.sep for p in gone))] if gone else self.items
+        self.items = keep + [item_of(p) for p in came if os.path.exists(p)]; self.stale = True
 
     def warm(self):
         """Called when the key goes down, so the names are ready when the user stops talking."""
-        if allowed["on"] and (self.stale or time.time() - self.at > 45) and not self.lock.locked(): threading.Thread(target=self.get, args=(45,), daemon=True).start()
+        if allowed["on"] and (self.stale or time.time() - self.at > 60) and not self.lock.locked(): threading.Thread(target=self.renew, daemon=True).start()
 
 
 shelf = Shelf()
@@ -172,6 +192,7 @@ def search(job, roots=None):
         if s < .62: continue
         out.append((s, it))
     out.sort(key=lambda r: ((0, -r[1].when) if newest else (-round(r[0], 2), -r[1].when)))
+    if not out and time.time() - shelf.at > 1.5: shelf.renew(); return search(job, roots)          # perhaps it was made a moment ago
     top = out[0][0] if out else 0
     return [it for s, it in out if newest or not want or s > top - .22]
 
@@ -266,7 +287,8 @@ def clean_name(name):
 
 
 def note_change(kind, pairs):
-    changed["at"] = time.time(); history.append((kind, pairs)); del history[:-20]; shelf.stale = True
+    changed["at"] = time.time(); history.append((kind, pairs)); del history[:-20]
+    shelf.changed([a for a, _ in pairs] if kind in ("move", "delete") else [], [b or a for a, b in pairs if kind != "delete"])
 
 
 def carry(paths, folder, copy=False):
@@ -284,13 +306,30 @@ def carry(paths, folder, copy=False):
     shell.transfer(pairs, copy)
     done = [(a, b) for a, b in pairs if os.path.exists(b) and (copy or not os.path.exists(a))]
     if done: note_change("copy" if copy else "move", done)
-    if len(done) < len(pairs): raise bad(f"Only {len(done)} of {len(pairs)} worked" if done else "Windows did not allow it")
+    if not done: raise blocked(folder)
+    if len(done) < len(pairs): raise bad(f"Only {len(done)} of {len(pairs)} worked")
     return [b for _, b in done]
+
+
+def blocked(folder):
+    """Windows can refuse changes in Documents, Pictures and similar folders to apps it does not know. It then says "file not found"."""
+    import guide
+    exe = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Arvox", "Arvox.exe")
+    return guide.Show(title="Windows blocked this", card=f"Nothing was changed. Windows does not let Arvox change files in {os.path.basename(folder)}. This is usually its Ransomware protection.\n"
+                      "If you want to allow it: open Windows Security, then Virus & threat protection, then Manage ransomware protection, then Allow an app, and choose Arvox.\n" + exe + "\nThe other folders keep working.")
+
+
+def make_folder(path):
+    try: os.mkdir(path)
+    except FileNotFoundError:
+        if os.path.isdir(os.path.dirname(path)): raise blocked(os.path.dirname(path))
+        raise bad("That folder is gone")
+    except OSError: raise blocked(os.path.dirname(path))
 
 
 def undo():
     while history:
-        kind, pairs = history.pop(); shelf.stale = True
+        kind, pairs = history.pop(); shelf.stale = True; shelf.changed([b for _, b in pairs if b], [])
         if kind == "delete": shell.open_path("shell:RecycleBinFolder"); return "Restore it from the Recycle Bin"
         if kind == "folder":
             made = [a for a, _ in pairs if os.path.isdir(a) and not os.listdir(a)]
@@ -307,6 +346,7 @@ def undo():
         for a in {os.path.dirname(b) for b, _ in back}:                        # folders that were made for it and are empty now
             if a in made_for: made_for.discard(a); _ = os.path.isdir(a) and not os.listdir(a) and os.rmdir(a)
         good = sum(os.path.exists(a) for _, a in back)
+        shelf.changed([], [a for _, a in back])
         if good: last.update(path=back[-1][1], paths=[back[-1][1]]); return f"{good} put back" if good > 1 else "Put back " + os.path.basename(back[0][1])[:30]
     raise bad("Nothing to undo")
 
@@ -361,7 +401,7 @@ def do(job, sure=False, ai=(None, [])):
         where = place(job.place or job.to) if (job.place or job.to) else (here() if here() and (inside(here()) or is_root(here())) else places().get("Desktop") or place("documents"))
         path = os.path.join(where, clean_name(job.what or job.new or "New folder"))
         if os.path.exists(path): raise bad("That folder is already there")
-        os.mkdir(path); note_change("folder", [(path, "")]); last.update(path=path, paths=[path]); shell.show(path)
+        make_folder(path); note_change("folder", [(path, "")]); last.update(path=path, paths=[path]); shell.show(path)
         return "Made " + os.path.basename(path)[:30] + " in " + os.path.basename(where)
     if act in ("next", "previous"):
         now = last["path"] or next(iter(shell.selected()), "")
@@ -389,7 +429,7 @@ def do(job, sure=False, ai=(None, [])):
         guard(todo); pairs = []
         for box in dict.fromkeys(todo.values()):
             folder = os.path.join(root, box)
-            if not os.path.isdir(folder): os.mkdir(folder); made_for.add(folder)
+            if not os.path.isdir(folder): make_folder(folder); made_for.add(folder)
             for p in (p for p, f in todo.items() if f == box):
                 to = free_name(os.path.join(folder, os.path.basename(p))); pairs.append((p, to))
         shell.transfer(pairs, False); done = [(a, b) for a, b in pairs if os.path.exists(b)]
@@ -422,7 +462,8 @@ def do(job, sure=False, ai=(None, [])):
         to = os.path.join(os.path.dirname(p), new + end)
         if os.path.exists(to) and os.path.normcase(to) != os.path.normcase(p): raise bad("That name is already used here")
         try: os.rename(p, to)
-        except OSError: raise bad("It is open somewhere. Close it first")
+        except PermissionError: raise bad("It is open somewhere. Close it first")
+        except OSError: raise blocked(os.path.dirname(p))
         note_change("move", [(p, to)]); last.update(path=to, paths=[to]); return "Renamed to " + os.path.basename(to)[:32]
     if act in ("move", "copy"):
         folder = place(job.to)
@@ -435,7 +476,8 @@ def do(job, sure=False, ai=(None, [])):
         if not sure: job.items = paths; raise ask(f"Delete {count(paths)}? Say yes", job)
         gone = shell.recycle(paths)
         if gone: note_change("delete", [(p, "") for p in gone]); last.update(path="", paths=[])
-        if len(gone) < len(paths): raise bad(f"Only {len(gone)} of {len(paths)} deleted" if gone else "Windows did not delete it")
+        if not gone: raise blocked(os.path.dirname(paths[0]))
+        if len(gone) < len(paths): raise bad(f"Only {len(gone)} of {len(paths)} deleted")
         return f"{count(paths)} in the Recycle Bin"
     raise bad("Not a command")
 

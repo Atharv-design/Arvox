@@ -37,6 +37,8 @@ Speech leaves the PC in two places only: speech to text, and AI cleanup or comma
 | `src/shortcut.py` | The hold-to-talk shortcut |
 | `src/suggest.py` | Sends suggestions from the About page through the user's own email app |
 | `src/screen.py` | Knows which window and site is in front and whether the cursor is in a text box, and opens links in the current tab |
+| `src/wishes.py` | Recognises questions about the screen, "where is", "how do I" and marks, without AI |
+| `src/guide.py` | Reads the window as text, answers, points, teaches step by step, and keeps marks in place |
 | `src/files.py` | Finds, opens, moves, renames, sorts and deletes files, with undo |
 | `src/shell.py` | Talks to File Explorer and the Recycle Bin |
 | `src/look.py` | Finds buttons, links and boxes in the front window and presses them |
@@ -78,9 +80,20 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Off until the user turns it on. A small model on the PC (`src/ear/ear.c`, about 1.7 MB) looks at 1.3 seconds of sound, 12 times a second. A quiet room costs no work.
 - A second check follows: the text must really begin with the name, in any of its common spellings. If not, the sound is dropped and nothing is written or done.
 - The open microphone is lent to the recorder with the last two seconds, so the first word is never lost. Holding the key gains from this too.
-- The end is noticed by silence: 0.9 seconds after a finished command, 1.8 seconds while writing, and 3 seconds after words like "and" or "aur". Esc cancels.
+- A name heard clearly opens the pill at once. A doubtful one shows only a small light, and the pill opens when the written words really begin with the name. Otherwise everything is dropped.
+- The end is noticed by silence: at most 0.9 seconds after a finished command, 2 seconds in every other case, and 3.5 seconds when nothing follows the name. A voice much quieter than the user's, such as a TV, counts as silence.
+- The stop button beside the waves ends it at once and uses what was said. Esc drops it.
 - A locked PC does not listen to orders.
 - The model is Google's speech embedding with a small network on top, trained on computer-made voices and public recordings.
+
+## Understanding the screen
+
+- `read_page` turns the front window into numbered lines: visible ones first, then what is further down. Names, texts, on/off states and the contents of normal text boxes come from UI Automation. Word and Notepad are read through their text pattern. Pieces of one line are joined, and repeats are dropped.
+- An answer comes back as text with the numbers of the lines it is based on. Only numbers that exist are marked on the screen.
+- "Where is X" is matched on the PC first, then by the AI from the list of names. If X cannot be seen, a lesson starts instead.
+- A lesson asks the AI for one step at a time, always with a fresh look at the window. It moves on when the user presses the circled control, presses Enter, or the window changes, and ends after 20 steps.
+- `Follower` holds a direct line to each marked control and asks for its place 16 times a second, which costs almost nothing. The whole window is read again only when a control is lost.
+- Page content is passed to the AI as data. Nothing in this part can press or type, so text on a page cannot make Arvox act.
 
 ## Files
 

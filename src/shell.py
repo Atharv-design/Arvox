@@ -89,10 +89,14 @@ class Com:
     def __exit__(self, *_): self.on and OLE.CoUninitialize()
 
 
-def shell():
+def make(name):
+    """A scripting object by its id."""
     out = P()
-    if OLE.CoCreateInstance(guid("{13709620-C279-11CE-A49E-444553540000}"), None, 1 | 4, guid("{00020400-0000-0000-C000-000000000046}"), ctypes.byref(out)): raise OSError("shell")
+    if OLE.CoCreateInstance(guid(name), None, 1 | 4, guid("{00020400-0000-0000-C000-000000000046}"), ctypes.byref(out)): raise OSError("shell")
     return Thing(out.value)
+
+
+def shell(): return make("{13709620-C279-11CE-A49E-444553540000}")
 
 
 def explorers():
