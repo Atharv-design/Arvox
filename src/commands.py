@@ -37,6 +37,7 @@ Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}
 "ask": a question about what is on the screen now, like "what does this page say", "ye error kya hai", "mera order kab aayega". what = the question.
 "show": the user wants to know where something is on the screen, not to press it. what = its label.
 "work": something that needs several presses in the app, website or Windows Settings, where the buttons in between were not named, like "dark mode on kar do" in a website, "github pe meri repositories kholo", "is video ki quality 720 kar do", "wallpaper badlo", "unread mails dikhao". what = the whole goal in simple English, with every name and word the user said. One "work" step does all of it, so give no other steps with it. Never use it for a single visible button, for playing or searching, or for a question.
+"notes": make study notes or a revision document from what is on the screen. what = "notes" or "revision".
 "take": copy information from the page that is open, like an email address, a price or a table. what = what to copy.
 "guide": the user wants to be taught how to do something in the app that is open. what = the goal.
 "write": type text where the cursor is. what = exactly the text to type, with punctuation, in English letters, without the word "likho" or "write".
@@ -294,7 +295,7 @@ DIGITS = {w: n for n, all_ in enumerate(("one ek", "two do", "three teen tin", "
 
 def label(t):
     """The label to press, when the sentence says it plainly. Several things in one sentence are left to the AI."""
-    if len(t.split()) > 9 or re.search(r"\b(aur|and|phir|then|likh\w*|write|type)\b", t): return None
+    if len(t.split()) > 9 or re.search(r"\b(aur|and|phir|then|likh\w*|write|type)\b|\b(right|double) ?click", t): return None
     for p in TAP:
         m = re.fullmatch(p, t)
         if not m: continue
@@ -471,7 +472,7 @@ def understand_files(router, order, raw, where):
     return out
 
 
-ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find", "work", "take"}
+ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find", "work", "take", "notes"}
 
 
 def read_form(text):
@@ -522,6 +523,7 @@ def prepare(router, order, raw, where="", fast=True, app="", page=False, form=No
     given = form; form = form or understand(router, order, raw, where, fast, app)
     if (app or page) and not given: form = stay(form, raw, app)
     for do, what, n in form:
+        if do == "notes": ready.append((do, "revision" if "revision" in what.lower() else "notes", 0)); notes.append("Making notes"); continue
         if do in ("work", "take"): ready.append((do, raw if do == "take" else (what or raw, raw), 0)); notes.append("Working"); continue
         if do in ("ask", "show", "guide"): ready.append((do, raw if do == "ask" else what, n)); notes.append("Looking"); continue
         if do == "file": ready.append((do, what, n)); notes.append("Files"); continue
@@ -677,6 +679,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "show": shown_last.update(what=what, at=time.time()); guide.where(what, n, raw, ai, tongue["is"])
         elif do == "work": raise guide.Show(work=what if isinstance(what, tuple) else (what, what))
         elif do == "take": hands.take(what, ai)
+        elif do == "notes": note = hands.notes(what, ai); notes is None or notes.append(note)
         elif do == "link": raise guide.Show(copy=hands.address(), card="", title="")
         elif do == "select": note = hands.select(what); notes is None or notes.append("Selected " + note[:30])
         elif do == "click":

@@ -84,10 +84,15 @@ THAT = (r"(?:(?:now|ab|ok|please) )*(?:turn |switch )?(?P<how>enable|disable|on|
         rf"|(?:(?:ab|now|ok) )*(?:isko|ise|usko|use|ye|yeh|it)(?: ko)? (?P<how2>{ON}|{OFF}|click|press|daba\w*|khol\w*|open){KAR}")
 
 
+NOTE_IT = rf"(?:(?:is|iss|ye|yeh|this|the|current) )?(?:page|website|site|article|chapter|pdf|lecture|video|screen|topic|lesson)?(?: (?:ka|ke|ki|se|from|of))? ?(?P<kind>short notes|notes|note|revision (?:notes|sheet|document|doc)|revision)(?: (?:bana\w*|likh\w*|tayyar kar\w*|nikaal\w*|create|make|karo|kar do|do))+{KAR}|(?:make|create|write)(?: me)? (?:a )?(?P<kind2>notes|revision (?:notes|sheet|document)|revision document)(?: (?:of|from|for|on) (?:this|the) (?:page|website|site|article|chapter|pdf|lecture|topic|lesson))?"
+
+
 def by_hand(t, raw, writing=False):
     """The steps for a right click, a selection, a switch, a level, a menu, or something to copy. None when it is none of these."""
     t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
     if len(t.split()) > 14 or re.search(LONG, t): return None
+    m = re.fullmatch(NOTE_IT, t)
+    if m and not writing: return [("notes", "revision" if "revision" in (m.group("kind") or m.group("kind2")) else "notes", 0)]
     if re.fullmatch(rf"(?:yahan |yaha |here |iss? pe |ispe |isko )?(?P<how>right|double) ?click(?: (?:here|yahan|karo))*{KAR}", t): return [("click", ("double" if "double" in t else "right", ""), 0)]
     for p in RIGHT:
         m = re.fullmatch(p, t)

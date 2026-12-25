@@ -1730,6 +1730,8 @@ class Arvox:
         if kind == "broke": log_error((RuntimeError, RuntimeError(words), None)); kind, words = "bad", "Something broke"
         if kind == "done": self.said = words; self.show("done", "", 3.2)
         elif kind == "bad": self.show("error", words, 5); self.more_keys(words)
+        elif kind in ("card", "form"):
+            self.talk.plain = True; self.talk.avoid = None; self.talk.answer("Found" if kind == "card" else "Check before it is sent", words + ("" if kind == "card" else "\n\nSay yes to send, or tell me what to change."))
         else: self.pill.update()
 
     def end_job(self, note=""):

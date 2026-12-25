@@ -1,5 +1,18 @@
 # What's new in Arvox
 
+## 0.12.0
+- Fills forms and shows them to you before they are sent
+- Downloads files and tells you where they are
+- Uploads the file you name, through the Open window
+- Finds and compares facts on websites, only from the pages
+- "Make notes of this page" and "revision sheet banao"
+- Practice quizzes only. A graded test is refused
+- Fixed: its own click could look like you taking over
+- Fixed: a switch you forbade was reported as set
+- Searches by itself when you asked to search
+- Looks through the menus itself for what you named
+- Knows itself when the task is done, and does not stop early
+
 ## 0.11.0
 - Change your mind while it works: "no, the light one"
 - Add more on the way: "and turn on email alerts too"
@@ -9,6 +22,18 @@
 - "Don't press Send" is kept to, whatever the AI wants
 - Change what a step by step lesson is about, in the middle of it
 - Right click the pill and choose "Type a command" at any time
+- Fixed: it could type into the browser's address bar and open a site nobody named
+- Fixed: it asked about orders written on a web page, instead of ignoring them
+- Fixed: it gave up before looking in menus and settings
+- Fixed: it pressed the same thing again and again
+- When it cannot see the way, it opens the places it has not tried yet
+- Typing into a search box also starts the search
+- Works only inside the web page, never in the browser's own menus or settings
+- Plain text on the screen is never clicked by mistake
+- When it goes in circles, it opens the next likely menu itself
+- Switches are set to on or off, never flipped back and forth
+- Buttons that delete or send are left alone unless you asked for that
+- Fixed: in Chrome, selecting words could select other words
 
 ## 0.10.0
 - Does whole tasks on its own, step by step

@@ -1,10 +1,10 @@
 {
- "version": "0.11.0",
- "size": 34727683,
- "sha256": "3cd48fb4bb652d40374911a3484a029ccb32598263b697f5a5fa8d8a6261bcb0",
+ "version": "0.12.0",
+ "size": 34737702,
+ "sha256": "b4924efbb90de02193d5bb4a95b7c05638b41b9e801a7fe67c38c8e7844da352",
  "news": [
-  "Change your mind while it works: \"no, the light one\"",
-  "Add more on the way: \"and turn on email alerts too\"",
-  "Type instead of talking: click the pill while it works"
+  "Fills forms and shows them to you before they are sent",
+  "Downloads files and tells you where they are",
+  "Uploads the file you name, through the Open window"
  ]
 }

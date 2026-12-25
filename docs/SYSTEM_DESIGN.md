@@ -128,6 +128,14 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Only words the user said can be typed, and only apps and websites the user named can be opened. Text on a page therefore cannot send Arvox somewhere else. It could still mislead the AI into pressing a harmless button.
 - "Done" is the AI's own reading of the screen. For switches and sliders, `hands.py` reads the state back from Windows instead.
 
+### Forms, files and research
+
+- Text that is typed must have been said by the user. Before a Submit or Send button, the filled fields are shown on a card and a yes is needed. Password, PIN, OTP and card fields are never shown.
+- Downloads: the press is made, then Downloads is watched for a finished file. Programs need a yes. Uploads: only in the Windows Open window, only a file found by the user's own words, and only with Files by voice on.
+- A note that the AI wants to keep must be on the page: every number in it, and most of its words. The final card is made of these notes.
+- Notes and revision sheets are written by the AI from the text of the window only, and saved as a text file in Documents, Arvox Notes.
+- A page with questions and answers that says it is graded or an exam stops the work. Practice quizzes are fine.
+
 ### Talking to it while it works
 
 - `meant` in `auto.py` sorts what is said during a job, on the PC and without AI: a change to the job, a small order of its own, text for the box the user is writing in, or nothing ("hmm, achha"). After a take-over in a text box, words are only written.

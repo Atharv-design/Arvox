@@ -98,6 +98,8 @@ Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox w
 
 It asks before it sends, posts or deletes something. It never pays and never touches passwords. Each step is one request to your AI, so a free limit is used up faster. It can get stuck in a complicated app, and then it says so.
 
+**Bigger jobs on the web.** "Fill this form with my name Atharv and city Mumbai", "download the notes", "upload my resume", "compare the price of boAt Airdopes on Amazon and Flipkart". A form is shown to you before it is sent, and only your yes sends it. Facts come only from the pages it opened. For study: "make notes of this page" or "revision sheet banao" saves a text file in Documents, Arvox Notes, written only from that page. Quizzes: practice only, a graded test is refused.
+
 **It stays where you are.** "Search Riya" in WhatsApp searches WhatsApp, and "new tab" in Notepad opens a Notepad tab. The browser is used only when you name it, or Google, YouTube or a website.
 
 **Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". Two seconds after your last word it stops by itself. To stop sooner, click the button beside the waves, or press **Esc** to drop it. The key keeps working too.
