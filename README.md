@@ -57,7 +57,8 @@
 > [!NOTE]
 > Windows may say **"Windows protected your PC"**, because Arvox is new and not signed yet. Click **More info**, then **Run anyway**.
 
-<!-- SMARTSCREEN: the real "Windows protected your PC" screenshot goes here -->
+<p align="center"><img src="assets/smartscreen-steps.svg" width="720" alt="Windows protected your PC: click More info, then Run anyway"></p>
+<p align="center"><sub>Illustration of the Windows warning, not a screenshot. Your screen may look slightly different.</sub></p>
 
 <details>
 <summary><b>Which AI key?</b> (all free except OpenAI)</summary>
