@@ -1,5 +1,14 @@
 # What's new in Arvox
 
+## 0.12.2
+- In the Open window only the file you named is chosen
+- Presses the upload button itself before choosing the file
+- A form is always shown to you before Submit is pressed
+- A file is chosen only when every word you said is in its name
+- With OneDrive, both Documents folders are searched
+- Says done by itself once the download has arrived
+- Fills every field you named, then asks before Submit
+
 ## 0.12.1
 - Uploads the file you name when the Open window comes
 - Compares prices on the tabs you have open, by itself

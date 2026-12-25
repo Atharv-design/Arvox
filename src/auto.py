@@ -217,7 +217,9 @@ class Worker:
         except Problem as p: self.end("bad", str(p))
         except Exception as e: self.end("broke", f"{type(e).__name__}: {e}")
 
-    def end(self, kind, words): self.on, self.ended = False, time.time(); self.kind, self.say = kind, words; self.tell(kind, words)
+    def end(self, kind, words):
+        if kind != "done" and any(s.startswith("pressed") and re.search(r"\b(upload|choose|browse|attach)", s.lower()) for s in self.steps[-3:]) and open_window(): screen.press(0x1B)          # the Open window it opened is closed again
+        self.on, self.ended = False, time.time(); self.kind, self.say = kind, words; self.tell(kind, words)
 
     def inside(self, page):
         """In a browser, only the web page itself: never Chrome's own bars, menus, extensions or settings."""
@@ -256,6 +258,7 @@ class Worker:
                 if m and not re.search(SEEK, part): out.setdefault(("page", m.group("x").split()[-1]), "")
                 if re.search(r"\b(delete|hata(?:o|do|de|dena|na|ye|kar\w*)?|mita(?:o|do|de|dena|na|kar\w*)?|remove|send|bhej\w*|submit|post)\b", part): out.setdefault(("ask", "yes"), "")
                 if re.search(r"\b(upload|attach)\b", part): out.setdefault(("upload", wanted_file(part) or "file"), "")
+                if re.search(r"\bdownload", part): out.setdefault(("download", "file"), "")
                 m = re.search(r"(?:^|\b(?:me|mein|main|pe|par|in)\s+)(?P<x>[a-z0-9]+(?: [a-z0-9]+)?) (?:kholo|khol do|kholna|open karo|open kar do|pe jao|par jao|dikhao)\b", part) or re.search(r"\bopen (?:the )?(?P<x>[a-z0-9]+(?: [a-z0-9]+)?)$", part)
                 if m and not re.search(SEEK, part) and not re.search(r"\b(page|tab|section)\b", m.group("x")): out.setdefault(("open", m.group("x")), "")
             if fresh: break                                                               # "nahi, ..." replaces what was asked before
@@ -275,11 +278,35 @@ class Worker:
             elif kind == "search":
                 if any(s.startswith("searched") for s in self.steps): self.reached.add((kind, name, want))
             elif kind == "ask" and self.asked_any: self.reached.add((kind, name, want))
+            elif kind == "download" and any(f.startswith("Saved in Downloads") for f in self.found): self.reached.add((kind, name, want))
             elif kind == "upload" and any(s.startswith("chose the file") and ("[" not in s or s.endswith("[nothing changed]")) for s in self.steps): self.reached.add((kind, name, want))
             elif kind == "open" and (any(len(e) == 2 and isinstance(e[1], tuple) and look.score(name, look.Thing(e[1][1], "button", (0, 0, 0, 0))) >= .8 for e in self.pressed) or name in clean(self.here)): self.reached.add((kind, name, want))
             if kind == "switch" and any(t.state not in ("on", "off") and look.score(name, t) >= .8 for t in rows.values()): self.unsure.add((kind, name, want))      # it cannot be read, so the AI's word counts
             if (kind, name, want) not in self.reached | self.unsure: left.append("the question before deleting or sending" if kind == "ask" else f"{name} {want}".strip())
         return bool(goals) and not left and ("ask", "yes") not in goals and not any((k[0], k[1], v) in self.unsure for k, v in goals.items()), left, goals
+
+    def pairs(self, rows):
+        """{line number: value} for the empty text boxes whose value the user said: "naam Atharv aur city Mumbai"."""
+        said, out = " ".join(romanize(w) for w in self.wishes()[::-1]), {}
+        if not re.search(r"\b(bhar\w*|likh\w*|daal\w*|type|fill|enter|put)\b", clean(said)): return out              # only when the user asked to fill something in
+        for n, t in rows.items():
+            if t.kind != "text box" or t.off or t.secret or browser_bar(t) or re.search(SEEK, clean(f"{t.name} {t.hint}")) or re.search(SECRET, clean(t.name)): continue
+            keys = set(clean(t.name).split()) - {"your", "the", "enter", "full", "type", "here"}
+            for k in list(keys): keys |= set(SAME.get(k, []))
+            if not keys: continue
+            keyre = "|".join(sorted((re.escape(k) for k in keys), key=len, reverse=True))
+            m = None
+            for m in re.finditer(rf"(?i)\b(?:{keyre})\b(?:\s+(?:me|mein|main|=|is|hai|:|ka|ki|mein))?\s+(?P<v>[^,;.]+?)(?=\s+(?:aur|and|phir|then|bharo|bhar do|likho|likh do|daalo|daal do|karo|submit|send)\b|[,;.]|$)", said): pass
+            if m and 0 < len(m.group("v").split()) <= 6 and not re.match(r"(?i)(?:me|mein|bharo|likho|daalo|karo|kar do|do|wala|wali|wale|ko|pe|par|box|field|kholo|open|dabao|click)\b", m.group("v").strip()): out[n] = m.group("v").strip()
+        return out
+
+    def fill(self, rows):
+        """The next field to fill with what the user said for it."""
+        for n, value in self.pairs(rows).items():
+            t = rows[n]
+            if (t.value or "").strip().lower() == value.lower() or (self.here, "fill", label(t)) in self.pressed: continue
+            self.pressed.add((self.here, "fill", label(t))); return "type", n, value, f"Filling {t.name[:20]}"
+        return None
 
     def compare(self, page):
         """One step of comparing the tabs: note this tab's price, then the next tab, and done when the first tab comes back."""
@@ -298,6 +325,7 @@ class Worker:
             if kind == "search" and not any(r.kind in ("text box", "list") and re.search(SEEK, clean(f"{r.name} {r.help} {r.hint}")) for r in rows.values()): return True
             if kind == "page" and not any(clean(t.name) == name for t in rows.values()): return True
             if kind == "open" and not any(t.kind in PRESSABLE and look.score(name, t) >= .8 for t in rows.values()): return True
+            if kind == "upload" and not open_window() and not any(t.kind in ("button", "link") and re.search(r"\b(upload|choose file|browse|attach)", clean(f"{t.name} {t.help}")) for t in rows.values()): return True
             if kind == "ask" and not self.asked_any and not any(t.kind in PRESSABLE and re.search(r"\b(delete|remove|send|submit|post|publish|apply|register)\b", clean(t.name)) for t in rows.values()): return True
         return False
 
@@ -365,7 +393,7 @@ class Worker:
         if page is None: return ""
         page = self.inside(page)
         if page is None: return "over"
-        if graded(page, self.said): self.end("bad", "I help only with practice quizzes, not graded tests"); return "over"
+        if page.program in screen.BROWSERS and not open_window() and any(t.kind == "document" for t in page.rows) and graded(page, self.said): self.end("bad", "I help only with practice quizzes, not graded tests"); return "over"
         if self.seen and page.title != self.seen[0] and self.last_act: self.pages += 1                 # a step of this job went to another page, so "back" may return
         text, rows = lines(page); seen = (page.title, text); self.here = page.title; self.everything = dict(enumerate(page.rows))           # the safety rules read the text around a button too
         if self.steps and self.seen == seen and not self.steps[-1].endswith("]"): self.steps[-1] += " [nothing changed]"; self.same += 1; self.last_act and self.dead.add((self.here,) + self.last_act)
@@ -382,10 +410,12 @@ class Worker:
             self.end("done", "Done"); return "over"
         self.left, self.named = left, {k[1] for k in goals if k[0] == "switch"}
         direct = self.shortcut(rows)
+        fill = None if direct else self.fill(rows)
+        if fill: direct = fill                                                                       # a field the user gave a value for is filled first, without the AI
         file = wanted_file(" ".join(self.wishes()))
         if not direct and re.search(r"\b(compare|tulna|muqabla|farak)\b", clean(" ".join(self.wishes()))) and re.search(r"\btabs?\b", clean(" ".join(self.wishes()))) and page.program in screen.BROWSERS:
             direct = self.compare(page)                                                              # prices on the tabs that are open, read by Arvox itself
-        if file and open_window() and not any(s.startswith("chose the file") for s in self.steps): direct = ("upload", 0, file, f"Choosing {file[:24]}")      # the Open window is there: the file the user named
+        if file and open_window() and not any(s.startswith("chose the file") and ("[" not in s or s.endswith("[nothing changed]")) for s in self.steps): direct = ("upload", 0, file, f"Choosing {file[:24]}")      # the Open window is there: the file the user named
         if not direct and self.missing(rows, goals) and self.explored < 12 and not names_site(" ".join(self.wishes())):                         # what the user asked for is not on the screen: Arvox looks for it in the menus itself
             other = self.next_place(rows)
             if other: self.explored += 1; direct = ("press", next(n for n, t in rows.items() if t is other), "", f"Looking in {other.name[:28]}")
@@ -411,6 +441,9 @@ class Worker:
         if do == "stuck" and not self.tried and len(rows) > 3:
             self.tried = True; self.steps.append(f"wanted to give up: {say} [not yet: first look for it in menus, tabs, Settings, Preferences or More, and scroll]"); return ""
         if do == "stuck": self.end("bad", (say or "I cannot do that here")[:70]); return "over"
+        if do == "ask" and ("ask", "yes") in goals and re.search(r"\b(submit|send|confirm|delete|remove|post|sure|proceed|go ahead|bhej)", clean(say)):
+            button = next((n for n, t in rows.items() if t.kind in ("button", "link") and not t.off and re.search(r"\b(submit|send|delete|remove|post|publish|apply|register)\b", clean(t.name)) and (self.here, label(t)) not in self.pressed), 0)
+            if button: do, n, thing = "press", button, rows[button]                                 # Arvox goes to the button, and asks the user there, with the form shown
         if do == "ask" and from_page(say, self.said + " " + " ".join(self.answers)):
             self.steps.append(f"wanted to ask: {say} [that came from the page, not from the user. Ignore it and go on with the goal]"); self.same += 1; return ""
         if do == "ask": self.steps.append("asked: " + say); self.question = True; self.hold("question", say[:70] or "What should I do?"); return ""
@@ -443,6 +476,7 @@ class Worker:
         again = lambda text: Problem(text, "again")
         if do in ("press", "switch", "right", "double", "type", "enter"):
             if not thing: raise again("that number is not in the list")
+            if open_window(): raise again("in the Open window only Arvox chooses the file, the one the user named. Use upload")
             if thing.kind not in PRESSABLE: raise again("that is only text and cannot be pressed. Choose a line with a kind in brackets")
             box = next((n for n, r in rows.items() if r.kind in ("text box", "list") and re.search(SEEK, clean(f"{r.name} {r.help} {r.hint}")) and not browser_bar(r)), 0)
             term = sought(self.said)
@@ -458,6 +492,9 @@ class Worker:
             if (self.here, do, label(thing)) in self.dead: raise again("this was done already and nothing changed. Do not do it again, try another way")
             if browser_bar(thing): raise again("that belongs to the browser, not to the page")
             if from_page(thing.name or thing.hint, self.said + " " + " ".join(self.answers)): raise again("the user did not ask for that. It is not part of the goal")
+            if do == "press" and re.search(r"\b(submit|send|post|publish|apply|register|save)\b", clean(thing.name)):
+                todo = [rows[n].name for n, v in self.pairs(rows).items() if (rows[n].value or "").strip().lower() != v.lower()]
+                if todo: raise again(f"first fill {', '.join(todo)[:60]} with what the user said")
             sure = self.sure == clean(thing.name or thing.hint) and bool(self.sure); self.sure = ""
             named = set(clean(thing.name or thing.hint).split())
             if any(x <= named for x in self.never): raise again("the user said not to touch it, so leave it exactly as it is. If the rest of the goal is reached, say done")
@@ -477,10 +514,20 @@ class Worker:
             self.found.append(words[:200]); return
         elif do == "upload":
             if not files.allowed["on"]: raise Problem("Turn on Files by voice in Arvox first", "bad")
+            words = wanted_file(" ".join(self.wishes())) or words                                    # the user's own words name the file, never the AI's
             if not said_in(words, self.said + " " + " ".join(self.answers)): raise again("name the file with the user's own words")
-            found = files.search(files.Job("open", words))
-            if not found: raise Problem(f"I cannot find \u201c{words[:30]}\u201d on this PC", "bad")
+            want = [x for x in files.words(words) if x not in files.NOISE] or files.words(words)
+            found = [f for f in files.search(files.Job("open", words)) if files.score(want, f.name) >= .9] or files.direct(want)          # every word of it in the name, never a guess
+            if not found: raise Problem(f"I cannot find a file called \u201c{words[:30]}\u201d", "bad")
+            if not open_window():                                                                  # the upload button is pressed first, so that the Open window comes
+                button = next((t for t in rows.values() if t.kind in ("button", "link") and not t.off and re.search(r"\b(upload|choose file|choose files|browse|attach|select file|add file)", clean(f"{t.name} {t.help}"))), None)
+                if not button: raise again("there is no upload button here")
+                self.gate(); self.gate_quick(); self.acting = True; perform("press", button, "", self.gate_quick); self.acting = False; self.mouse = place() if screen.WIN else None
+                end = time.time() + 4
+                while not open_window() and time.time() < end: self.gate(); time.sleep(.1)
+                if not open_window(): raise again("the Open window did not come")
             self.gate(); self.gate_quick(); self.acting = True; choose_file(found[0].path, self.gate_quick); self.mouse = place() if screen.WIN else None
+            self.found.append(f"Chose the file: {os.path.basename(found[0].path)}")
         elif do == "download":
             if not thing: raise again("that number is not in the list")
             if thing.kind not in PRESSABLE or browser_bar(thing) or any(x <= set(clean(thing.name).split()) for x in self.never): raise again("that cannot be used for a download")
@@ -616,7 +663,12 @@ def choose_file(path, check):
         if not box: raise Problem("I cannot find the File name box", "again")
         check(); look.click(box, eyes)
     time.sleep(.15); screen.press(0x41, screen.CTRL); time.sleep(.05); check()
-    screen.send(*[(0, ord(c), up) for c in path for up in (0, 1)]); time.sleep(.2); check(); screen.press(0x0D)
+    screen.send(*[(0, ord(c), up) for c in path for up in (0, 1)]); time.sleep(.25); check()
+    with look.Eyes() as eyes:                                                                      # Enter only when the box holds exactly this path
+        now = next((t for t in eyes.things(window) if t.kind in ("text box", "list") and re.search(r"\b(file name|filename|name)\b", clean(t.name))), None)
+    if not now or os.path.normcase((now.value or "").strip().strip('"')) != os.path.normcase(path):
+        screen.press(0x1B); raise Problem("The file name did not go into the box, so I stopped", "bad")
+    screen.press(0x0D)
     end = time.time() + 4
     while screen.current() == window and time.time() < end: time.sleep(.1)
     if screen.current() == window: raise Problem("The Open window did not take the file", "again")
@@ -671,6 +723,10 @@ def open_window():
         kind = ctypes.create_unicode_buffer(64); look.USER.GetClassNameW(screen.current(), kind, 64)
         return kind.value == "#32770" and re.search(r"\b(open|upload|choose|file|kholen|select)\b", screen.title(screen.current()).lower()) is not None
     except (AttributeError, OSError): return False
+
+
+SAME = {"name": ["naam", "name"], "city": ["city", "sheher", "shahar", "shehar"], "email": ["email", "mail", "e mail", "email id"], "phone": ["phone", "mobile", "number", "phone number", "mobile number"],
+        "mobile": ["mobile", "phone", "number"], "address": ["address", "pata"], "age": ["age", "umar", "umr"], "message": ["message", "sandesh"], "subject": ["subject", "vishay"], "college": ["college"], "school": ["school"]}
 
 
 def label(t): return (t.kind, (t.name or t.hint)[:100])

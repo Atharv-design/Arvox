@@ -1,10 +1,10 @@
 {
- "version": "0.12.1",
- "size": 34735623,
- "sha256": "1cd151b4bcdc8d69bfd16d4e280e21903a754ab5123648deb7c1bb72b16b0ced",
+ "version": "0.12.2",
+ "size": 34737839,
+ "sha256": "1c22130f402da3120d3f20dcf28a820b5cfa9001e9404cad61be96338805e2a8",
  "news": [
-  "Uploads the file you name when the Open window comes",
-  "Compares prices on the tabs you have open, by itself",
-  "Finds its way to a course, a unit or a dashboard section"
+  "In the Open window only the file you named is chosen",
+  "Presses the upload button itself before choosing the file",
+  "A form is always shown to you before Submit is pressed"
  ]
 }

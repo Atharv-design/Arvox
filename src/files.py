@@ -56,6 +56,10 @@ def places():
     for key, name in PLACES.items():
         path = shell.known_folder(key)
         if path and os.path.isdir(path): out[name] = os.path.realpath(path)
+    seen = {os.path.normcase(p) for p in out.values()}
+    for name in ("Desktop", "Documents", "Downloads", "Pictures"):                                  # with OneDrive a PC can have two of each: both are searched
+        path = os.path.realpath(os.path.join(os.path.expanduser("~"), name))
+        if os.path.isdir(path) and os.path.normcase(path) not in seen: out[name + " on this PC"] = path; seen.add(os.path.normcase(path))
     for path in allowed["more"]:
         if os.path.isdir(path): out[os.path.basename(path.rstrip("\\/")) or path] = os.path.realpath(path)
     return out
@@ -174,6 +178,18 @@ def of_kind(item, kind):
     if item.folder: return False
     if kind == "screenshot": return ext(item.name) in KINDS["image"] and bool(re.search(r"(?i)screen ?-?_?shot|snip|screen ?capture", item.name))
     return ext(item.name) in KINDS.get(kind, {kind})
+
+
+def direct(want, seconds=4):
+    """Looks through the folders once more, for a name that holds every word. For a file that came a moment ago."""
+    out, end = [], time.time() + seconds
+    for root in places().values():
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in SKIP]
+            for n in names:
+                if score(want, n) >= .9: out.append(Item(os.path.join(folder, n), n, False, 0, 0))
+            if time.time() > end or len(out) > 20: return out
+    return out
 
 
 def score(want, name):
