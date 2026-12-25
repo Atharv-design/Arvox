@@ -1,5 +1,15 @@
 # What's new in Arvox
 
+## 0.18.4
+- Memory cards no longer say they read the screen
+- A new README with every feature and version
+- New screenshots of the Commands and Preferences pages
+
+## 0.18.3
+- A shorter window with less empty space
+- Each page is only as tall as it needs to be
+- Files, Live mode and Learn my PC in one card
+
 ## 0.18.2
 - Changes in your folders are known within seconds
 - Warns about a risky download while it is still arriving

@@ -20,7 +20,7 @@ from pynput import keyboard
 from PySide6.QtCore import (Property, QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRectF, Qt, QTimer)
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QFontMetrics, QLinearGradient, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
-                               QMenu, QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 import auto
 import commands
@@ -246,7 +246,7 @@ class MainButton(QAbstractButton):
     def __init__(self, text, click):
         super().__init__()
         self.part, self.busy = 0.0, False
-        self.setText(text); self.setFixedHeight(40); self.setCursor(Qt.PointingHandCursor)
+        self.setText(text); self.setFixedHeight(36); self.setCursor(Qt.PointingHandCursor)
         self.clicked.connect(lambda: self.busy or click())
 
     def show_progress(self, text, part, busy=True):
@@ -261,12 +261,17 @@ class MainButton(QAbstractButton):
         p.setPen(QColor(INK if self.busy else "white")); p.setFont(font(15, 800)); p.drawText(box, Qt.AlignCenter, self.text())
 
 
+def line():
+    """A thin divider between parts of one card."""
+    f = QFrame(); f.setFixedHeight(1); f.setStyleSheet(f"background: {CREAM}; border: 0;"); return f
+
+
 class Card(QFrame):
     def __init__(self, gap=8):
         super().__init__()
         self.setObjectName("card")
         self.setStyleSheet(f"#card {{ background: {CARD}; border-radius: 20px; }}")
-        self.box = QVBoxLayout(self); self.box.setContentsMargins(18, 14, 18, 15); self.box.setSpacing(gap)
+        self.box = QVBoxLayout(self); self.box.setContentsMargins(16, 11, 16, 11); self.box.setSpacing(gap)
 
 
 class Chips(QWidget):
@@ -668,7 +673,7 @@ class Window(QWidget):
         self.setWindowTitle(APP); self.setStyleSheet(f"Window {{ background: {CREAM}; }}")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setFixedWidth(468)
-        out = QVBoxLayout(self); out.setContentsMargins(20, 16, 20, 10); out.setSpacing(11)
+        out = QVBoxLayout(self); out.setContentsMargins(18, 12, 18, 8); out.setSpacing(8)
 
         top = QHBoxLayout(); top.setSpacing(11)
         top.addWidget(Logo(40))
@@ -679,6 +684,7 @@ class Window(QWidget):
         top.addWidget(self.tabs); out.addLayout(top)
         self.pages = QStackedWidget(); out.addWidget(self.pages)
         self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.do_page()); self.pages.addWidget(self.prefs_page()); self.pages.addWidget(self.about_page()); self.pages.addWidget(self.voice_page()); self.show_voice()
+        self.pages.currentChanged.connect(lambda _: QTimer.singleShot(0, self.fit))
         self.main = MainButton("Done", self.main_clicked); out.addWidget(self.main)
         row = QHBoxLayout(); row.setContentsMargins(4, 0, 4, 0)
         star = self.star = button("\u2605  Star on GitHub", "link", lambda: webbrowser.open(GITHUB)); star.setToolTip(GITHUB)
@@ -687,11 +693,35 @@ class Window(QWidget):
         row.addWidget(self.ver); out.addLayout(row)
 
         self.typing = QTimer(self, singleShot=True, interval=700); self.typing.timeout.connect(self.check_key)
-        self.load_provider(); self.refresh(); self.show_update()
+        self.load_provider(); self.refresh(); self.show_update(); self.fit()
+
+    def fit(self):
+        """The window is as tall as the page on show, not as tall as the longest page, and never taller than the screen."""
+        for i in range(self.pages.count()):
+            p = self.pages.widget(i)
+            p.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred if i == self.pages.currentIndex() else QSizePolicy.Ignored)
+            p.updateGeometry()
+        m = self.layout().contentsMargins(); inner = self.width() - m.left() - m.right()
+        page, ph = self.pages.currentWidget(), 0
+        L = page.layout()
+        if L:                                                                   # each card measured at the real width, so wrapped text is counted and nothing is cut
+            parts = []
+            for i in range(L.count()):
+                w = L.itemAt(i).widget()
+                if not w or w.isHidden(): continue
+                hw = w.layout().totalHeightForWidth(inner) if w.layout() else -1
+                parts.append(max(hw, w.minimumSizeHint().height()) if hw > 0 else w.sizeHint().height())
+            ph = sum(parts) + L.spacing() * max(len(parts) - 1, 0)
+        if ph > 0: self.pages.setFixedHeight(ph)
+        self.layout().activate()
+        h = self.layout().totalSizeHint().height()
+        if h <= 0: h = self.sizeHint().height()
+        room = self.screen().availableGeometry().height() - 60 if self.screen() else 0
+        self.setFixedHeight(min(h, room) if room else h)
 
     # -- page 1
     def setup_page(self):
-        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(7)
 
         c = Card(); row = QHBoxLayout(); row.setSpacing(11)
         self.s1 = Step(1); row.addWidget(self.s1)
@@ -736,37 +766,37 @@ class Window(QWidget):
 
     # -- page 2
     def do_page(self):
-        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
-        c = Card(7); row = QHBoxLayout(); row.addWidget(label("Voice commands", 16, 800)); row.addStretch()
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(7)
+        c = Card(2); row = QHBoxLayout(); row.addWidget(label("Voice commands", 15, 800)); row.addStretch()
         self.one_key = label("", 12, 400, SOFT); row.addWidget(self.one_key); c.box.addLayout(row)
         for words, what in SAY:
-            row = QHBoxLayout(); row.addWidget(label(words, 14, 600)); row.addStretch(); row.addWidget(label(what, 13, 400, SOFT)); c.box.addLayout(row)
-        c.box.addWidget(label("Anything else is typed. To type a command, begin with \u201cLikho\u201d.", 13, 400, SOFT)); col.addWidget(c)
-        c = Card(6); row = QHBoxLayout(); row.setSpacing(8); row.addWidget(label("Files by voice", 14, 600)); row.addStretch()
+            row = QHBoxLayout(); row.addWidget(label(words, 13, 600)); row.addStretch(); row.addWidget(label(what, 12, 400, SOFT)); c.box.addLayout(row)
+        c.box.addWidget(label("Anything else is typed. To type a command, begin with \u201cLikho\u201d.", 12, 400, SOFT)); col.addWidget(c)
+        c = Card(4); row = QHBoxLayout(); row.setSpacing(8); row.addWidget(label("Files by voice", 14, 600)); row.addStretch()
         self.more = button("Add folder", "soft", self.add_folder, 12); row.addWidget(self.more)
         row.addWidget(Switch(self.app.cfg["files"], "Files by voice", self.use_files)); c.box.addLayout(row)
-        self.where = label("", 12, 400, SOFT, True); self.where.setTextFormat(Qt.PlainText); c.box.addWidget(self.where); col.addWidget(c); self.show_folders()
-        c = Card(6); row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Live mode", 14, 600))
+        self.where = label("", 12, 400, SOFT, True); self.where.setTextFormat(Qt.PlainText); c.box.addWidget(self.where); self.show_folders()
+        c.box.addWidget(line()); row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Live mode", 14, 600))
         self.live_text = label("", 12, 400, SOFT, True); words.addWidget(self.live_text); row.addLayout(words, 1)
-        row.addWidget(Switch(self.app.cfg["live"], "Live mode", self.app.use_live)); c.box.addLayout(row); col.addWidget(c)
-        c = Card(6); row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Learn my PC", 14, 600))
+        row.addWidget(Switch(self.app.cfg["live"], "Live mode", self.app.use_live)); c.box.addLayout(row)
+        c.box.addWidget(line()); row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Learn my PC", 14, 600))
         words.addWidget(label("Apps, files and downloads, read only. It stays on this PC.", 12, 400, SOFT, True)); row.addLayout(words, 1)
         row.addWidget(Switch(self.app.cfg.get("index", False), "Learn my PC", self.app.set_index)); c.box.addLayout(row)
-        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Bookmarks too (names and addresses only)", 13, 400)); row.addStretch()
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Bookmarks too (names and addresses only)", 12, 400)); row.addStretch()
         row.addWidget(Switch(self.app.cfg.get("index_bookmarks", False), "Bookmarks", lambda on: self.app.set_index("bookmarks" if on else "no bookmarks"))); c.box.addLayout(row)
-        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Browser history too (titles and addresses, 90 days)", 13, 400)); row.addStretch()
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Browser history too (titles and addresses, 90 days)", 12, 400)); row.addStretch()
         row.addWidget(Switch(self.app.cfg.get("index_history", False), "History", lambda on: self.app.set_index("history" if on else "no history"))); c.box.addLayout(row)
-        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Memory limit", 13, 400)); row.addStretch()
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Memory limit", 12, 400)); row.addStretch()
         self.limit = QComboBox(); self.limit.addItems(["250 MB", "500 MB", "1000 MB", "2000 MB"]); self.limit.setCurrentText(f"{int(self.app.cfg.get('memory_mb') or 500)} MB")
         self.limit.currentTextChanged.connect(lambda t: (self.app.put(memory_mb=int(t.split()[0])), self.app.brain and setattr(self.app.brain, "limit_mb", int(t.split()[0]))))
-        row.addWidget(self.limit); c.box.addLayout(row); col.addWidget(c)
+        self.limit.setFixedHeight(28); row.addWidget(self.limit); c.box.addLayout(row); col.addWidget(c)
         col.addStretch()
         return page
 
     # -- page 3
     def prefs_page(self):
         cfg, app = self.app.cfg, self.app
-        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(9)
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(7)
         c = Card(7)
         row = QHBoxLayout(); row.addWidget(label("Shortcut", 14, 600)); row.addStretch()
         self.hot = label(cfg["hotkey"], 14, 800); row.addWidget(self.hot)
@@ -813,7 +843,7 @@ class Window(QWidget):
     # -- the user's voice
     def voice_page(self):
         """Reads a few lines with the user. Afterwards Arvox wakes up for and writes for this voice only."""
-        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(7)
         c = Card(10); c.box.addWidget(label("Your voice", 16, 800))
         c.box.addWidget(label("Read each line the way you normally talk. After that, Arvox listens only to you.", 13, 400, SOFT, True)); col.addWidget(c)
         c = Card(14); self.line_no = label("", 13, 600, SOFT); c.box.addWidget(self.line_no)
@@ -898,7 +928,7 @@ class Window(QWidget):
 
     # -- page 4
     def about_page(self):
-        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(10)
+        page = QWidget(); col = QVBoxLayout(page); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(7)
         c = Card(8); c.box.addWidget(label("Hi, I'm Atharv.", 16, 800))
         for text in STORY:
             t = label(text, 13, 400, INK, True); c.box.addWidget(t)
@@ -1406,7 +1436,7 @@ class Arvox:
         if self.cfg.get("index_asked"): return
         busy = self.state in ("held", "work", "live") or self.job or (self.popup and self.popup.isVisible()) or self.talk.isVisible() or self.updating
         if busy: QTimer.singleShot(120000, self.ask_index); return                                 # an update waits, or the user is busy: later
-        self.put(index_asked=True); self.talk.plain = True; self.talk.avoid = None
+        self.put(index_asked=True); self.talk.plain = False; self.talk.avoid = None
         self.talk.answer("Arvox can learn your PC", "Arvox can keep a list of your apps, files and downloads, so it finds things faster and checks new downloads.\n\n"
                          "- Read only: it never opens, moves or deletes anything while it looks\n- It stays on this PC, and updates keep it\n- Passwords and browser data are never read\n\n"
                          "Say 'computer scan karo' to allow it. You can stop it any time.")
@@ -1448,7 +1478,7 @@ class Arvox:
             if not quiet: self.show("label", "Stopped learning. What it knows is kept", 3)
 
     def brain_news(self, kind, words):
-        self.talk.plain = True; self.talk.avoid = None
+        self.talk.plain = False; self.talk.avoid = None
         self.talk.answer({"flag": "Careful with a download", "ready": "Arvox knows your PC now"}.get(kind, "Arvox memory"), words)
 
     def open(self):
