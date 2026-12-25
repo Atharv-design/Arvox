@@ -84,13 +84,64 @@ THAT = (r"(?:(?:now|ab|ok|please) )*(?:turn |switch )?(?P<how>enable|disable|on|
         rf"|(?:(?:ab|now|ok) )*(?:isko|ise|usko|use|ye|yeh|it)(?: ko)? (?P<how2>{ON}|{OFF}|click|press|daba\w*|khol\w*|open){KAR}")
 
 
+CAL_WORDS = r"\b(calendar|calender|event|meeting|appointment|reminder|schedule|standup|interview|call|class|lecture|exam|birthday|party|deadline)\b"
+CAL_MAKE = r"\b(daal\w*|dal do|ad|add\w*|set\w*|laga\w*|bana\w*|create|schedule\w*|book|rakh\w*|save|fix kar\w*)\b"
+CAL_SEE = r"\b(?:calendar|calender)\b.*\b(?:dikha\w*|khol\w*|open|show|pe jao|par jao|me jao|dekh\w*)\b|\b(?:dikha\w*|open|show|khol\w*)\b.*\b(?:calendar|calender)\b"
+
+
+SOCIAL_SITE = r"\b(linkedin|instagram|insta|facebook|fb|twitter|threads)\b"
+
+
+SHOP_WORDS = r"\b(amazon|flipkart|myntra|meesho|ajio|nykaa|croma|snapdeal|jiomart|bigbasket|blinkit)\b"
+
+
+def shop_wish(t, raw):
+    """Shopping steps go to the worker, which stops before payment: ("work", raw)."""
+    import auto
+    if re.search(auto.CART, t) or re.search(auto.CHECKOUT, t) or auto.qty_of(raw) and re.search(r"\b(kar do|karo|kardo|set|badal\w*|change)\b", t): return [("work", raw, 0)]
+    if re.search(r"\bfilters?\b", t) and re.search(r"\b(laga\w*|on|karo|kar do|select|apply)\b", t): return [("work", raw, 0)]
+    if re.search(r"\b(compare|tulna|sabse sasta|sabse saste|cheapest|sasta kaunsa)\b", t) and re.search(r"\b(products?|items?|kaunsa|konsa|wala)\b", t) and not re.search(r"\btabs?\b", t): return [("work", raw, 0)]
+    if re.search(r"\b(product|item|isk[aie]|iska)\b", t) and len([k for k, (ask, _) in auto.DETAILS.items() if re.search(rf"\b(?:{ask})\b", t)]) >= 2 and re.search(r"\b(batao|bata do|tell me|kya hai)\b", t): return [("work", raw, 0)]
+    if re.search(SHOP_WORDS, t) and re.search(r"\b(search|dhoondh?\w*|dhundh?\w*|khoj\w*|dikhao|find)\b", t): return [("work", raw, 0)]
+    if re.search(r"\b(address|pincode|pin code)\b", t) and re.search(r"\b(bhar\w*|likh\w*|daal\w*|fill)\b", t) and re.search(r"\b(delivery|order|checkout|shipping)\b", t): return [("work", raw, 0)]
+    return None
+
+
+def social_wish(t, raw):
+    """Profiles and posts go to the worker, which shows everything before it goes out: ("work", raw)."""
+    import auto
+    if auto.bulk(raw): return [("work", raw, 0)]                                                     # the worker says why it does not do this
+    if re.search(r"\b(?:post|caption|tweet)\s+(?:\w+\s+){0,2}?(?:likh\w*|kar\w*|bana\w*|daal\w*|edit\w*|badal\w*|share|publish|write|create|update|sudhar\w*)\b|\b(?:post|caption)\s*[:\-]|\b(?:likho|likh do|write)\s*[:\-]", t) and not re.search(r"\bpost office\b", t): return [("work", raw, 0)]
+    if auto.target_of(raw): return [("work", raw, 0)]
+    if re.search(r"\b(follow|unfollow|connect)\b", t) and re.search(r"\b(karo|kar do|kardo|karna|request bhejo)\b", t): return [("work", raw, 0)]
+    if re.search(r"\b(profile|bio|headline|intro)\b", t) and re.search(r"\b(bhar\w*|likh\w*|update|edit|badal\w*|change|daal\w*)\b", t): return [("work", raw, 0)]
+    if re.search(SOCIAL_SITE, t) and re.search(r"\b(reels?|explore|messages?|inbox|notifications?|feed|dashboard|analytics|insights|profile|settings|stories|story|jobs|network|my network|saved)\b", t) and re.search(r"\b(kholo|khol do|dikhao|dikha do|pe jao|par jao|open|dekho|chalo)\b", t): return [("work", raw, 0)]
+    if re.search(SOCIAL_SITE, t) and re.search(r"\b(private|public|activity status|visibility|privacy|setting\w*)\b", t) and re.search(r"\b(on|off|band|chalu|karo|kar do)\b", t): return [("work", raw, 0)]
+    return None
+
+
+def calendar_wish(t, raw):
+    """("event", raw) for a new entry, ("cal_view", raw) for a date to look at, or None."""
+    import cal
+    if re.search(r"\b(kab|kya|kaun|kitne|when|what)\b|\?", t): return None                        # a question, not an entry
+    if re.search(CAL_MAKE, t) and (re.search(CAL_WORDS, t)) and cal.event(raw) and not re.search(r"\b(edit|badal\w*|change|shift|move|hata\w*|delete|cancel)\b", t): return [("event", raw, 0)]
+    if re.search(CAL_SEE, t) and not re.search(CAL_MAKE, t) and re.search(r"\b(aaj|kal|parso|today|tomorrow|week|hafta|hafte|din|day|date|mahina|month|agle|next|pichle|last|this|is|somvar|mangal\w*|budh\w*|guru\w*|shukra\w*|shani\w*|ravi\w*|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|\d+)\b", t): return [("cal_view", raw, 0)]
+    return None
+
+
 NOTE_IT = rf"(?:(?:is|iss|ye|yeh|this|the|current) )?(?:page|website|site|article|chapter|pdf|lecture|video|screen|topic|lesson)?(?: (?:ka|ke|ki|se|from|of))? ?(?P<kind>short notes|notes|note|revision (?:notes|sheet|document|doc)|revision)(?: (?:bana\w*|likh\w*|tayyar kar\w*|nikaal\w*|create|make|karo|kar do|do))+{KAR}|(?:make|create|write)(?: me)? (?:a )?(?P<kind2>notes|revision (?:notes|sheet|document)|revision document)(?: (?:of|from|for|on) (?:this|the) (?:page|website|site|article|chapter|pdf|lecture|topic|lesson))?"
 
 
 def by_hand(t, raw, writing=False):
     """The steps for a right click, a selection, a switch, a level, a menu, or something to copy. None when it is none of these."""
     t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
-    if len(t.split()) > 14 or re.search(LONG, t): return None
+    if not writing and len(t.split()) <= 40:
+        c = social_wish(t, raw) or shop_wish(t, raw)
+        if c: return c
+    if len(t.split()) > 18 or re.search(LONG, t) and not re.search(CAL_WORDS, t): return None
+    if not writing:
+        c = calendar_wish(t, raw)
+        if c: return c
     m = re.fullmatch(NOTE_IT, t)
     if m and not writing: return [("notes", "revision" if "revision" in (m.group("kind") or m.group("kind2")) else "notes", 0)]
     if re.fullmatch(rf"(?:yahan |yaha |here |iss? pe |ispe |isko )?(?P<how>right|double) ?click(?: (?:here|yahan|karo))*{KAR}", t): return [("click", ("double" if "double" in t else "right", ""), 0)]
@@ -116,6 +167,9 @@ def by_hand(t, raw, writing=False):
         m = re.fullmatch(p, t)
         if not m or re.search(TALK, t): continue
         what = re.sub(r"^(?:mera|meri|mere|my|the|ye|is|laptop ka|pc ka|windows ka) ", "", m.group("what")); on = bool(re.fullmatch(ON, m.group("how")))
+        inner = re.match(r"(?:\w+ ){0,2}(?:settings?|preferences?|privacy|account|options) (?:me|mein|main|pe|par|ke andar) (?P<x>.+)", what)
+        if inner and re.fullmatch(KNOWN, inner.group("x")): what = inner.group("x")
+        elif inner and not writing: return [("work", raw, 0)]          # a switch in a place that is to be opened first
         if re.fullmatch(KNOWN, what) and not (writing and len(t.split()) > 5): return [("set", (what.replace("wifi", "wi fi").replace("theme", "mode"), on), 0)]
         if m.group("how") in ("on", "off", "enable", "disable") and not writing and len(what.split()) < 5 and not re.search(NOT_HERE, what): return [("set", (what, on), 0)]
     if writing: return None

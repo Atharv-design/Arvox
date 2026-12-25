@@ -1,5 +1,37 @@
 # What's new in Arvox
 
+## 0.15.0
+- Shopping up to the last step: Arvox never pays
+- Filters, Add to cart and quantity by voice
+- Compares products and names the cheapest
+- Reads price, rating and delivery of a product
+- Goes to checkout and fills the delivery address
+- Stops at payment and shows total and address
+- No bulk: one product at a time
+- Fixed: photo uploads use the Open window directly
+
+## 0.14.1
+- Writes and edits posts, and asks before Post or Save
+- Opens a person's profile or a company page by name
+- Adds the photo you name to a post
+- Reels, Messages, Dashboard: goes to the page you say
+- Fills in profile details and switches visible settings
+- No bulk actions: one follow, like or post at a time
+- Fixed: a new calendar time replaces the old one
+- Fixed: Arvox stops once a task is added
+- Fixed: uploads check the chosen file correctly
+- Fixed: old text in a box is replaced, not added to
+
+## 0.13.0
+- "Kal 5 baje dentist ka appointment calendar me daal do"
+- Shown to you first, and saved only after your yes
+- Google Calendar, Outlook web or your calendar app
+- "Calendar me agle Monday dikhao" shows that day
+- Changes the time of an entry, and asks before saving
+- Fills a meeting's title and place, adds tasks, books the slot you said
+- Understands Hinglish times: saade 10, sawa 4, dedh baje, shaam 7
+- Fixed: a quiz answer is now chosen the way Windows does it
+
 ## 0.12.2
 - In the Open window only the file you named is chosen
 - Presses the upload button itself before choosing the file

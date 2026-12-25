@@ -37,6 +37,9 @@ Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}
 "ask": a question about what is on the screen now, like "what does this page say", "ye error kya hai", "mera order kab aayega". what = the question.
 "show": the user wants to know where something is on the screen, not to press it. what = its label.
 "work": something that needs several presses in the app, website or Windows Settings, where the buttons in between were not named, like "dark mode on kar do" in a website, "github pe meri repositories kholo", "is video ki quality 720 kar do", "wallpaper badlo", "unread mails dikhao". what = the whole goal in simple English, with every name and word the user said. One "work" step does all of it, so give no other steps with it. Never use it for a single visible button, for playing or searching, or for a question.
+"event": put a new entry into the calendar, with a date or a time. what = the whole sentence.
+"cal_view": show a date in the calendar. what = the whole sentence.
+To change an entry that exists, a task list or a booking page, use "work".
 "notes": make study notes or a revision document from what is on the screen. what = "notes" or "revision".
 "take": copy information from the page that is open, like an email address, a price or a table. what = what to copy.
 "guide": the user wants to be taught how to do something in the app that is open. what = the goal.
@@ -472,7 +475,7 @@ def understand_files(router, order, raw, where):
     return out
 
 
-ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find", "work", "take", "notes"}
+ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find", "work", "take", "notes", "event", "cal_view"}
 
 
 def read_form(text):
@@ -523,6 +526,7 @@ def prepare(router, order, raw, where="", fast=True, app="", page=False, form=No
     given = form; form = form or understand(router, order, raw, where, fast, app)
     if (app or page) and not given: form = stay(form, raw, app)
     for do, what, n in form:
+        if do in ("event", "cal_view"): ready.append((do, raw, 0)); notes.append("Calendar"); continue
         if do == "notes": ready.append((do, "revision" if "revision" in what.lower() else "notes", 0)); notes.append("Making notes"); continue
         if do in ("work", "take"): ready.append((do, raw if do == "take" else (what or raw, raw), 0)); notes.append("Working"); continue
         if do in ("ask", "show", "guide"): ready.append((do, raw if do == "ask" else what, n)); notes.append("Looking"); continue
@@ -680,6 +684,31 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "work": raise guide.Show(work=what if isinstance(what, tuple) else (what, what))
         elif do == "take": hands.take(what, ai)
         elif do == "notes": note = hands.notes(what, ai); notes is None or notes.append(note)
+        elif do == "event":
+            import cal
+            e = cal.event(what)
+            if not e: raise Problem("Say a day or a time for it", "bad")
+            spot = screen.Spot(); spot.ready.wait(.5); where = cal.where_to(spot.site or "", screen.program_of(screen.current()) if WIN else "", what)
+            link = cal.new_entry(e, where, "outlook.office" in (spot.site or ""))
+            if where == "app": os.startfile(link)
+            else: open_url(link, True)
+            waiting.update(steps=[("save_entry", where, 0)], until=time.time() + 120, note="Saved in the calendar")
+            raise guide.Show(card=e.text() + "\n\nCheck it in the calendar. Say yes to save it.", title="New calendar entry")
+        elif do == "save_entry":
+            end = time.time() + 10
+            while True:
+                try: look.tap("save", 0, "save", ai, True, stopped); break
+                except Problem:
+                    if time.time() > end or stopped(): raise Problem("I cannot see the Save button. Please press it yourself", "bad")
+                    time.sleep(.6)
+            if notes is not None: notes.append("Saved in the calendar")
+        elif do == "cal_view":
+            import cal
+            day = cal.day_of(" " + simple(what) + " ", __import__("datetime").datetime.now()) or __import__("datetime").date.today()
+            spot = screen.Spot(); spot.ready.wait(.5); where = cal.where_to(spot.site or "", screen.program_of(screen.current()) if WIN else "", what)
+            if where == "app": where = "google"
+            open_url(cal.view(day, where, "week" if re.search(r"\b(week|hafta|hafte)\b", simple(what)) else "day", "outlook.office" in (spot.site or "")))
+            if notes is not None: notes.append(day.strftime("%a %d %b"))
         elif do == "link": raise guide.Show(copy=hands.address(), card="", title="")
         elif do == "select": note = hands.select(what); notes is None or notes.append("Selected " + note[:30])
         elif do == "click":

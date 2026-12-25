@@ -236,7 +236,7 @@ ASK = r"\b(send|delete|remove|post|publish|submit|tweet|unfollow|unfriend|unsubs
 def careful(name, sure):
     """Some buttons are never pressed, and some only after a clear yes."""
     t = clean(name)
-    if re.search(NEVER, t): raise Problem("I never press pay or buy buttons", "bad")
+    if re.search(NEVER, t) and not re.fullmatch(r"(?:proceed to (?:checkout|buy)|checkout|check out|go to checkout)(?: \d+ items?)?", t): raise Problem("I never press pay or buy buttons", "bad")          # checkout only leads to the page where the user pays
     if not sure and re.search(ASK, t): raise Problem(f"Press \u201c{name[:22]}\u201d? Say yes", "ask")
 
 

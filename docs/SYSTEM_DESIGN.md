@@ -128,6 +128,24 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Only words the user said can be typed, and only apps and websites the user named can be opened. Text on a page therefore cannot send Arvox somewhere else. It could still mislead the AI into pressing a harmless button.
 - "Done" is the AI's own reading of the screen. For switches and sliders, `hands.py` reads the state back from Windows instead.
 
+### Calendar
+
+- `cal.py` reads dates and times from Hinglish and English (kal, parso, agle Monday, 25 December, 1/1, saade 10, sawa 4, dedh baje, shaam 7, 3 se 4) on the PC, without AI.
+- A new entry is opened already filled in: a Google Calendar or Outlook web link, or a .ics file for the calendar app. It is shown on a card, and Save is pressed only after a yes.
+- In the worker, Save, Create, Book, Confirm and Invite on a calendar need a yes. Arvox opens the entry to be changed, puts the time that was said into the time box, presses Create for a new entry, and chooses the time slot that was said.
+
+### Shopping
+
+- `auto.shop_step` does the steps that follow from the user's words: the shop they named, filters by name, star rating and price, the quantity (a list, a box, or the plus and minus buttons), Add to cart, and the way to checkout through the cart.
+- `compare_list` and `details` read the products and the product page directly, without AI, and show a card.
+- The delivery address is filled from the user's words, shown on a card, and used only after a yes. On the payment page (`pay_page`) the job ends with the total and the address on a card. Pay, Buy now and Place order are never pressed; only Checkout and Proceed to Buy are allowed, and only when the user asked for checkout.
+
+### Profiles and posts
+
+- `auto.social_step` handles the steps that follow from the user's words: the site they named, the person or company to open (search first when it is not on the screen), the post to write or change (through Start a post, or the post's menu and Edit post), the photo they named, and Edit profile before details are filled in.
+- Post, Share, Save, Follow, Connect, Like and the like always need a yes, with the post or the details shown on a card. After one such action the job ends, so a second one needs a new request. Requests for many at once ("sabko follow karo") are refused before anything is touched.
+- The words of a post or a task are never read as orders: "report bhejna" in a task is not a "send".
+
 ### Forms, files and research
 
 - Text that is typed must have been said by the user. Before a Submit or Send button, the filled fields are shown on a card and a yes is needed. Password, PIN, OTP and card fields are never shown.

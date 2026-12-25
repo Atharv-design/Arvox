@@ -1,10 +1,10 @@
 {
- "version": "0.12.2",
- "size": 34737839,
- "sha256": "1c22130f402da3120d3f20dcf28a820b5cfa9001e9404cad61be96338805e2a8",
+ "version": "0.15.0",
+ "size": 34754194,
+ "sha256": "ea69ecd0fc0f0aafac06db11ee701370cfad25940b7de58f34adbf4ede536d48",
  "news": [
-  "In the Open window only the file you named is chosen",
-  "Presses the upload button itself before choosing the file",
-  "A form is always shown to you before Submit is pressed"
+  "Shopping up to the last step: Arvox never pays",
+  "Filters, Add to cart and quantity by voice",
+  "Compares products and names the cheapest"
  ]
 }

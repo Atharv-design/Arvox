@@ -112,7 +112,7 @@ def weigh(thing, rows, sure):
     name = thing.name or thing.hint; t = clean(name)
     if thing.secret or re.search(SECRET, t): raise Problem("I never touch passwords, codes or card details", "bad")
     look.careful(name, sure)
-    if re.search(rf"^(?:{YES[2:-2]})\b", t) or not t:                                          # "OK" says nothing, so what stands around it counts
+    if (re.search(rf"^(?:{YES[2:-2]})\b", t) or not t) and not re.fullmatch(r"(?:proceed to (?:checkout|buy)|checkout|check out|go to checkout)(?: \d+ items?)?", t):                                          # "OK" says nothing, so what stands around it counts
         about = [clean(r.name)[:300] for r in rows.values() if r is not thing and not r.off]
         if any(re.search(MONEY, a) for a in about): raise Problem("This looks like a payment. I never pay", "bad")
         near = [a for r, a in ((r, clean(r.name)[:300]) for r in rows.values() if r is not thing and not r.off and r.kind in ("text", "heading", "button", "part")) if abs(r.box[1] - thing.box[1]) < 320]
@@ -132,7 +132,7 @@ class Worker:
         self.steps, self.sure, self.count, self.same, self.answers, self.free = [], "", 0, 0, [], threading.Event(); self.free.set()
         self.mouse, self.acting, self.held_at, self.limit, self.seen, self.question = None, False, 0, MOST, None, False
         self.news, self.never, self.ended, self.known, self.tried = [], forbidden(said), 0, 0, False
-        self.dead, self.last_act, self.misses, self.pressed, self.pages, self.flipped, self.everything, self.oks, self.here, self.found, self.reached, self.left, self.named, self.asked_any, self.explored, self.unsure, self.tabs_seen = set(), None, 0, set(), 0, set(), {}, 0, "", [], set(), [], set(), False, 0, set(), []                            # what changed nothing, the last thing done, and how often a step was refused                  # what the user said since, with the step it came after; what may not be pressed; when it ended
+        self.dead, self.last_act, self.misses, self.pressed, self.pages, self.flipped, self.everything, self.oks, self.here, self.found, self.reached, self.left, self.named, self.asked_any, self.explored, self.unsure, self.tabs_seen, self.public, self.typed = set(), None, 0, set(), 0, set(), {}, 0, "", [], set(), [], set(), False, 0, set(), [], 0, {}                            # what changed nothing, the last thing done, and how often a step was refused                  # what the user said since, with the step it came after; what may not be pressed; when it ended
 
     def start(self): threading.Thread(target=self.run, daemon=True).start(); return self
 
@@ -207,6 +207,7 @@ class Worker:
     # -- the work
     def run(self):
         try:
+            if bulk(self.said): self.end("bad", "One at a time: I do not do bulk actions, sites block accounts for that"); return
             while True:
                 self.gate()
                 if self.count >= self.limit: self.limit += MOST; self.hold("more", f"{self.count} steps done. Say continue"); self.gate()
@@ -249,19 +250,33 @@ class Worker:
                 if not part: continue
                 m = re.search(r"(?P<x>[a-z0-9 ]+?) (?:ko |wala |wali )?(?P<how>on|off|chalu|chaalu|band|bandh|enable|disable)\b", part) or re.search(r"(?:turn|switch) (?P<how>on|off) (?:the |my )?(?P<x>[a-z0-9 ]+)", part)
                 if m:
-                    x = " ".join(w for w in m.group("x").split() if w not in ("ko", "the", "my", "ye", "is", "bhi", "kar", "karo", "do", "please")).strip()
+                    x = " ".join(w for w in re.split(r"\b(?:me|mein|main|pe|par|in|ke andar)\b", m.group("x"))[-1].split() if w not in ("ko", "the", "my", "ye", "is", "bhi", "kar", "karo", "do", "please")).strip()
                     if x and (("switch", x) not in out) and x not in gone: out[("switch", x)] = "off" if m.group("how") in ("off", "band", "bandh", "disable") else "on"
                     continue
                 m = re.search(r"(?P<x>[a-z0-9 ]+?) (?:mat|don t|do not)\b", part)
                 if m: gone.add(" ".join(m.group("x").split()[-3:])); continue
                 m = re.search(r"\b(?P<x>[a-z]+(?: [a-z]+)?) (?:page|tab|section)\b", part)
                 if m and not re.search(SEEK, part): out.setdefault(("page", m.group("x").split()[-1]), "")
-                if re.search(r"\b(delete|hata(?:o|do|de|dena|na|ye|kar\w*)?|mita(?:o|do|de|dena|na|kar\w*)?|remove|send|bhej\w*|submit|post)\b", part): out.setdefault(("ask", "yes"), "")
-                if re.search(r"\b(upload|attach)\b", part): out.setdefault(("upload", wanted_file(part) or "file"), "")
+                verbs = part
+                for quote in (task_words(text), clean(post_text(text))):
+                    if quote: verbs = verbs.replace(quote, " ")                                    # the words of a task or a post are not orders
+                if re.search(r"\b(delete|hata(?:o|do|de|dena|na|ye|kar\w*)?|mita(?:o|do|de|dena|na|kar\w*)?|remove|send|bhej\w*|submit|post|follow|unfollow|connect|like|repost|share)\b", verbs): out.setdefault(("ask", "yes"), "")
+                if re.search(r"\b(upload|attach)\b", part) or re.search(PHOTO, part) and re.search(PUT, part): out.setdefault(("upload", wanted_file(part) or "file"), "")
                 if re.search(r"\bdownload", part): out.setdefault(("download", "file"), "")
-                m = re.search(r"(?:^|\b(?:me|mein|main|pe|par|in)\s+)(?P<x>[a-z0-9]+(?: [a-z0-9]+)?) (?:kholo|khol do|kholna|open karo|open kar do|pe jao|par jao|dikhao)\b", part) or re.search(r"\bopen (?:the )?(?P<x>[a-z0-9]+(?: [a-z0-9]+)?)$", part)
+                m = re.search(r"(?:^|\b(?:me|mein|main|pe|par|in)\s+)(?P<x>[a-z0-9]+(?: [a-z0-9]+)?) (?:kholo|khol do|kholna|open karo|open kar do|pe jao|par jao|dikhao|pe chalo)\b", part) or re.search(r"\bopen (?:the )?(?P<x>[a-z0-9]+(?: [a-z0-9]+)?)$", part)
                 if m and not re.search(SEEK, part) and not re.search(r"\b(page|tab|section)\b", m.group("x")): out.setdefault(("open", m.group("x")), "")
             if fresh: break                                                               # "nahi, ..." replaces what was asked before
+        everything_said = " ".join(self.wishes())
+        if re.search(CART, clean(everything_said)): out[("cart", "")] = ""
+        for term in filters_of(self.said)["terms"]: out[("filter", term)] = ""
+        if qty_of(self.said): out[("qty", qty_of(self.said))] = ""
+        price = filters_of(self.said)
+        if price["stars"]: out[("stars", price["stars"])] = ""
+        if price["min"] or price["max"]: out[("price", f"{price['min']}-{price['max']}")] = ""
+        box_words = task_words(" ".join(self.wishes()))
+        if box_words: out[("task", box_words)] = ""
+        who = target_of(self.said)
+        if who: out = {k: v for k, v in out.items() if not (k[0] in ("open", "page") and k[1] in ("profile", "company", "uski profile", "company page", "page"))}; out[("person", who.lower())] = ""
         term = sought(" ".join(self.wishes()[:1]) if self.news else self.said)
         if term and re.search(SEEK, clean(" ".join(self.wishes()))): out[("search", term.lower())] = ""
         return {k: v for k, v in out.items() if not (k[0] == "switch" and any(k[1].endswith(g) or g.endswith(k[1]) for g in gone))}
@@ -277,6 +292,11 @@ class Worker:
                 if any(len(e) == 2 and isinstance(e[1], tuple) and clean(e[1][1]).split()[-1:] == [name] for e in self.pressed) or name in clean(self.here).split(): self.reached.add((kind, name, want))
             elif kind == "search":
                 if any(s.startswith("searched") for s in self.steps): self.reached.add((kind, name, want))
+            elif kind == "person" and (any(len(e) == 2 and isinstance(e[1], tuple) and e[1][0] in ("link", "button", "item", "list item") and all(w in clean(e[1][1]).split() for w in name.split()) for e in self.pressed) or any(t.kind == "heading" and clean(t.name) == name for t in rows.values())): self.reached.add((kind, name, want))
+            elif kind == "cart" and any(isinstance(e[-1], tuple) and re.match(r"(add to (?:shopping )?(?:cart|bag|basket))", clean(e[-1][1])) for e in self.pressed if len(e) >= 2): self.reached.add((kind, name, want))
+            elif kind == "filter" and (any(isinstance(e[-1], tuple) and all(w in clean(e[-1][1]).split() for w in name.split()) for e in self.pressed if len(e) >= 2) or any(t.state == "on" and all(w in clean(t.name).split() for w in name.split()) for t in rows.values())): self.reached.add((kind, name, want))
+            elif kind == "qty" and (shown_qty(self.everything) == name or any(t.kind in ("text box", "list") and re.search(r"\b(quantity|qty)\b", clean(t.name)) and (t.value or "").strip() == name for t in rows.values())): self.reached.add((kind, name, want))
+            elif kind == "task" and any(s.lower().startswith(f'searched "{name}"') for s in self.steps): self.reached.add((kind, name, want))
             elif kind == "ask" and self.asked_any: self.reached.add((kind, name, want))
             elif kind == "download" and any(f.startswith("Saved in Downloads") for f in self.found): self.reached.add((kind, name, want))
             elif kind == "upload" and any(s.startswith("chose the file") and ("[" not in s or s.endswith("[nothing changed]")) for s in self.steps): self.reached.add((kind, name, want))
@@ -288,19 +308,186 @@ class Worker:
     def pairs(self, rows):
         """{line number: value} for the empty text boxes whose value the user said: "naam Atharv aur city Mumbai"."""
         said, out = " ".join(romanize(w) for w in self.wishes()[::-1]), {}
+        import cal
+        when = cal.time_of(" " + clean(said) + " ")
+        if when and re.search(r"\b(kar do|kardo|karo|badal\w*|change|shift|set|update|move|bhar\w*|rakh\w*)\b", clean(said)):
+            box = next((n for n, t in rows.items() if t.kind == "text box" and not t.off and re.search(r"\b(start|time|samay|from|begins?)\b", clean(t.name)) and not re.search(r"\bend\b", clean(t.name))), 0)
+            if box: out[box] = cal.clock(__import__("datetime").datetime(2000, 1, 1, when[0], when[1]))
         if not re.search(r"\b(bhar\w*|likh\w*|daal\w*|type|fill|enter|put)\b", clean(said)): return out              # only when the user asked to fill something in
         for n, t in rows.items():
             if t.kind != "text box" or t.off or t.secret or browser_bar(t) or re.search(SEEK, clean(f"{t.name} {t.hint}")) or re.search(SECRET, clean(t.name)): continue
+            if post_text(said) and re.search(r"\b(post|talk|mind|write|caption|editor|share|thoughts|what|content|update|message)\b", clean(t.name)): continue          # the post itself is written by the post step
             keys = set(clean(t.name).split()) - {"your", "the", "enter", "full", "type", "here"}
             for k in list(keys): keys |= set(SAME.get(k, []))
             if not keys: continue
             keyre = "|".join(sorted((re.escape(k) for k in keys), key=len, reverse=True))
             m = None
             for m in re.finditer(rf"(?i)\b(?:{keyre})\b(?:\s+(?:me|mein|main|=|is|hai|:|ka|ki|mein))?\s+(?P<v>[^,;.]+?)(?=\s+(?:aur|and|phir|then|bharo|bhar do|likho|likh do|daalo|daal do|karo|submit|send)\b|[,;.]|$)", said): pass
-            if m and 0 < len(m.group("v").split()) <= 6 and not re.match(r"(?i)(?:me|mein|bharo|likho|daalo|karo|kar do|do|wala|wali|wale|ko|pe|par|box|field|kholo|open|dabao|click)\b", m.group("v").strip()): out[n] = m.group("v").strip()
+            if m and 0 < len(m.group("v").split()) <= 6 and not re.match(r"(?i)(?:me|mein|bharo|likho|daalo|karo|kar do|do|wala|wali|wale|ko|pe|par|box|field|kholo|open|dabao|click|banao|bana do)\b", m.group("v").strip()): out[n] = m.group("v").strip()
         return out
 
+    def calendar_step(self, rows, said, newest):
+        """In a calendar: the entry that is to be changed, Create when a new one is to be filled in, and a time slot that was said."""
+        import cal
+        if not re.search(CAL + r"|\b(slot|time|baje|am|pm)\b", said): return None
+        free = lambda t: t.kind in ("button", "link", "item", "list item") and not t.off and t.name and (self.here, label(t)) not in self.pressed and not re.search(look.NEVER, clean(t.name))
+        when = cal.time_of(" " + said + " ")
+        if when and re.search(r"\b(book|slot|reserve)\b", said):
+            want = cal.clock(__import__("datetime").datetime(2000, 1, 1, when[0], when[1])).lower()
+            for n, t in rows.items():
+                if free(t) and want in t.name.lower().replace(" 0", " "): self.pressed.add((self.here, label(t))); return "press", n, "", f"Choosing {t.name[:24]}"
+        boxes = [t for t in rows.values() if t.kind == "text box" and not t.off]
+        if re.search(r"\b(book|reserve)\b", said) and any(len(e) == 2 and isinstance(e[1], tuple) and re.search(r"\d{1,2}:\d{2}", e[1][1]) for e in self.pressed):
+            for n, t in rows.items():
+                if free(t) and re.fullmatch(r"(book|confirm|reserve|schedule|book now|confirm booking)", clean(t.name)): self.pressed.add((self.here, label(t))); return "press", n, "", "Booking"
+        todo = self.pairs(rows)
+        if boxes and todo and all((rows[n].value or "").strip().lower() == v.lower() for n, v in todo.items()):
+            for n, t in rows.items():
+                if free(t) and re.fullmatch(r"(save|done|update|save changes|create)", clean(t.name)): self.pressed.add((self.here, label(t))); return "press", n, "", "Saving"
+        if re.search(r"\b(kar do|kardo|badal\w*|change|shift|move|edit|update)\b", said) and not boxes:
+            key = [w for w in said.split() if len(w) > 3 and w not in ("kardo", "badal", "change", "shift", "meeting", "event", "calendar", "baje", "time", "wali", "wala", "edit", "update", "move") and not re.fullmatch(r"\d+", w)]
+            for n, t in rows.items():
+                if free(t) and any(w in clean(t.name).split() for w in key): self.pressed.add((self.here, label(t))); return "press", n, "", f"Opening {t.name[:24]}"
+        if re.search(r"\b(naya|nayi|new|create|bana\w*|add)\b", said) and re.search(r"\b(event|meeting|entry|appointment)\b", said) and not boxes:
+            for n, t in rows.items():
+                if free(t) and re.fullmatch(r"(create|new event|new|add event|create event|new meeting)", clean(t.name)): self.pressed.add((self.here, label(t))); return "press", n, "", "Opening a new entry"
+        return None
+
+    def task_text(self, rows):
+        """For "tasks me report bhejna task add karo": the task list box and the words of the task."""
+        words = task_words(" ".join(self.wishes()))
+        box = next((n for n, t in rows.items() if t.kind == "text box" and not t.off and re.search(r"\b(task|todo|to do|add item)\b", clean(t.name))), 0)
+        return (box, words) if words and box else (0, "")
+
+    def social_step(self, rows, said):
+        """Profiles and posts: the person or company that was named, the post to write or change, its photo, and the button that opens a profile for editing."""
+        if not re.search(SOCIAL, clean(f"{self.said} {self.here}")): return None
+        free = lambda t: t.kind in ("button", "link", "item", "list item", "menu item", "tab") and not t.off and t.name and (self.here, label(t)) not in self.pressed and (self.here, "press", label(t)) not in self.dead and not browser_bar(t) and not re.search(look.NEVER, clean(t.name))
+        go = lambda n, t, say: (self.pressed.add((self.here, label(t))), ("press", n, "", say))[1]
+        site = re.search(r"\b(linkedin|instagram|facebook|twitter|threads)\b", clean(self.said))
+        if site and site.group(1) not in clean(self.here) and not any(s.startswith("opened ") for s in self.steps): return "site", 0, f"{site.group(1)}.com", f"Opening {site.group(1).capitalize()}"          # the site the user named comes first
+        who = target_of(self.said)
+        if who and ("person", who.lower(), "") not in self.reached and not any(t.kind == "heading" and clean(t.name) == clean(who) for t in rows.values()):
+            want = clean(who).split()
+            hits = [(n, t) for n, t in rows.items() if free(t) and all(w in clean(t.name).split() for w in want) and not re.match(rf"{PUBLIC}\b", clean(t.name)) and not re.match(r"(message|more|remove|block|report)\b", clean(t.name))]
+            if hits:
+                n, t = min(hits, key=lambda h: (h[1].kind != "link", len(clean(h[1].name).split()), h[1].box[1])); return go(n, t, f"Opening {t.name[:24]}")
+            box = next((n for n, r in rows.items() if r.kind in ("text box", "list") and not r.off and re.search(SEEK, clean(f"{r.name} {r.help} {r.hint}")) and not browser_bar(r)), 0)
+            if box and not any(s.lower().startswith(f'searched "{who.lower()}"') for s in self.steps): return "enter", box, who, f"Searching {who[:24]}"
+            return None
+        text = post_text(self.said); changing = re.search(r"\b(edit|badal\w*|change|update|sudhar\w*|theek kar\w*)\b", said) and re.search(r"\bpost\b", said)
+        boxes = [(n, t) for n, t in rows.items() if t.kind in ("text box", "document", "edit") and t.kind != "document" and not t.off and not t.secret and not browser_bar(t) and not re.search(SEEK, clean(f"{t.name} {t.hint}")) and not re.search(SECRET, clean(t.name))]
+        composer = min(boxes, key=lambda b: (not re.search(r"\b(post|talk|mind|write|caption|editor|share|thoughts|what|content|update)\b", clean(b[1].name)), b[1].box[1]), default=None) if text else None
+        if text and not composer:
+            if changing:
+                for n, t in rows.items():
+                    if free(t) and re.fullmatch(r"(edit|edit post|edit this post|edit caption|edit info)", clean(t.name)): return go(n, t, "Opening the post to edit")
+                key = [w for w in re.split(r"\s+", clean(re.split(r"\b(?:wali|wala|vali|vala) post|\bpost\b", said)[0])) if len(w) > 2 and w not in ("meri", "mera", "apni", "linkedin", "instagram", "facebook", "insta", "edit", "karo", "badlo", "change", "update", "pichli", "last", "latest", "wali", "wala")][-3:]
+                anchors = [t for t in self.everything.values() if t.kind in ("text", "heading", "part", "list item", "item") and key and all(w in clean(t.name) for w in key)] if key else []
+                menus = [(n, t) for n, t in rows.items() if free(t) and t.kind in ("button", "menu item") and re.search(r"\b(more|options|actions|menu|control menu)\b|^\W*$|\.\.\.|\u2026", (t.name or "").lower())]
+                if anchors and menus:
+                    a = anchors[0]; near = [m for m in menus if -60 < m[1].box[1] - a.box[1] < 260 or all(w in clean(m[1].name) for w in key)]
+                    if near: n, t = min(near, key=lambda m: (not all(w in clean(m[1].name) for w in key), abs(m[1].box[1] - a.box[1]))); return go(n, t, "Opening the post menu")
+                return None
+            for n, t in rows.items():
+                if free(t) and re.search(r"\b(start a post|create (?:a )?post|write (?:a )?post|new post|create|what s on your mind|what do you want to talk about|compose|post something|write something|share an update)\b", clean(t.name)) and not re.fullmatch(r"post|share", clean(t.name)): return go(n, t, "Opening a new post")
+            return None
+        if text and composer:
+            n, box = composer
+            if (box.value or "").strip() != text.strip():
+                if (self.here, "fill", label(box)) in self.pressed and (box.value or "").strip() == "": return None
+                self.pressed.add((self.here, "fill", label(box))); return "type", n, text, "Writing the post"
+            file = wanted_file(" ".join(self.wishes()))
+            if file and not any(s.startswith("chose the file") for s in self.steps): return "upload", 0, file, f"Adding {file[:24]}"
+            for n2, t in rows.items():
+                if t.kind in ("button", "link") and not t.off and re.fullmatch(r"(post|post now|share|share now|publish|save|update|done|save changes|tweet|reply)", clean(t.name)):
+                    return "press", n2, "", "Ready to post" if not changing else "Ready to save"
+            return None
+        if re.search(r"\b(bhar\w*|likh\w*|daal\w*|fill|update|badal\w*|change|set)\b", said) and re.search(r"\b(profile|bio|headline|about|intro|website|city|location|naam|name)\b", said) and not self.pairs(rows):
+            for n, t in rows.items():
+                if free(t) and re.fullmatch(r"(edit profile|edit intro|edit bio|edit about|edit|edit details|edit info|edit your profile)", clean(t.name)): return go(n, t, "Opening the profile for editing")
+            for n, t in rows.items():
+                if free(t) and re.fullmatch(r"(my profile|profile|me|view profile|your profile|view my profile)", clean(t.name)): return go(n, t, "Opening your profile")
+        todo = self.pairs(rows)
+        if todo and all((rows[n].value or "").strip().lower() == v.lower() for n, v in todo.items()):
+            for n, t in rows.items():
+                if t.kind in ("button", "link") and not t.off and re.fullmatch(r"(save|done|update|save changes|save profile)", clean(t.name)): return "press", n, "", "Ready to save"
+        verb = re.search(r"\b(follow|unfollow|connect|like)\b", re.sub(re.escape(clean(text)), " ", said) if text else said)
+        if verb and not self.public:
+            for n, t in rows.items():
+                if t.kind in ("button", "link") and not t.off and re.match(rf"{verb.group(1)}\b", clean(t.name)): return "press", n, "", verb.group(1).capitalize()
+        return None
+
+    def shop_step(self, rows, said):
+        """Shopping up to the last step: the shop the user named, filters, the quantity, Add to cart, and the way to checkout. Never past payment."""
+        if not re.search(SHOP, clean(f"{self.said} {self.here}")): return None
+        free = lambda t: not t.off and (t.name or t.hint) and (self.here, label(t)) not in self.pressed and (self.here, "set", label(t)) not in self.pressed and (self.here, "press", label(t)) not in self.dead and not browser_bar(t)
+        go = lambda n, t, say: (self.pressed.add((self.here, label(t))), ("press", n, "", say))[1]
+        site = re.search(SHOP_SITES, clean(self.said))
+        if site and site.group(1) not in clean(self.here) and not any(s.startswith("opened ") for s in self.steps): return "site", 0, f"{site.group(1)}.com", f"Opening {site.group(1).capitalize()}"
+        want = filters_of(self.said)
+        for term in want["terms"]:
+            if ("filter", term, "") in self.reached: continue
+            words = term.split()
+            for n, t in rows.items():
+                if free(t) and t.kind in ("checkbox", "link", "button", "option", "list item", "menu item", "item") and all(w in clean(t.name).split() for w in words) and not re.search(look.NEVER, clean(t.name)) and not re.match(r"(add to|buy|remove|delete)\b", clean(t.name)):
+                    if t.state in ("on", "off"):
+                        if t.state == "on": self.reached.add(("filter", term, "")); continue
+                        self.pressed.add((self.here, "set", label(t))); return "switch", n, "on", f"Filter {t.name[:24]}"
+                    return go(n, t, f"Filter {t.name[:24]}")
+        if want["stars"] and ("stars", want["stars"], "") not in self.reached:
+            for n, t in rows.items():
+                if free(t) and t.kind in ("checkbox", "link", "button", "option", "item", "list item") and re.search(rf"\b{want['stars']}\s*(?:stars?|\u2605)", clean(t.name) + " " + t.name.lower()):
+                    self.reached.add(("stars", want["stars"], "")); return ("switch", n, "on", f"Filter {t.name[:24]}") if t.state == "off" else go(n, t, f"Filter {t.name[:24]}")
+        for edge, pat in (("max", r"\b(max|maximum|to|highest|max price)\b"), ("min", r"\b(min|minimum|from|lowest|min price)\b")):
+            value = want[edge]
+            if not value: continue
+            for n, t in rows.items():
+                if t.kind == "text box" and not t.off and re.search(pat, clean(t.name)) and (t.value or "").replace(",", "") != value and (self.here, "fill", label(t)) not in self.pressed:
+                    self.pressed.add((self.here, "fill", label(t))); return "type", n, value, f"Price {edge} {value}"
+        if (want["max"] or want["min"]) and any(e[1] == "fill" for e in self.pressed if len(e) == 3):
+            for n, t in rows.items():
+                if free(t) and t.kind == "button" and re.fullmatch(r"(go|apply|apply filter|apply filters|ok|search)", clean(t.name)): self.reached.add(("price", f"{want['min']}-{want['max']}", "")); return go(n, t, "Applying the price")
+        qty = qty_of(self.said)
+        if qty and ("qty", qty, "") not in self.reached:
+            box = next(((n, t) for n, t in rows.items() if t.kind in ("text box", "list") and not t.off and re.search(r"\b(quantity|qty)\b", clean(t.name))), None)
+            if box and box[1].kind == "list":
+                option = next((n for n, t in rows.items() if t.kind in ("option", "list item", "item", "menu item") and not t.off and clean(t.name) == qty), 0)
+                if option: self.reached.add(("qty", qty, "")); return "press", option, "", f"Quantity {qty}"
+                if (self.here, label(box[1])) not in self.pressed: return go(box[0], box[1], "Opening the quantity")
+            elif box and (box[1].value or "").strip() != qty and (self.here, "fill", label(box[1])) not in self.pressed:
+                self.pressed.add((self.here, "fill", label(box[1]))); return "type", box[0], qty, f"Quantity {qty}"
+            elif not box:
+                now = shown_qty(self.everything)
+                if now and now != qty:
+                    up = int(qty) > int(now)
+                    button = next((n for n, t in rows.items() if t.kind == "button" and not t.off and (re.search(r"\b(increase|plus|add one|more)\b" if up else r"\b(decrease|minus|remove one|less)\b", clean(t.name)) or t.name.strip() in (("+",) if up else ("-", "\u2212", "\u2013")))), 0)
+                    if button: return "press", button, "", "More" if up else "Fewer"
+        if re.search(CART, clean(self.said)) and ("cart", "", "") not in self.reached:
+            for n, t in rows.items():
+                if free(t) and t.kind in ("button", "link") and re.match(r"(add to (?:shopping )?(?:cart|bag|basket)|add to cart)\b", clean(t.name)): self.reached.add(("cart", "", "")); return go(n, t, "Adding to the cart")
+            pick = re.search(r"\b(pehla|pehle|first|1st|dusra|doosra|second|2nd|teesra|tisra|third|3rd)\b", clean(self.said))
+            if pick:
+                at = {"pehla": 0, "pehle": 0, "first": 0, "1st": 0, "dusra": 1, "doosra": 1, "second": 1, "2nd": 1, "teesra": 2, "tisra": 2, "third": 2, "3rd": 2}[pick.group(1)]
+                items = products(self.everything)
+                if len(items) > at:
+                    thing = items[at][0]; n = next((k for k, t in rows.items() if t is thing), 0)
+                    if n and (self.here, label(thing)) not in self.pressed: return go(n, thing, f"Opening {thing.name[:24]}")
+        if re.search(CHECKOUT, clean(self.said)):
+            todo = self.pairs(rows)
+            if todo and any((rows[n].value or "").strip().lower() != v.lower() for n, v in todo.items()): return None          # the address is filled in first
+            if todo:
+                for n, t in rows.items():
+                    if t.kind in ("button", "link") and not t.off and re.match(DELIVER, clean(t.name)): return "press", n, "", "Ready to use the address"
+            for n, t in rows.items():
+                if free(t) and t.kind in ("button", "link") and re.match(r"(proceed to (?:checkout|buy)|checkout|check out|go to checkout)\b", clean(t.name)): return go(n, t, "Going to checkout")
+            for n, t in rows.items():
+                if free(t) and t.kind in ("button", "link") and re.match(r"(cart|go to cart|view cart|shopping cart|my cart|bag|go to bag)\b", clean(t.name)) and not re.match(r"(cart|bag) is empty", clean(t.name)): return go(n, t, "Opening the cart")
+        return None
+
     def fill(self, rows):
+        box, words = self.task_text(rows)
+        if box and (self.here, "fill", label(rows[box])) not in self.pressed: self.pressed.add((self.here, "fill", label(rows[box]))); return "enter", box, words, "Adding the task"
         """The next field to fill with what the user said for it."""
         for n, value in self.pairs(rows).items():
             t = rows[n]
@@ -337,10 +524,17 @@ class Worker:
             if t.state not in ("on", "off") or t.off or (self.here, "switch", label(t)) in self.dead or (self.here, "set", label(t)) in self.pressed: continue
             if any(x <= set(clean(t.name).split()) for x in self.never): continue
             want = wish_for(t.name or t.hint, self.wishes())
+            if want and sought(self.said) and all(w in clean(sought(self.said)).split() for w in clean(t.name).split()) and not re.search(r"\b(filter|on|chalu|select|tick)\b", said): continue          # "boat earphones search karo" searches, it does not tick the boAt filter
             if want and want != t.state: self.pressed.add((self.here, "set", label(t))); return "switch", n, want, f"Switching {t.name[:24]} {want}"
         box = next((n for n, r in rows.items() if r.kind in ("text box", "list") and not r.off and re.search(SEEK, clean(f"{r.name} {r.help} {r.hint}")) and not browser_bar(r)), 0)
         term = sought(self.said)
         if box and term and re.search(SEEK, said) and not any(s.startswith("searched") for s in self.steps): return "enter", box, term, f"Searching {term[:24]}"          # 2. a search
+        cal_steps = self.calendar_step(rows, said, newest)
+        if cal_steps: return cal_steps
+        social = self.social_step(rows, said)
+        if social: return social
+        shop = self.shop_step(rows, said)
+        if shop: return shop
         if re.search(r"\b(likh\w*|bhar\w*|type|fill|write|enter)\b", said): return None                # 3. when something is to be filled in, the AI goes first
         best = None
         for n, t in rows.items():
@@ -350,7 +544,7 @@ class Worker:
             parts = [x for x in clean(t.name).split() if len(x) > 1 or x.isdigit()]
             if not parts or len(parts) > 4: continue
             named = all(spoken(x, newest) for x in parts)
-            if len(parts) == 1: named = named and re.search(rf"\b{re.escape(parts[0])}\w* (?:page|tab|section|menu|settings|wala page|wale page|course|class|subject|ka course|ki class)\b", said)
+            if len(parts) == 1: named = named and re.search(rf"\b{re.escape(parts[0])}\w* (?:page|tab|section|menu|settings|wala page|wale page|course|class|subject|ka course|ki class|me|mein|list|kholo|khol do|dikhao|dikha do|pe jao|par jao|pe chalo|open karo|open)\b", said) and not target_of(self.said)
             if named and (not best or len(parts) > best[0]): best = (len(parts), n, t)
         if best: return ("download" if re.search(r"\bdownload", said) and re.search(r"\bdownload", clean(best[2].name)) else "press"), best[1], "", f"Opening {best[2].name[:28]}"
         return None
@@ -402,9 +596,13 @@ class Worker:
         if self.same >= 3: self.end("bad", "I am stuck here. Please do this step yourself"); return "over"
         self.seen = seen
         whole, left, goals = self.check_goals(rows)
-        told = not goals and not self.steps and fact(" ".join(self.wishes()), page.rows)
+        if re.search(SHOP, clean(f"{self.said} {self.here}")) and pay_page(self.everything):              # the payment page: the user checks and pays, never Arvox
+            self.tell("card", pay_card(self.everything)); self.end("done", "Stopped before payment. Please check and pay yourself"); return "over"
+        told = not goals and not self.steps and (details(" ".join(self.wishes()), self.everything) or fact(" ".join(self.wishes()), page.rows))
+        listed = "" if told or self.steps else compare_list(" ".join(self.wishes()), self.everything)
+        if listed: self.tell("card", listed); self.end("done", "Compared"); return "over"
         if told:                                                                                    # "X ki price batao": the line is on the screen, so it is read out directly
-            self.found.append(told); self.tell("card", "- " + told); self.end("done", told[:60]); return "over"
+            self.found.append(told); self.tell("card", "\n".join("- " + x for x in told.split("\n"))); self.end("done", told.split("\n")[0][:60]); return "over"
         if whole and self.steps:
             if self.found: self.tell("card", "\n".join("- " + f for f in self.found))
             self.end("done", "Done"); return "over"
@@ -449,10 +647,12 @@ class Worker:
         if do == "ask": self.steps.append("asked: " + say); self.question = True; self.hold("question", say[:70] or "What should I do?"); return ""
         name = (thing.name or thing.hint)[:60] if thing else ""; self.show("step", say[:40] or do.capitalize())
         note = {"upload": f"chose the file for \"{words}\"", "download": f"downloaded with {name}", "note": f"noted: {words}", "switch": f"switched {name} {words}", "press": f"pressed {name}", "right": f"right clicked {name}", "double": f"double clicked {name}", "type": f"typed \"{words}\" into {name}", "enter": f"searched \"{words}\" in {name}", "scroll": f"scrolled {words}", "key": f"pressed the {words} key", "open": f"opened the app {words}", "site": f"opened {words}", "wait": "waited"}[do]
+        before = self.public
         try: self.act(do, thing, words, rows)
         except Problem as p:
             if p.kind == "ask":
-                self.asked_any = True; filled = form_of(self.everything) if re.search(SENDS, clean(name)) else ""
+                self.asked_any = True; filled = form_of(self.everything) if re.search(SENDS + "|" + CAL + r"|\b(deliver|address)\b", clean(name)) else ""
+                if filled or self.found: filled = "\n".join([filled] * bool(filled) + [f"Photo: {os.path.basename(f.split(': ', 1)[1].replace(chr(92), '/'))}" for f in self.found if f.startswith("Chose the file")])
                 if filled: self.tell("form", filled)
                 self.asking = clean(name) or "this"; self.show("ask", str(p)); self.why = "ask"; self.held_at = time.time(); self.free.clear(); self.steps.append(f"wants to press {name} [the user is asked]"); return ""
             if p.kind == "fine": self.steps.append(f"{note} [{p}]"); self.oks += 1; return "over" if self.oks >= 3 and self.finish() else ""
@@ -470,6 +670,8 @@ class Worker:
                 return ""
             raise
         finally: self.acting = False; self.mouse = place() if screen.WIN else None
+        if self.public > before:                                                                   # the one public action is done, so the job ends here
+            self.steps.append(note); self.rest(.6); self.end("done", f"Done: {name[:30]}"); return "over"
         self.misses = max(0, self.misses - 1); self.steps.append(note); self.rest({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6)); return "did"
 
     def act(self, do, thing, words, rows):
@@ -495,18 +697,33 @@ class Worker:
             if do == "press" and re.search(r"\b(submit|send|post|publish|apply|register|save)\b", clean(thing.name)):
                 todo = [rows[n].name for n, v in self.pairs(rows).items() if (rows[n].value or "").strip().lower() != v.lower()]
                 if todo: raise again(f"first fill {', '.join(todo)[:60]} with what the user said")
+            final = re.fullmatch(r"(save|done|update|create|schedule|book|reserve|send|invite|confirm|book now|save changes|confirm booking|send invite|send invites)", clean(thing.name)) and (any(t.kind == "text box" and not t.off for t in rows.values()) or not re.fullmatch(r"(create|done)", clean(thing.name)))
+            if do == "press" and re.search(CAL, clean(self.said)) and final and not (self.sure == clean(thing.name or thing.hint) and self.sure):
+                raise Problem(f"Press \u201c{(thing.name or 'Save')[:22]}\u201d? Say yes", "ask")                   # a calendar entry is shown before it is saved
+            if do == "press" and re.match(r"(proceed to (?:checkout|buy)|checkout|check out|go to checkout)\b", clean(thing.name or thing.hint)) and not re.search(CHECKOUT, clean(" ".join(self.wishes()))): raise again("the user did not ask to go to checkout")
+            if do == "press" and re.search(SHOP, clean(f"{self.said} {self.here}")) and re.match(DELIVER, clean(thing.name or thing.hint)) and self.pairs(rows) and not (self.sure == clean(thing.name or thing.hint) and self.sure):
+                raise Problem(f"Press \u201c{(thing.name or 'Continue')[:22]}\u201d? Say yes", "ask")                     # the address is shown before it is used
+            social = re.search(SOCIAL, clean(f"{self.said} {self.here}"))
+            if do == "press" and social and re.match(rf"{PUBLIC}\b", clean(thing.name or thing.hint)):
+                if self.public: raise Problem("One public action at a time. Ask me again for the next one", "bad")
+                if not (self.sure == clean(thing.name or thing.hint) and self.sure): raise Problem(f"Press \u201c{(thing.name or 'Post')[:22]}\u201d? Say yes", "ask")       # nothing goes out in public without a yes
+                self.public += 1
             sure = self.sure == clean(thing.name or thing.hint) and bool(self.sure); self.sure = ""
+            if do == "press" and re.search(OPENER, clean(thing.name or thing.hint)) and not re.search(look.NEVER, clean(thing.name or thing.hint)): sure = True          # it only opens a box or a menu
             named = set(clean(thing.name or thing.hint).split())
             if any(x <= named for x in self.never): raise again("the user said not to touch it, so leave it exactly as it is. If the rest of the goal is reached, say done")
             weigh(thing, self.everything, sure or do in ("right", "type", "enter"))
             if do in ("type", "enter"):
                 if thing.kind not in ("text box", "list"): raise again("that is not a text box")
-                if re.search(r"\b(address|url|location|omnibox)\b", clean(f"{thing.name} {thing.help}")) or omnibox(thing):
+                if re.search(r"\b(address and search bar|address bar|search or enter address|search or type url|url bar|omnibox|location bar)\b", clean(f"{thing.name} {thing.help}")) or omnibox(thing):
                     raise again("the address bar is not for typing. Use site, and only for a website the user named")
-                if not said_in(words, self.said + " " + " ".join(self.answers)): raise again("only words from the goal may be typed")
+                if not said_in(words, self.said + " " + " ".join(self.answers)) and not time_said(words, " ".join(self.wishes())): raise again("only words from the goal may be typed")
                 if re.search(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)", words): raise Problem("I never type card numbers", "bad")
                 if do == "type" and re.search(r"\b(search|find|filter|look up|khoj\w*)\b", clean(f"{thing.name} {thing.help} {thing.hint}")): do = "enter"            # a search box searches when Enter is pressed
-                if do == "enter" and not re.search(r"\b(search|find|address|url|filter|look up|go to|khoj\w*)\b", clean(f"{thing.name} {thing.help} {thing.hint}")): do = "type"         # Enter could send a message
+                if do == "enter" and not re.search(r"\b(search|find|address|url|filter|look up|go to|khoj\w*|add a task|new task|add task|task|todo|to do|add item)\b", clean(f"{thing.name} {thing.help} {thing.hint}")): do = "type"         # Enter could send a message
+            if do == "type":
+                key = (label(thing), words); self.typed[key] = self.typed.get(key, 0) + 1
+                if self.typed[key] > 2: raise Problem(f"I typed it twice but it did not stay in {(thing.name or 'the box')[:24]}. Please check it", "bad")
             self.pressed.add((self.here, label(thing)))
             self.gate(); self.gate_quick(); self.acting = True; self.last_act = (do, label(thing)); perform(do, thing, words, self.gate_quick)
         elif do == "note":
@@ -520,7 +737,7 @@ class Worker:
             found = [f for f in files.search(files.Job("open", words)) if files.score(want, f.name) >= .9] or files.direct(want)          # every word of it in the name, never a guess
             if not found: raise Problem(f"I cannot find a file called \u201c{words[:30]}\u201d", "bad")
             if not open_window():                                                                  # the upload button is pressed first, so that the Open window comes
-                button = next((t for t in rows.values() if t.kind in ("button", "link") and not t.off and re.search(r"\b(upload|choose file|choose files|browse|attach|select file|add file)", clean(f"{t.name} {t.help}"))), None)
+                button = next((t for t in rows.values() if t.kind in ("button", "link") and not t.off and re.search(r"\b(upload|choose file|choose files|browse|attach|select file|add file)", clean(f"{t.name} {t.help}"))), None) or next((t for t in rows.values() if t.kind in ("button", "link") and not t.off and re.search(r"\b(add (?:a )?(?:photo|image|picture|media)|photo|image|media)\b", clean(t.name)) and not re.search(r"\b(photos|images|tab)\b", clean(t.name))), None)
                 if not button: raise again("there is no upload button here")
                 self.gate(); self.gate_quick(); self.acting = True; perform("press", button, "", self.gate_quick); self.acting = False; self.mouse = place() if screen.WIN else None
                 end = time.time() + 4
@@ -601,7 +818,7 @@ def wish_for(name, texts):
 
 
 SEEK = r"\b(search\w*|find|dhoondh?\w*|dhundh?\w*|khoj\w*|filter|look up|look for)\b"
-PLACES = r"\b(settings?|preferences?|options?|general|account|profile|advanced|more|menu|manage|tools|appearance|display|privacy|security|notifications?|team|members|workspace|admin|dashboard|my courses|courses|classes|subjects|modules|units|lessons|assignments)\b"
+PLACES = r"\b(settings?|preferences?|options?|general|account|profile|advanced|more|menu|manage|tools|appearance|display|privacy|security|notifications?|team|members|workspace|admin|dashboard|my courses|courses|classes|subjects|modules|units|lessons|assignments|tasks|to do|book a slot|booking|calendar)\b"
 
 
 def sought(said):
@@ -609,7 +826,7 @@ def sought(said):
     t = " ".join(romanize(said).split())
     if re.search(r"(?i)\b(batao|bata do|bataiye|batana|tell me|kitna|kitni|kitne|kya hai|what is|how much)\b", t) and not re.search(r"(?i)\b(search|khoj\w*)\b", t): return ""          # "dhoondh ke batao": read it from the page, not a search box
     m = re.search(r"(?i)(?:search|find|look up|look for|dhoondh?\w*|dhundh?\w*|khoj\w*)(?: (?:for|karo|kar))? (.+?)(?: (?:on|in|at|from) (?:the |this |my )?\w+(?: page| site| app)?)?[.!?]*$", t)
-    if m and not re.fullmatch(r"(?i)(?:(?:karo|kar do|kardo|kar|ke|do|please|na|batao|lo|le|dena|de)\s*)+", m.group(1)): return m.group(1).strip(" .,")[:80]
+    if m and not re.fullmatch(r"(?i)(?:(?:karo|kar do|kardo|kar|ke|do|please|na|batao|lo|le|dena|de)\s*)+", m.group(1)) and not re.match(r"(?i)(?:karke|kar ke|karkay|ke|aur|and|then|phir|kar)\b", m.group(1)): return m.group(1).strip(" .,")[:80]
     m = re.search(r"(?i)(?:^|\b(?:pe|par|me|mein|se)\s+)((?:(?!\b(?:pe|par|me|mein|se|ko)\b)[\w.@'-]+\s*){1,4}?)\s*(?:ko|naam se|wala|wali)?\s*(?:search|dhoondh?\w*|dhundh?\w*|khoj\w*)", t)
     return m.group(1).strip(" .,")[:80] if m else ""
 
@@ -654,10 +871,36 @@ def arrived(folder, before, wait):
     return ""
 
 
+def file_box(window):
+    """The File name box of a classic Windows Open window, as a Win32 edit control. 0 when there is none."""
+    user = ctypes.WinDLL("user32"); user.GetDlgItem.restype = user.FindWindowExW.restype = ctypes.c_void_p
+    user.GetDlgItem.argtypes = [ctypes.c_void_p, ctypes.c_int]; user.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    combo = user.GetDlgItem(window, 0x47C)                                                        # the File name list of the Open window
+    if combo:
+        inner = user.FindWindowExW(combo, None, "ComboBox", None)
+        edit = user.FindWindowExW(inner or combo, None, "Edit", None)
+        if edit: return edit
+    return user.GetDlgItem(window, 0x480) or 0                                                    # older Open windows
+
+
+def box_text(edit, put=None):
+    """Reads a Win32 edit box, after putting text into it when put is given."""
+    user = ctypes.WinDLL("user32"); user.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]; user.SendMessageW.restype = ctypes.c_ssize_t
+    if put is not None: buf = ctypes.create_unicode_buffer(put); user.SendMessageW(edit, 0x000C, 0, ctypes.addressof(buf))           # WM_SETTEXT
+    n = user.SendMessageW(edit, 0x000E, 0, None); out = ctypes.create_unicode_buffer(n + 2); user.SendMessageW(edit, 0x000D, n + 1, ctypes.addressof(out)); return out.value
+
+
 def choose_file(path, check):
-    """Types the path into the File name box of the Open window that is in front, and opens it."""
+    """Puts the path into the File name box of the Open window that is in front, checks it, and opens it."""
     window = screen.current(); kind = ctypes.create_unicode_buffer(64); look.USER.GetClassNameW(window, kind, 64)
     if kind.value != "#32770": raise Problem("Press the upload button first, so that the Open window comes", "again")
+    edit = file_box(window); check()
+    if edit and os.path.normcase(box_text(edit, path).strip().strip('"')) == os.path.normcase(path):          # the sure way: Windows itself puts the path in and reads it back
+        user = ctypes.WinDLL("user32"); user.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]; user.GetDlgItem.restype = ctypes.c_void_p; user.GetDlgItem.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user.PostMessageW(window, 0x0111, 1, user.GetDlgItem(window, 1))                         # the Open button
+        end = time.time() + 4
+        while screen.current() == window and time.time() < end: time.sleep(.1)
+        if screen.current() != window: return
     with look.Eyes() as eyes:
         box = next((t for t in eyes.things(window) if t.kind in ("text box", "list") and re.search(r"\b(file name|filename|name)\b", clean(t.name))), None)
         if not box: raise Problem("I cannot find the File name box", "again")
@@ -665,8 +908,9 @@ def choose_file(path, check):
     time.sleep(.15); screen.press(0x41, screen.CTRL); time.sleep(.05); check()
     screen.send(*[(0, ord(c), up) for c in path for up in (0, 1)]); time.sleep(.25); check()
     with look.Eyes() as eyes:                                                                      # Enter only when the box holds exactly this path
-        now = next((t for t in eyes.things(window) if t.kind in ("text box", "list") and re.search(r"\b(file name|filename|name)\b", clean(t.name))), None)
-    if not now or os.path.normcase((now.value or "").strip().strip('"')) != os.path.normcase(path):
+        now = next((t for t in eyes.things(window, True) if t.kind in ("text box", "list") and re.search(r"\b(file name|filename|name)\b", clean(t.name))), None)          # full: only then is what is written in it read
+    typed = (now.value if now else "") or (box_text(edit) if edit else "")
+    if os.path.normcase(typed.strip().strip('"')) != os.path.normcase(path):
         screen.press(0x1B); raise Problem("The file name did not go into the box, so I stopped", "bad")
     screen.press(0x0D)
     end = time.time() + 4
@@ -711,6 +955,12 @@ def fact(said, rows):
 def wanted_file(said):
     """The file the user wants to upload, in their words: "is form me mera resume upload karo" is "resume"."""
     t = clean(said)
+    if re.search(PHOTO, t) and re.search(PUT, t) and not re.search(r"\b(upload|attach)\b", t):
+        pic = r"(?:photo|photos|image|images|pic|pics|picture|tasveer|foto)"
+        m = re.search(r"\b(?:mera|meri|mere|my|apna|apni|ye|yeh|the|wo|woh)\s+(?P<v>[a-z0-9 ]+?)\s+(?:wali |wala )?" + pic + r"\b", t) or re.search(r"\b(?P<v>[a-z0-9]+(?: [a-z0-9]+)?)\s+(?:wali |wala |ki |ka )?" + pic + r"\b", t) or re.search(r"\b(?:mera|meri|my|apna|apni)\s+(?P<v>[a-z0-9 ]*?logo)\b", t)
+        v = m.group("v").strip() if m else ""
+        v = re.sub(r"^(?:post|isme|is post|me|mein|aur|and|sath|saath|ke saath)\s+", "", v).strip()
+        return "" if v in ("", "ek", "koi", "ye", "is", "post", "me", "aur") else v[:60]
     if not re.search(r"\b(upload|attach)\b", t): return ""
     m = re.search(r"\b(?:mera|meri|mere|my|apna|apni|the|ye|yeh)\s+(.+?)\s+(?:file\s+)?(?:ko\s+)?(?:upload|attach)", t) or re.search(r"\b(?:upload|attach)\s+(?:karo\s+|kar do\s+)?(?:my|mera|meri|the)\s+(.+?)(?:\s+(?:file|here|yahan|in|on|to)\b.*)?$", t)
     return m.group(1).strip()[:60] if m else ""
@@ -725,8 +975,167 @@ def open_window():
     except (AttributeError, OSError): return False
 
 
-SAME = {"name": ["naam", "name"], "city": ["city", "sheher", "shahar", "shehar"], "email": ["email", "mail", "e mail", "email id"], "phone": ["phone", "mobile", "number", "phone number", "mobile number"],
-        "mobile": ["mobile", "phone", "number"], "address": ["address", "pata"], "age": ["age", "umar", "umr"], "message": ["message", "sandesh"], "subject": ["subject", "vishay"], "college": ["college"], "school": ["school"]}
+CAL = r"\b(calendar|calender|event|meeting|appointment|reminder|schedule|invite|booking|book|slot|task)\b"
+SAME = {"title": ["title", "naam", "name", "event", "meeting"], "location": ["location", "jagah", "venue", "place"], "description": ["description", "details", "notes", "agenda"],
+        "guests": ["guests", "guest", "attendees", "invite", "mehmaan"], "name": ["naam", "name"], "city": ["city", "sheher", "shahar", "shehar"], "email": ["email", "mail", "e mail", "email id"], "phone": ["phone", "mobile", "number", "phone number", "mobile number"],
+        "mobile": ["mobile", "phone", "number"], "address": ["address", "pata"], "age": ["age", "umar", "umr"], "message": ["message", "sandesh"], "subject": ["subject", "vishay"], "college": ["college"], "school": ["school"], "headline": ["headline", "title"], "bio": ["bio", "about", "summary"], "about": ["about", "bio", "summary"], "website": ["website", "site", "link"], "pincode": ["pincode", "pin code", "pin", "zip"], "pin": ["pincode", "pin code", "pin", "zip"], "flat": ["address", "flat", "house", "ghar"], "house": ["address", "flat", "house", "ghar"], "landmark": ["landmark"], "state": ["state", "rajya"], "area": ["area", "street", "colony", "road"]}
+
+
+SOCIAL = r"\b(linkedin|instagram|insta|facebook|fb|twitter|tweet|threads|social|post|posts|profile|company page|followers?|following|reels?|feed|bio|headline|caption|story|stories)\b"
+PUBLIC = r"(post|post now|share|share now|publish|repost|retweet|tweet|follow|connect|like|react like|send|send now|save|update|save changes|done|invite|unfollow|apply changes|reply)"
+OPENER = r"\b(start a post|create (?:a )?post|write (?:a )?post|new post|edit post|edit this post|edit profile|edit intro|edit bio|edit about|edit caption|more options|more actions|open control menu|post options|add (?:a )?photo|add (?:a )?image|add media|add photo)\b"
+PHOTO = r"\b(photo|photos|image|images|pic|pics|picture|tasveer|foto|logo)\b"
+PUT = r"\b(lagao|laga do|lagana|daalo|daal do|dalo|dal do|add|attach|upload|lagake|daalke|ke saath|sath|saath|with)\b"
+
+
+def bulk(said):
+    """True for "sabko follow karo" or "100 logon ko message karo": many public actions at once, which sites punish."""
+    words = post_text(said); t = clean(said.replace(words, " ") if words else said)
+    if not re.search(r"\b(follow|unfollow|like|connect|message|dm|comment|invite|share|repost|request|add|delete|post|tag|accept|cart|daal|dal|kharid|buy|order)\w*", t): return False
+    return bool(re.search(r"\b(sab|sabhi|saare|sare|saari|sari|sabko|sabke|all|every|everyone|everybody|har|bulk|multiple|mass|bahut saare|bahut sare|\d{2,}|das|bees|pachas|sau|hundred)\b(?: \w+){0,2} (log|logon|logo|logon ko|people|profiles?|posts?|followers|connections|accounts|users|friends|comments|photos|messages|requests|products?|items?|cheeze\w*|ko|pe|par|on|of)\b", t) or re.search(r"\b(sabko|everyone|everybody)\b", t))
+
+
+def post_text(said):
+    """The words of the post, as the user said them: "post likho: Aaj Arvox 0.14 aaya" is "Aaj Arvox 0.14 aaya"."""
+    s = " ".join(romanize(said).split())
+    m = re.search(r"[\"\u201c](?P<v>[^\"\u201d]{2,})[\"\u201d]", s) or re.search(r"(?i)\b(?:post|caption|text|likho|likh do|write|kar do|badal do|change to|update to)\s*[:\-\u2013]\s*(?P<v>.+)$", s) \
+        or re.search(r"(?i)\bpost\s+(?:likho|likh do|karo|kar do|banao|bana do|daalo|daal do|write|create)\s+(?:ki|that|jisme|jis me)\s+(?P<v>.+)$", s) \
+        or re.search(r"(?i)\b(?:likho|likh do|write)\s+(?:ki|that)\s+(?P<v>.+)$", s)
+    if not m: return ""
+    v = re.split(r"(?i)\s+(?:aur|and|,)\s+(?:(?:meri|mera|my|ye|yeh|wo|woh|is|iske|uske)\s+)?(?:\w+\s+){0,2}(?:photo|image|pic|picture|logo|tasveer)\b|\s+(?:aur|and|phir|then)\s+(?:post|share|publish|save)\s+(?:karo|kar do|kardo)\b", m.group("v"))[0]
+    return v.strip().strip(",")[:300]
+
+
+def target_of(said):
+    """The person or company whose page the user wants: "LinkedIn pe Riya Sharma ki profile kholo" is "Riya Sharma"."""
+    s = " ".join(romanize(said).split())
+    m = re.search(r"(?i)(?P<x>[a-z][\w&.'-]*(?: [a-z][\w&.'-]*){0,4}) (?:ki|ka|ke|kaa) (?:(?:linkedin|insta|instagram|facebook|company|official) )?(?:profile|company page|page|account|id)\b", s) or re.search(r"(?i)\b(?:profile|page|account) of (?P<x>[a-z][\w&.'-]*(?: [a-z][\w&.'-]*){0,3})", s)
+    if not m: return (sought(s) or "").strip() if re.search(r"(?i)\b(uski|uska|unki|unka|iski|iska|their|his|her)\s+(?:linkedin |insta |company )?(profile|page|account)\b", s) else ""
+    x = re.split(r"(?i)\b(?:pe|par|on|mein|me|karke|karo|aur|and|phir|then|kholo|dikhao|search|dhoondo|dhundo|find)\b", m.group("x"))[-1].strip()
+    x = re.sub(r"(?i)^(?:linkedin|instagram|insta|facebook|twitter|uski|uska|unki|unka|meri|mera|my|apni|apna|is|iss|us|ek|the)\s*", "", x).strip()
+    if not x or clean(x) in ("company", "meri", "mera", "my", "uski", "uska", "apni", "apna", "unki", "ye", "is", "khud", "own"):
+        if re.search(r"(?i)\b(uski|uska|unki|unka|iski|iska)\b", s): return (sought(s) or "").strip()
+        return ""
+    return x[:60]
+
+
+def task_words(said):
+    """The words of a task for a task list: "tasks me report bhejna task add karo" is "report bhejna"."""
+    t = clean(said)
+    m = re.search(r"\b(?:tasks?|to ?do|list)\s+(?:me|mein|list me)\s+(?P<v>.+?)\s+(?:(?:ka |ki )?(?:task|item)\s+)?(?:add|daal|likh|jod|bana)\w*", t) or re.search(r"\badd (?:a )?task:?\s+(?P<v>.+)", t)
+    return m.group("v").strip() if m else ""
+
+
+SHOP_SITES = r"\b(amazon|flipkart|myntra|meesho|ajio|nykaa|croma|snapdeal|jiomart|bigbasket|blinkit)\b"
+SHOP = r"\b(amazon|flipkart|myntra|meesho|ajio|nykaa|croma|snapdeal|jiomart|bigbasket|blinkit|cart|basket|checkout|check out|product|products|filter|filters|quantity|qty|delivery|pincode|kharid\w*|shopping|shop|stars?|rating|seller|stock|sasta|cheapest|order)\b"
+CART = r"\b(?:cart|bag|basket)\s+(?:me|mein|main|mai)\s+(?:daal|dal|add|rakh|daalo|dalo|ad)\w*|\badd (?:it |this |isko |ise )?to (?:the |my )?(?:cart|bag|basket)\b|\b(?:ad|add) to cart\b"
+CHECKOUT = r"\b(checkout|check out|proceed to (?:checkout|buy)|payment (?:page )?tak|order (?:page )?tak|address (?:page )?tak)\b"
+DELIVER = r"(use this address|deliver to this address|deliver here|save address|save and deliver here|save and deliver|save and continue|add address|continue)\b"
+NUMBER_WORDS = {"ek": "1", "do": "2", "teen": "3", "char": "4", "chaar": "4", "paanch": "5", "panch": "5", "chhe": "6", "che": "6", "saat": "7", "aath": "8", "nau": "9", "das": "10", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}
+
+
+def filters_of(said):
+    """{"terms": ["samsung"], "stars": "4", "max": "500", "min": ""}: the filters in the user's words."""
+    t = clean(said); out = {"terms": [], "stars": "", "max": "", "min": ""}
+    m = re.search(r"\b(\d)\s*(?:star|stars|sitare)\b(?:\s*(?:se upar|se zyada|se jyada|and up|and above|ya upar|plus|wale|wali))?", t)
+    if m: out["stars"] = m.group(1); t = t.replace(m.group(0), " ")
+    m = re.search(r"\b(\d[\d,]*)\s*(?:rs|rupees|rupaye|rupay|ka|ke|ki)?\s*(?:se kam|se neeche|se niche|tak|ke andar|or less|ya kam)\b|\b(?:under|below|less than|max|maximum|upto|up to)\s*(?:rs\s*)?(\d[\d,]*)", t)
+    if m: out["max"] = (m.group(1) or m.group(2)).replace(",", ""); t = t.replace(m.group(0), " ")
+    m = re.search(r"\b(\d[\d,]*)\s*(?:rs|rupees|rupaye|rupay)?\s*(?:se zyada|se jyada|se upar|or more|plus)\b|\b(?:above|over|more than|min|minimum)\s*(?:rs\s*)?(\d[\d,]*)", t)
+    if m: out["min"] = (m.group(1) or m.group(2)).replace(",", ""); t = t.replace(m.group(0), " ")
+    found = re.findall(r"(?:^|\b(?:pe|par|me|mein|aur|and)\s+)([a-z0-9 ]+?)\s+(?:ka |ki |ke |wala |wali |brand ka |brand )?filters?\b", t) + re.findall(r"\bfilters?\s+(?:me|mein|lagao|laga do|on karo)\s+([a-z0-9 ]+?)(?:\s+(?:lagao|laga do|karo|kar do|select karo)|$)", t)
+    for x in found:
+        for part in re.split(r"\b(?:aur|and)\b|,", x):
+            words = [w for w in part.split() if w not in ("filter", "filters", "laga", "lagao", "karo", "sirf", "products", "price", "brand", "ka", "ki", "ke", "wala", "wali", "ye", "is", "the", "pe", "par", "me", "mein") and not w.isdigit()]
+            if words and words not in ([w] for w in ("star", "stars", "rs")): out["terms"].append(" ".join(words[-3:]))
+    return out
+
+
+def qty_of(said):
+    """"quantity 3 kar do" is "3"."""
+    t = clean(said)
+    m = re.search(r"\b(?:quantity|qty|piece|pieces|pcs)\s*(?:ko\s*)?(\d{1,2}|" + "|".join(NUMBER_WORDS) + r")\b|\b(\d{1,2}|" + "|".join(NUMBER_WORDS) + r")\s*(?:quantity|qty|piece|pieces|pcs)\b", t)
+    if not m: return ""
+    v = m.group(1) or m.group(2); return NUMBER_WORDS.get(v, v)
+
+
+def shown_qty(rows):
+    """The quantity written on the page, as in "Quantity: 1" or "Qty 2"."""
+    for t in rows.values():
+        m = re.search(r"\b(?:quantity|qty)\s*:?\s*(\d{1,2})\b", clean(t.name))
+        if m and not t.off: return m.group(1)
+    return ""
+
+
+PRICE = r"(?:rs\.?|inr|\u20b9|\$)\s*(\d[\d,]*(?:\.\d+)?)"
+
+
+def products(rows):
+    """The products in a list of results, in order: [(link, price text, rating text)]."""
+    rows = [t for t in rows.values() if not t.off and t.name]
+    out = []
+    for t in rows:
+        if t.kind != "link" or len(clean(t.name).split()) < 2 or len(t.name) < 10 or re.search(PRICE, t.name.lower()) or re.search(r"\bstars?\b|& up|\bfilters?\b|\bresults?\b", t.name.lower()) or re.match(r"(add to|buy|see|view|more|next|previous|sponsored|home|cart|sign in)\b", clean(t.name)): continue
+        below = sorted((r for r in rows if r is not t and 0 <= r.box[1] - t.box[1] < 140 and abs(r.box[0] - t.box[0]) < 400), key=lambda r: r.box[1])
+        price = next((r.name for r in below if re.search(PRICE, r.name.lower())), "")
+        if not price or any(price == p for _, p, _ in out) and any(t.name == o[0].name for o in out): continue
+        rating = next((r.name for r in below if re.search(r"\b\d(?:\.\d)?\s*(?:out of 5|/5|stars?|\u2605)", r.name.lower())), "")
+        out.append((t, price, rating))
+    return out
+
+
+def rupees(text):
+    m = re.search(PRICE, text.lower()); return float(m.group(1).replace(",", "")) if m else float("inf")
+
+
+def compare_list(said, rows):
+    """For "pehle 3 products compare karo" or "sabse sasta kaunsa hai": a card of the products on the screen. "" when it is not asked or not possible."""
+    t = clean(said)
+    if not re.search(r"\b(compare|tulna|muqabla|sabse sasta|sabse saste|cheapest|sasta kaunsa|sabse accha|best rated|sabse zyada rating)\b", t) or re.search(r"\btabs?\b", t): return ""
+    m = re.search(r"\b(?:pehle|first|top)\s+(\d|do|teen|char|paanch|two|three|four|five)\b|\b(\d|do|teen|char|paanch)\s+products?\b", t)
+    count = int(NUMBER_WORDS.get(m.group(1) or m.group(2), m.group(1) or m.group(2))) if m else 3
+    items = products(rows)[:max(2, min(count, 6))]
+    if len(items) < 2: return ""
+    low = min(items, key=lambda i: rupees(i[1]))
+    lines = [f"{guide.private(a.name)[:50]}: {p[:24]}" + (f", {r[:20]}" if r else "") + (" (cheapest)" if a is low[0] else "") for a, p, r in items]
+    return "\n".join(lines)
+
+
+DETAILS = {"Price": (r"price|daam|keemat|kimat|kitne ka|kitne ki|cost", PRICE), "Rating": (r"rating|ratings|star|stars|review|reviews", r"\b\d(?:\.\d)?\s*(?:out of 5|/5|stars?|\u2605)"),
+           "Delivery": (r"delivery|kab tak|kab aayega|kab ayega|shipping|pahunch\w*", r"\b(?:free delivery|delivery|get it by|arrives?|delivered by)\b"), "Stock": (r"stock|available|milega|mil jayega", r"\b(?:in stock|out of stock|only \d+ left|currently unavailable)\b"),
+           "Seller": (r"seller|bechne wala|sold by", r"\b(?:sold by|seller)\b"), "Offer": (r"offer|offers|discount|chhoot", r"\b\d{1,2}\s*%\s*off\b|\bbank offer\b|\boffer\b")}
+
+
+def details(said, rows):
+    """For "is product ki price, rating aur delivery batao": those lines from the product page. "" when it is not asked."""
+    t = clean(said)
+    if not re.search(r"\b(batao|bata do|bataiye|tell me|details|kya hai|kitna|kitni|kitne|dikhao)\b", t): return ""
+    asked = [k for k, (ask, _) in DETAILS.items() if re.search(rf"\b(?:{ask})\b", t)]
+    if re.search(r"\b(details|detail|sab kuch|everything)\b", t): asked = list(DETAILS)
+    if len(asked) < 2 and not re.search(r"\b(details|detail)\b", t): return ""
+    out = []
+    for k in asked:
+        line = next((r.name for r in rows.values() if not r.off and r.name and r.kind not in ("document", "text box", "button", "link") and re.search(DETAILS[k][1], r.name.lower())), "")
+        if line: out.append(f"{k}: {guide.private(line)[:80]}")
+    return "\n".join(out)
+
+
+def pay_page(rows):
+    """True on the last page before an order is paid for: Arvox stops here."""
+    words = " ".join(clean(t.name) for t in rows.values() if not t.off and t.name)
+    return bool(re.search(r"\b(select a payment method|payment method|payment options|amount payable|choose a payment|order total|order summary|payable)\b", words)) and any(t.kind == "button" and re.match(r"(place (?:your )?order|pay now|pay|complete payment|proceed to pay|confirm (?:and|&) pay|make payment|pay \d)", clean(t.name)) for t in rows.values() if not t.off)
+
+
+def pay_card(rows):
+    """Item, total and address on the payment page, for the user to check."""
+    out = []
+    for t in rows.values():
+        if t.off or not t.name or t.kind in ("document", "button"): continue
+        n = clean(t.name)
+        if re.search(r"\b(total|payable|amount)\b", n) and re.search(PRICE, t.name.lower()) and not any(x.startswith("Total") for x in out): out.append("Total: " + guide.private(t.name)[:60])
+        elif re.search(r"\b\d{6}\b", t.name) and not any(x.startswith("Address") for x in out): out.append("Address: " + guide.private(t.name)[:80])
+        elif re.search(r"\b(qty|quantity|item|items)\b", n) and not any(x.startswith("Items") for x in out): out.append("Items: " + guide.private(t.name)[:60])
+    return "\n".join(out + ["Check the item, price and address, and pay yourself."])
 
 
 def label(t): return (t.kind, (t.name or t.hint)[:100])
@@ -752,6 +1161,20 @@ def omnibox(thing):
         window = screen.current(); frame = look.w.RECT(); look.USER.GetWindowRect(window, ctypes.byref(frame))
         return screen.program_of(window) in screen.BROWSERS and thing.box[1] - frame.top < 110
     except (AttributeError, OSError): return False
+
+
+def time_said(words, said):
+    """True when what is typed is a time or a date, and it is the one the user said: "6 baje" may be typed as "6:00 PM"."""
+    import cal
+    m = re.fullmatch(r"(?i)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*", words)
+    if m:
+        got = cal.time_of(" " + clean(said) + " ")
+        if not got: return False
+        h = int(m.group(1)) % 12 + (12 if (m.group(3) or "").lower() == "pm" else 0) if m.group(3) else int(m.group(1))
+        if m.group(3): return (h % 24, int(m.group(2) or 0)) == (got[0], got[1]) or bool(got[2]) and (h % 24, int(m.group(2) or 0)) == got[2]
+        return (h % 24, int(m.group(2) or 0)) in ((got[0], got[1]), (got[0] % 12, got[1])) or bool(got[2]) and (h % 24, int(m.group(2) or 0)) in (got[2], (got[2][0] % 12, got[2][1]))
+    d = cal.day_of(" " + clean(said) + " ", __import__("datetime").datetime.now())
+    return bool(d) and words.strip() in (d.strftime("%d/%m/%Y"), d.strftime("%Y-%m-%d"), d.strftime("%d-%m-%Y"), d.strftime("%m/%d/%Y"), d.strftime("%d %b %Y"), d.strftime("%b %d, %Y"))
 
 
 def said_in(words, goal):
@@ -792,6 +1215,9 @@ def perform(do, thing, words, check):
                 if time.time() > end: raise again("it did not switch")
                 time.sleep(.1)
             return
+        if do == "press" and t.kind == "option":                                                   # a choice in a list or a quiz is selected the way Windows does it, not by aiming the mouse
+            way = eyes.get(t.press, 16, ctypes.c_int(10010))
+            if way and not eyes.call(way, 3): time.sleep(.2); return
         try: look.click(t, eyes, {"right": "right", "double": "double"}.get(do, "left"))
         except Problem: raise again("something covers it")
         if do not in ("type", "enter"): return
@@ -801,6 +1227,6 @@ def perform(do, thing, words, check):
             check(); time.sleep(.08)
         here = eyes.get(eyes.auto, 8)
         if here and eyes.number(here, 35): raise Problem("I never touch passwords, codes or card details", "bad")
-        if do == "enter": screen.press(0x41, screen.CTRL); time.sleep(.05)                         # an old search is replaced
+        if do == "enter" or (thing.value or t.value or "").strip(): screen.press(0x41, screen.CTRL); time.sleep(.05)          # old text is replaced, never added to (the value comes from the full reading of the page)
         check(); screen.send(*[(0, ord(c), up) for c in words for up in (0, 1)]); time.sleep(.2)
         if do == "enter": check(); screen.press(0x0D)
