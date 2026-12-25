@@ -17,11 +17,11 @@ for f in ["python.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcr
           "msvcp140_1.dll", "msvcp140_2.dll"]:
     shutil.copy(os.path.join(PY, f), RUN)
 SKIP = {"site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "__pycache__", "pydoc_data",
-        "venv", "unittest", "sqlite3", "curses", "dbm", "wsgiref"}
+        "venv", "unittest", "curses", "dbm", "wsgiref"}                     # sqlite3 stays: Arvox keeps its memory of the PC in it
 shutil.copytree(os.path.join(PY, "Lib"), os.path.join(RUN, "Lib"), ignore=lambda _, n: [x for x in n if x in SKIP])
 shutil.copytree(os.path.join(PY, "DLLs"), os.path.join(RUN, "DLLs"), ignore=lambda _, n: [
-    x for x in n if x.startswith(("_test", "_tkinter", "_sqlite", "tcl", "tk")) or x.endswith((".pdb", ".ico"))])
-for p in ["libssl*", "libcrypto*", "ffi*", "zlib*", "libexpat*", "liblzma*", "libbz2*"]:
+    x for x in n if x.startswith(("_test", "_tkinter", "tcl", "tk")) or x.endswith((".pdb", ".ico"))])
+for p in ["libssl*", "libcrypto*", "ffi*", "zlib*", "libexpat*", "liblzma*", "libbz2*", "sqlite3*"]:
     for f in glob.glob(os.path.join(PY, "Library", "bin", p + ".dll")): shutil.copy(f, RUN)
 with open(os.path.join(RUN, "python312._pth"), "w") as f: f.write("Lib\nDLLs\nLib\\site-packages\n..\\app\n")
 
@@ -50,7 +50,7 @@ for folder, _, files in os.walk(STAGE):
         if f.endswith((".pyi", ".pyc", ".lib", ".pdb", ".h")): os.remove(os.path.join(folder, f))
 
 APP = os.path.join(STAGE, "app"); os.makedirs(APP)
-for f in ["arvox.py", "commands.py", "screen.py", "ai.py", "rules.py", "roman.py", "shortcut.py", "mic.py", "update.py", "suggest.py", "wake.py", "who.py", "live.py", "hands.py", "auto.py", "cal.py", "engine.py", "sound.py", "look.py", "files.py", "shell.py", "guide.py", "wishes.py"]: shutil.copy(os.path.join(ROOT, "src", f), APP)
+for f in ["arvox.py", "commands.py", "screen.py", "ai.py", "rules.py", "roman.py", "shortcut.py", "mic.py", "update.py", "suggest.py", "wake.py", "who.py", "live.py", "hands.py", "auto.py", "cal.py", "engine.py", "index.py", "sound.py", "look.py", "files.py", "shell.py", "guide.py", "wishes.py"]: shutil.copy(os.path.join(ROOT, "src", f), APP)
 shutil.copy(os.path.join(ROOT, "VERSION"), APP)
 shutil.copytree(os.path.join(ROOT, "src", "fonts"), os.path.join(APP, "fonts"))
 shutil.copytree(os.path.join(ROOT, "licenses"), os.path.join(STAGE, "licenses"))

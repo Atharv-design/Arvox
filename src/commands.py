@@ -533,6 +533,7 @@ def prepare(router, order, raw, where="", fast=True, app="", page=False, form=No
     opens = [("app", what) if do == "app" else ("site", what) for do, what, n in form if do in ("app", "site")]
     for do, what, n in form:
         if do == "check": continue
+        if do == "index": ready.append((do, what, n)); notes.append("Looking in memory"); continue
         if do in ("event", "cal_view"): ready.append((do, raw, 0)); notes.append("Calendar"); continue
         if do == "notes": ready.append((do, "revision" if "revision" in what.lower() else "notes", 0)); notes.append("Making notes"); continue
         if do in ("work", "take"): ready.append((do, raw if do == "take" else (what or raw, raw), 0)); notes.append("Working"); continue
@@ -680,7 +681,11 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         if stopped(): raise Problem("Stopped", "bad")
         before = screen.front()
         if text is not None: break                                          # nothing after the writing, so no text goes to a wrong place
-        if do == "url": open_url(what, new_tab)
+        if do == "url":
+            import engine
+            site = re.sub(r"^https?://|^www\.", "", what).split("/")[0]
+            words = engine.TITLE_WORDS.get(site, ()) + tuple(k for k, v in engine.SITE_NAMES.items() if v == site)
+            if new_tab or site not in engine.SITE_NAMES.values() or not re.fullmatch(r"https?://(?:www\.)?[^/?#]+/?", what) or not open_tab(words[0] if words else site, words): open_url(what, new_tab)          # a site already open in a tab: that tab
         elif do == "check":
             import engine
             missing = engine.opened(what, stopped)
@@ -710,6 +715,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             else: open_url(link, True)
             waiting.update(steps=[("save_entry", where, 0)], until=time.time() + 120, note="Saved in the calendar")
             raise guide.Show(card=e.text() + "\n\nCheck it in the calendar. Say yes to save it.", title="New calendar entry")
+        elif do == "index": index_step(what, notes)
         elif do == "save_entry":
             end = time.time() + 10
             while True:
@@ -916,6 +922,85 @@ def app_tab(app, name, n):
     screen.press(*keys[name])
 
 
+BRAIN = None                                    # what Arvox knows about this PC (index.Brain), set by the app when the user allowed it
+ON_INDEX = lambda on: None                      # the app saves the choice and starts or stops learning
+
+
+def index_step(what, notes):
+    """Apps, files and downloads that Arvox knows, the size of its memory, and the two changes to it that need a yes."""
+    import index
+    act, words = what
+    if act == "on": ON_INDEX(True); notes is None or notes.append("Learning your apps and files: read only, on this PC"); return
+    if act == "off": ON_INDEX(False); notes is None or notes.append("Stopped learning. What it knows is kept"); return
+    if BRAIN is None: raise Problem("Say 'computer scan karo' first, so Arvox can learn your apps and files", "bad")
+    m = BRAIN.memory
+    if act == "where":
+        found = index.find(m, words)
+        if not found: raise Problem(f"{words[:30]} is not on this PC as far as Arvox knows", "bad")
+        sure = lambda c: "sure" if c >= 1 else "likely" if c >= .8 else "maybe"
+        raise guide.Show(card="\n".join(f"- {n} ({k}, {sure(c)}): {p}" for c, k, n, p in found) + "\n\nEvery place was checked on disk just now.", title=f"Where {words[:30]} is")
+    if act == "context":
+        understood, found = index.find_context(m, words)
+        if not understood: raise Problem("Say what kind of file, from when or where", "bad")
+        if not found: raise Problem(f"No such files ({understood[:40]})", "bad")
+        raise guide.Show(card="\n".join(f"- {n}: {p}" for _, n, p in found) + f"\n\nLooked for: {understood}. Every place was checked on disk just now.", title="Files")
+    if act == "assoc":
+        ext = "." + re.sub(r"^\.", "", words.lower().split()[0]) if words else ""
+        ext = {".photo": ".jpg", ".image": ".jpg", ".video": ".mp4", ".song": ".mp3", ".word": ".docx", ".excel": ".xlsx", ".ppt": ".pptx", ".text": ".txt"}.get(ext, ext)
+        row = m.q("SELECT app, progid FROM assoc WHERE ext=?", (ext,))
+        if not row: raise Problem(f"Arvox does not know yet what opens {ext} files", "bad")
+        raise guide.Show(card=f"{ext} files open with {row[0][0] or row[0][1]}.\n\nThis is read from Windows' own settings.", title="Opens with")
+    if act == "appdata":
+        rows = [(p, a, pl) for p, a, pl in m.q("SELECT path, app, place FROM appdata WHERE lower(app) LIKE ? OR lower(path) LIKE ?", (f"%{words.lower()}%", f"%{os.sep}%{words.lower()}%")) if os.path.isdir(p)]
+        if not rows: raise Problem(f"No data folder found for {words[:24]}", "bad")
+        raise guide.Show(card="\n".join(f"- {p} ({pl})" for p, a, pl in rows[:6]) + "\n\nArvox only knows these folders' names, not what is inside.", title=f"Where {words[:24]} keeps its data")
+    if act in ("bookmarks_on", "bookmarks_off"): ON_INDEX("bookmarks" if act == "bookmarks_on" else "no bookmarks"); notes is None or notes.append("Bookmarks: names and addresses only" if act == "bookmarks_on" else "Bookmarks forgotten"); return
+    if act == "apps":
+        rows = m.q("SELECT name, location, version FROM apps WHERE gone IS NULL AND source != 'start' ORDER BY seen DESC, name LIMIT 25") or m.q("SELECT name, location, version FROM apps WHERE gone IS NULL ORDER BY name LIMIT 25")
+        total = m.q("SELECT COUNT(DISTINCT name) FROM apps WHERE gone IS NULL")[0][0]
+        raise guide.Show(card="\n".join(f"- {n}" + (f" {v}" if v else "") + (f": {l}" if l else "") for n, l, v in rows) + f"\n\n{total} apps in all.", title="Apps on this PC")
+    if act == "downloads":
+        rows = m.q("SELECT name, state, verdict, reasons, origin, app FROM downloads ORDER BY COALESCE(done, seen) DESC LIMIT 10")
+        if not rows: raise Problem("No downloads seen yet", "bad")
+        say = lambda s, v, r, a: ("still arriving" if s == "partial" else f"installed {a}" if s == "installed" else {"clean": "checked, nothing found", "unsigned": "checked: not signed by its maker", "flagged": "careful: " + "; ".join(json.loads(r or "[]"))}.get(v, v))
+        raise guide.Show(card="\n".join(f"- {n}: {say(s, v, r, a)}" + (f" (from {o})" if o else "") for n, s, v, r, o, a in rows), title="Latest downloads")
+    if act == "size":
+        s = BRAIN.summary()
+        raise guide.Show(card=f"- Apps: {s['apps']}\n- Files: {s['files']}\n- Folders: {s['folders']}\n- Downloads seen: {s['downloads']}\n- Memory: {s['size_mb']} MB of {s['limit_mb']} MB" + ("\n- Learning now..." if s["state"] == "scanning" else ""), title="What Arvox knows")
+    if act == "compress":
+        waiting.update(steps=[("index", ("compress_now", ""), 0)], until=time.time() + 120, note="Memory compressed")
+        raise guide.Show(card=f"Arvox memory is {m.size_mb():.1f} MB. Compressing would save about {m.savings():.1f} MB. Nothing is deleted: old activity is packed, and everything is checked after.\n\nSay yes to compress.", title="Compress memory")
+    if act == "compress_now":
+        r = m.compress()
+        if not r["ok"]: raise Problem("Compression could not be checked, so nothing was changed for good", "bad")
+        notes is None or notes.append(f"Memory {r['before_mb']} MB to {r['after_mb']} MB, all checked"); return
+    if act == "forget":
+        waiting.update(steps=[("index", ("forget_now", ""), 0)], until=time.time() + 60, note="Memory deleted")
+        raise guide.Show(card="This deletes everything Arvox learned about your apps, files and downloads, and its backups. It cannot be undone.\n\nSay yes to delete it.", title="Delete Arvox memory")
+    if act == "forget_now": m.forget(); notes is None or notes.append("Memory deleted"); return
+    raise Problem("Not a command", "bad")
+
+
+def open_tab(name, words=()):
+    """Goes to a browser tab that is already open for this name (or one of words), in any browser window. True when it got there."""
+    import engine
+    want = [w for w in ((name,) + tuple(words)) if w and len(w) > 2]
+    if not want or not screen.WIN: return False
+    try:
+        with look.Eyes() as eyes:
+            for x in screen.windows():
+                if screen.program_of(x) not in screen.BROWSERS: continue
+                parts = lambda text: {engine.clean(p) for p in re.split(r"\s[-\u2013|\u00b7]\s", text)}           # "Song - YouTube" is YouTube; "Word of the day" is not Word
+                if any(engine.clean(w) in parts(screen.title(x)) for w in want): return screen.bring(x)          # it is the tab in front of that window
+                for t in eyes.things(x):
+                    if t.kind == "tab" and t.name and any(engine.clean(w) in parts(t.name) for w in want):
+                        if not screen.bring(x): return False
+                        import auto
+                        auto.perform("press", t, "", lambda: None); time.sleep(.3); return True
+    except Exception: return False
+    return False
+
+
 def open_app(target, n=0, fresh=False):
     """Brings an open app to the front, or starts it."""
     name = plain(target)
@@ -924,6 +1009,7 @@ def open_app(target, n=0, fresh=False):
         if n > len(found) > 0: raise Problem(f"Only {len(found)} {target[:20]} open", "bad")
         if n > 1 and not found: raise Problem(f"{target[:24]} is not open", "bad")
         if found and screen.bring(found[max(0, n - 1)]): return
+    if not fresh and open_tab(name): return                                  # it is open in a browser tab: that tab, not a new one
     if name in ("chrome", "google chrome") and program("chrome.exe"): subprocess.Popen([program("chrome.exe")]); return
     apps = start_menu(); found = match(target, apps)
     if found: os.startfile(apps[found]); return

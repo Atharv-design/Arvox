@@ -217,6 +217,9 @@ class Worker:
     def run(self):
         try:
             if bulk(self.said): self.end("bad", "One at a time: I do not do bulk actions, sites block accounts for that"); return
+            if screen.WIN:
+                try: self.bring_named()
+                except (OSError, AttributeError, NameError, ValueError, TypeError): pass          # finding the window is a help, never a reason to stop
             while True:
                 self.gate()
                 if self.count >= self.limit: self.limit += MOST; self.hold("more", f"{self.count} steps done. Say continue"); self.gate()
@@ -495,6 +498,23 @@ class Worker:
             for n, t in rows.items():
                 if free(t) and t.kind in ("button", "link") and re.match(r"(cart|go to cart|view cart|shopping cart|my cart|bag|go to bag)\b", clean(t.name)) and not re.match(r"(cart|bag) is empty", clean(t.name)): return go(n, t, "Opening the cart")
         return None
+
+    def bring_named(self):
+        """"Gemini me ye likho" while Gemini waits in the taskbar: that window comes to the front first, minimized or behind others."""
+        said = clean(self.said); mine = os.getpid(); front = screen.front()
+        if not said: return
+        for x in screen.windows():
+            pid = ctypes.c_ulong(); look.USER.GetWindowThreadProcessId(x, ctypes.byref(pid))
+            if pid.value == mine: continue
+            prog = screen.program_of(x); title = screen.title(x)
+            names = {clean(re.split(r"\s[-\u2013|]\s", title)[0 if prog in screen.BROWSERS else -1])}
+            if prog not in screen.BROWSERS: names.add(next((k for k, v in screen.FILES.items() if v == prog.rsplit(".", 1)[0]), prog.rsplit(".", 1)[0].lower()))
+            for n in names:
+                if len(n) < 3 or n in ("settings", "home", "new tab", "google", "search", "program manager", "untitled") or len(n.split()) > 3: continue
+                e = re.escape(n)
+                if re.search(rf"\b{e}\s+(?:me|mein|main|mai|pe|par|wale|wali|wala|ka|ki|ke|ko|app)\b|\b(?:open|kholo|khol)\s+{e}\b|\b{e}\s+(?:kholo|khol do|open)\b", said):
+                    if x != front and screen.bring(x): self.steps.append(f"brought {n} to the front [it was open in the taskbar]"); self.rest(.4)
+                    return
 
     def snapshot(self):
         """What the page shows before an important press, to see afterwards what is new."""

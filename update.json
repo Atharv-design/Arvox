@@ -1,10 +1,10 @@
 {
- "version": "0.17.0",
- "size": 34758803,
- "sha256": "cb52762fe1b7097f770faa36733a9b8b4b9548145830513d1b897004787c2548",
+ "version": "0.18.1",
+ "size": 35920035,
+ "sha256": "82be70e4f9bb172ebeeda8a46c1aa0c54a1fb5a4ed9f5acabecf7cce46f0e382",
  "news": [
-  "Checks every important step: done only with proof",
-  "Not confirmed? Shown in amber, never as done",
-  "Cookie banners: Reject all, never Accept all"
+  "Finds files by date, type and place: \"kal wali pdf\"",
+  "Knows which app opens a file, and where apps keep data",
+  "Moved folders are known as moved; USB drives too"
  ]
 }

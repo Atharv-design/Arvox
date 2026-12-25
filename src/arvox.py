@@ -56,7 +56,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -749,6 +749,15 @@ class Window(QWidget):
         c = Card(6); row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Live mode", 14, 600))
         self.live_text = label("", 12, 400, SOFT, True); words.addWidget(self.live_text); row.addLayout(words, 1)
         row.addWidget(Switch(self.app.cfg["live"], "Live mode", self.app.use_live)); c.box.addLayout(row); col.addWidget(c)
+        c = Card(6); row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Learn my PC", 14, 600))
+        words.addWidget(label("Apps, files and downloads, read only. It stays on this PC.", 12, 400, SOFT, True)); row.addLayout(words, 1)
+        row.addWidget(Switch(self.app.cfg.get("index", False), "Learn my PC", self.app.set_index)); c.box.addLayout(row)
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Bookmarks too (names and addresses only)", 13, 400)); row.addStretch()
+        row.addWidget(Switch(self.app.cfg.get("index_bookmarks", False), "Bookmarks", lambda on: self.app.set_index("bookmarks" if on else "no bookmarks"))); c.box.addLayout(row)
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Memory limit", 13, 400)); row.addStretch()
+        self.limit = QComboBox(); self.limit.addItems(["250 MB", "500 MB", "1000 MB", "2000 MB"]); self.limit.setCurrentText(f"{int(self.app.cfg.get('memory_mb') or 500)} MB")
+        self.limit.currentTextChanged.connect(lambda t: (self.app.put(memory_mb=int(t.split()[0])), self.app.brain and setattr(self.app.brain, "limit_mb", int(t.split()[0]))))
+        row.addWidget(self.limit); c.box.addLayout(row); col.addWidget(c)
         col.addStretch()
         return page
 
@@ -1353,6 +1362,15 @@ class Arvox:
             self.put(version=VERSION)
             if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
         if self.cfg.pop("moved", False): self.put(); self.show("label", f"Your shortcut is now {self.cfg['hotkey']}", 8)
+        self.brain = None; commands.ON_INDEX = lambda on: self.events.put(("call", lambda: self.set_index(on)))
+        learn = os.path.join(FOLDER, "learn.txt")                                                  # the answer given in the installer
+        if os.path.exists(learn):
+            try:
+                with open(learn, encoding="utf-8") as f: self.put(index=f.read().strip() == "yes", index_asked=True)
+                os.remove(learn)
+            except OSError: pass
+        if self.cfg.get("index"): QTimer.singleShot(20000, lambda: self.set_index(True))            # learning starts after Arvox itself has settled
+        elif not self.cfg.get("index_asked"): QTimer.singleShot(90000, self.ask_index)           # well after start, so it never covers the update popup
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
         threading.Thread(target=lambda: (time.sleep(8), commands.store_apps(), files.shelf.warm()), daemon=True).start()
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
@@ -1370,6 +1388,39 @@ class Arvox:
                 if self.server.fileno() < 0: return
 
     def put(self, **kw): self.cfg.update(kw); save_config(self.cfg)
+
+    def ask_index(self):
+        """Asks once, before Arvox learns anything about the PC."""
+        if self.cfg.get("index_asked"): return
+        busy = self.state in ("held", "work", "live") or self.job or (self.popup and self.popup.isVisible()) or self.talk.isVisible() or self.updating
+        if busy: QTimer.singleShot(120000, self.ask_index); return                                 # an update waits, or the user is busy: later
+        self.put(index_asked=True); self.talk.plain = True; self.talk.avoid = None
+        self.talk.answer("Arvox can learn your PC", "Arvox can keep a list of your apps, files and downloads, so it finds things faster and checks new downloads.\n\n"
+                         "- Read only: it never opens, moves or deletes anything while it looks\n- It stays on this PC, and updates keep it\n- Passwords and browser data are never read\n\n"
+                         "Say 'computer scan karo' to allow it. You can stop it any time.")
+
+    def set_index(self, on):
+        """Starts or stops learning about the PC. What it learned is kept either way, until the user deletes it."""
+        if on in ("bookmarks", "no bookmarks"):                                                     # bookmarks have their own yes
+            self.put(index_bookmarks=on == "bookmarks")
+            if self.brain:
+                self.brain.use_bookmarks = on == "bookmarks"
+                if on == "bookmarks": threading.Thread(target=self.brain.discovery.bookmarks, daemon=True).start()
+                else: self.brain.memory.do("DELETE FROM bookmarks")
+            if on == "bookmarks" and not self.cfg.get("index"): on = True
+            else: return
+        self.put(index=bool(on))
+        if on:
+            if not self.brain:
+                import index
+                tell = lambda kind, words: self.events.put(("call", lambda: self.brain_news(kind, words)))
+                self.brain = index.Brain(tell=tell, limit_mb=int(self.cfg.get("memory_mb") or 500), bookmarks=bool(self.cfg.get("index_bookmarks")))
+            commands.BRAIN = self.brain; self.brain.start()
+        elif self.brain: self.brain.stop()
+
+    def brain_news(self, kind, words):
+        self.talk.plain = True; self.talk.avoid = None
+        self.talk.answer("Careful with a download" if kind == "flag" else "Arvox memory", words)
 
     def open(self):
         if not self.window: self.window = Window(self)

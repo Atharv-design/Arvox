@@ -157,6 +157,20 @@ Section
   WriteRegStr HKCU "${UN}" UninstallString '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UN}" NoModify 1
   WriteRegDWORD HKCU "${UN}" NoRepair 1
+  ${IfNot} ${FileExists} "$LOCALAPPDATA\Arvox\settings.json"          ; only on a first install, never on an update
+  ${AndIfNot} ${FileExists} "$LOCALAPPDATA\Arvox\learn.txt"
+    CreateDirectory "$LOCALAPPDATA\Arvox"
+    MessageBox MB_YESNO|MB_ICONQUESTION "Let Arvox learn your apps, files and downloads?$\r$\n$\r$\nIt only reads: it never opens, moves or deletes anything while it looks, never reads passwords or browser history, and keeps everything on this PC.$\r$\nYou can change this any time in Arvox Preferences." /SD IDNO IDYES learn_yes
+    FileOpen $0 "$LOCALAPPDATA\Arvox\learn.txt" w
+    FileWrite $0 "no"
+    FileClose $0
+    Goto learn_done
+    learn_yes:
+    FileOpen $0 "$LOCALAPPDATA\Arvox\learn.txt" w
+    FileWrite $0 "yes"
+    FileClose $0
+    learn_done:
+  ${EndIf}
   !insertmacro Say "Opening Arvox"
 SectionEnd
 
@@ -175,7 +189,18 @@ Section Uninstall
   ${EndIf}
   Call un.CloseArvox
   !insertmacro Say "Deleting settings"
+  ${If} ${FileExists} "$LOCALAPPDATA\Arvox\memory\*.*"
+    MessageBox MB_YESNO|MB_ICONQUESTION "Keep Arvox memory (the list of your apps and files) for a later install?$\r$\nIt stays only on this PC." /SD IDYES IDNO forget_memory
+    RMDir /r "$LOCALAPPDATA\Arvox-memory-kept"
+    Rename "$LOCALAPPDATA\Arvox\memory" "$LOCALAPPDATA\Arvox-memory-kept"
+    RMDir /r "$LOCALAPPDATA\Arvox"
+    CreateDirectory "$LOCALAPPDATA\Arvox"
+    Rename "$LOCALAPPDATA\Arvox-memory-kept" "$LOCALAPPDATA\Arvox\memory"
+    Goto memory_done
+  forget_memory:
+  ${EndIf}
   RMDir /r "$LOCALAPPDATA\Arvox"
+  memory_done:
   !insertmacro Say "Deleting shortcuts"
   DeleteRegValue HKCU "${RUN}" "Arvox"
   Delete "$SMPROGRAMS\Arvox.lnk"

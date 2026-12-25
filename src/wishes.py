@@ -92,6 +92,34 @@ CAL_SEE = r"\b(?:calendar|calender)\b.*\b(?:dikha\w*|khol\w*|open|show|pe jao|pa
 SOCIAL_SITE = r"\b(linkedin|instagram|insta|facebook|fb|twitter|threads)\b"
 
 
+def index_wish(t, raw):
+    """What Arvox knows about this PC: learning on or off, where something is, apps, downloads, the memory and its size."""
+    pc = r"(?:computer|pc|laptop|system|mere pc|mera pc|is pc)"
+    if re.search(rf"\b{pc}\b.*\b(scan|index|seekh\w*|samajh\w*|learn)\b|\b(scan|index) (?:karo|kar do|start karo|on karo)\b.*\b{pc}\b|\bsystem index on\b", t) and not re.search(r"\b(band|off|stop|mat)\b", t): return [("index", ("on", ""), 0)]
+    if re.search(rf"\b(scan|index|seekhna|learning)\b.*\b(band|off|stop)\b", t) and re.search(rf"\b{pc}|scan|index\b", t): return [("index", ("off", ""), 0)]
+    m = re.fullmatch(rf"(?:{pc} (?:me|mein|main) )(?P<x>.+?) (?:kahan|kaha|kidhar) (?:hai|he|h|pada hai|rakha hai|save hai|install hai)\W*|(?P<y>.+?) (?:kahan|kaha) (?:install|save|pada|rakha|stored)(?: hai| he| h| hua hai| kiya hai)?\W*|where is (?P<z>.+?) on (?:my |this )?(?:pc|computer|laptop)\W*|{pc} (?:me|mein) (?P<w>.+?) (?:dhoondh\w*|dhundh\w*|find karo|search karo)\W*", t)
+    if m:
+        what = re.sub(r"^(?:mera|meri|mere|my|the|wo|woh)\s+", "", next(g for g in m.groups() if g)).strip()
+        if what: return [("index", ("where", what), 0)]
+    m = re.search(r"\b(?P<x>pdf|docx?|xlsx?|pptx?|txt|jpg|png|mp4|mp3|zip|html|photo|image|video|song|word|excel|ppt|text)\b(?: files?)? (?:kis|kaunse|konse|which)(?: app)?(?: se| me| mein)? (?:khulti|khulta|khulte|open hoti|open hota|opens)", t) or re.search(r"\bwhat opens (?P<x>\w+) files\b", t)
+    if m: return [("index", ("assoc", m.group("x")), 0)]
+    m = re.fullmatch(r"(?P<x>.+?) (?:ka|ki|ke) (?:data|settings files?|config) (?:kahan|kaha|folder)(?: hai| he| h)?\W*", t)
+    if m and not re.search(r"\b(page|site|website)\b", m.group("x")): return [("index", ("appdata", m.group("x").strip()), 0)]
+    if re.search(r"\bbookmarks?\b", t) and re.search(r"\b(seekho|seekh lo|yaad rakho|allow|index|scan)\b", t) and not re.search(r"\b(mat|band|nahi|forget|bhool)\b", t): return [("index", ("bookmarks_on", ""), 0)]
+    if re.search(r"\bbookmarks?\b", t) and re.search(r"\b(mat seekho|band karo|bhool jao|forget|nahi)\b", t): return [("index", ("bookmarks_off", ""), 0)]
+    when = r"\b(aaj|kal|yesterday|today|is hafte|pichle hafte|this week|last week|is mahine|pichle mahine|this month|last month|is saal|this year)\b"
+    kind = r"\b(pdfs?|word|docs?|excel|sheets?|ppts?|presentations?|photos?|images?|pics?|tasveer|videos?|songs?|gaana|audio|zip|notes|resume|setup|installer|files)\b"
+    if re.search(kind, t) and (re.search(when, t) or re.search(r"\b(badi|bade|bada|big|large|heavy|bhaari)\b", t) or re.search(r"\b(downloads|desktop|documents|pictures|videos) (?:ki|ke|me|mein|wali|wale)\b", t) and re.search(r"\b(dikhao|batao|list|kahan|kaha|dhoondh?\w*|find|show)\b", t)) and re.search(r"\b(dikhao|batao|list|kahan|kaha|dhoondh?\w*|find|show|konsi|kaunsi|which)\b", t) and not re.search(r"\b(kholo|open|delete|hatao|move|bhejo|rename)\b", t):
+        return [("index", ("context", raw), 0)]
+    if re.search(r"\b(kaunse|konse|kon se|kaun se|which|list|sare|saare|installed)\b.*\bapps?\b|\bapps?\b.*\b(install hai|installed|list)\b", t) and not re.search(r"\b(kholo|band|delete|hatao)\b", t): return [("index", ("apps", ""), 0)]
+    if re.search(r"\b(naye|nayi|new|latest|recent|last|pichle)\b.*\bdownloads?\b|\bdownloads?\b.*\b(dikhao|batao|list|check)\b", t) and not re.search(r"\b(kholo|open|folder)\b", t): return [("index", ("downloads", ""), 0)]
+    if re.search(r"\b(arvox )?memory\b", t):
+        if re.search(r"\b(compress|chhota|choti|kam karo|compact)\b", t): return [("index", ("compress", ""), 0)]
+        if re.search(r"\b(delete|mita\w*|hata\w*|reset|clear|saaf)\b", t): return [("index", ("forget", ""), 0)]
+        if re.search(r"\b(kitni|size|kitna|status|dikhao|batao)\b", t): return [("index", ("size", ""), 0)]
+    return None
+
+
 SHOP_WORDS = r"\b(amazon|flipkart|myntra|meesho|ajio|nykaa|croma|snapdeal|jiomart|bigbasket|blinkit)\b"
 
 
@@ -135,6 +163,9 @@ NOTE_IT = rf"(?:(?:is|iss|ye|yeh|this|the|current) )?(?:page|website|site|articl
 def by_hand(t, raw, writing=False):
     """The steps for a right click, a selection, a switch, a level, a menu, or something to copy. None when it is none of these."""
     t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
+    if not writing:
+        c = index_wish(t, raw)
+        if c: return c
     if not writing and len(t.split()) <= 40:
         c = social_wish(t, raw) or shop_wish(t, raw)
         if c: return c

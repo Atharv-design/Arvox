@@ -1,5 +1,23 @@
 # What's new in Arvox
 
+## 0.18.1
+- Finds files by date, type and place: "kal wali pdf"
+- Knows which app opens a file, and where apps keep data
+- Moved folders are known as moved; USB drives too
+- Browser download folders are watched too
+- Learn my PC, bookmarks and memory limit in Preferences
+- The installer asks once whether Arvox may learn your PC
+- File commands also find files through Arvox's memory
+
+## 0.18.0
+- Apps open in the taskbar are used, not opened again
+- A site already open in a tab: that tab, not a new one
+- Learns your apps, files and downloads, read only
+- New downloads are checked, and risky ones are flagged
+- "Resume kahan hai": real paths, checked on disk
+- Memory stays through updates; only you can delete it
+- Compress memory near 500 MB, with nothing lost
+
 ## 0.17.0
 - Checks every important step: done only with proof
 - Not confirmed? Shown in amber, never as done

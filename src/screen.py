@@ -147,7 +147,10 @@ def fits(name, program, text):
     want = " ".join(re.sub(r"[^a-z0-9]+", " ", name.lower()).split()); stem = program.rsplit(".", 1)[0]
     if not want: return 0
     if stem == FILES.get(want, want.replace(" ", "")): return 0 if stem == "explorer" and text == "Program Manager" else 2
-    if stem == "explorer" or program in BROWSERS: return 0                  # a page called "Word of the day" is not Word
+    if program in BROWSERS:                                                  # a web app in its own window (Gemini, ChatGPT) or the page in front
+        page = " ".join(re.sub(r"[^a-z0-9]+", " ", re.split(r"\s[-\u2013|]\s", text.lower())[0]).split())
+        return .5 if page == want else 0                                     # exactly its name, and less than a real program: a page called "Word of the day" is not Word
+    if stem == "explorer": return 0
     name_part = " ".join(re.sub(r"[^a-z0-9]+", " ", re.split(r"\s[-\u2013|]\s", text.lower())[-1]).split())       # programs end their title with their name
     return 1 if re.search(rf"(^|\s){re.escape(want)}(\s|$)", name_part) else 0
 

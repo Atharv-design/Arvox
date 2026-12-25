@@ -135,6 +135,13 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Every step of a job has a time limit (20 seconds for reading the screen, 40 for the AI); Esc and stop end a running step at once.
 - Speed numbers (time, steps, screen readings, AI calls) of the last 200 tasks are kept in `engine.json` on the PC. No words are kept.
 
+### What Arvox knows about the PC
+
+- `index.py` has three parts that never act for each other. Discovery (`Discovery`, `Downloads`) only reads: `os.scandir` and `os.stat` over the user's folders and every other fixed drive (AppData, system folders, node_modules and similar are left out), the installed programs in the registry opened for reading, the Start menu and Store apps. A folder whose time did not change is not listed again, so a scan of an unchanged PC only checks folders. Memory (`Memory`) is one SQLite file in `%LOCALAPPDATA%\Arvox\memory`, with a daily backup made by SQLite itself, a copy before every change of its shape (schema migrations), and recovery from the backup when the file is damaged (the damaged file is kept). Search (`find`) answers from memory, checks every path on disk before it is reported, drops records of files that are gone, and gives each answer a confidence.
+- Learning starts only after the user allows it ("computer scan karo"); Arvox asks once, well after start and never over the update popup. It runs in the background, gently, and only feeds memory.
+- Downloads: a file still arriving (.crdownload, .part, or a size still changing) is partial; a finished one is checked once without running it: a program behind a document name, its Authenticode signature, the site it came from, and Windows Security's scanner with remediation off. Risky files are told to the user; Arvox never deletes or moves them. A new installed program soon after an installer finished is linked to it.
+- Updates of Arvox never touch the memory folder. The uninstaller asks whether to keep it (yes by default, always yes when silent). Only "memory delete karo" followed by a yes deletes it. Near the limit (500 MB, `memory_mb` in settings) the user is told the size and the saving; compression packs old activity, makes the file smaller, and checks that every record is still there.
+
 ### Verify and recover
 
 - After an important press (post, send, save, follow, like, delete, Add to cart, an upload) the worker takes a snapshot first and looks again afterwards (`confirm`). It needs proof that is new on the page: words such as "Your post is live", "Following" or "Added to Cart", the post text itself, a higher cart count, the file name, or its button gone with the page moved on. With proof the job is Completed; without it, after two looks, it ends as Unverified (amber), never as done.

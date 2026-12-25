@@ -53,7 +53,7 @@ Arvox uses your own AI key, which is why it can be free. Pick a provider, click 
 | **FreeLLMAPI** | [freellmapi.co](https://freellmapi.co) | For developers. A free app that joins many free keys into one. Open it on this PC, and Arvox finds it |
 | **OpenAI** | [platform.openai.com](https://platform.openai.com/api-keys) | Paid |
 
-Free keys have daily limits, and Groq's is about 100 requests a day for each model. **Add two or three keys**. Arvox uses the fastest one first and moves to the next one by itself when a limit is reached.
+Free keys have daily limits, and Groq's is about 100 requests a day for each model. **Add two or three keys**. All of them back each other up: when one fails, because of a limit, a wrong key, no answer or a slow answer, the next provider answers at once with its own models. Paid OpenAI and Custom keys are used only when you choose them.
 
 ### 4. Say something
 
@@ -101,6 +101,8 @@ It asks before it sends, posts or deletes something. It never pays and never tou
 **Bigger jobs on the web.** "Fill this form with my name Atharv and city Mumbai", "download the notes", "upload my resume", "compare the price of boAt Airdopes on Amazon and Flipkart". A form is shown to you before it is sent, and only your yes sends it. Facts come only from the pages it opened. For study: "make notes of this page" or "revision sheet banao" saves a text file in Documents, Arvox Notes, written only from that page. Quizzes: practice only, a graded test is refused.
 
 **Your calendar by voice.** "Kal 5 baje dentist ka appointment calendar me daal do", "parso subah saade 10 baje Riya ke saath meeting", "calendar me agle Monday dikhao". Arvox opens the entry already filled in, in Google Calendar, Outlook on the web or your calendar app, shows it to you on a card, and presses Save only after your yes. It can also change the time of an entry, fill in a meeting's details, add a task and pick the time slot you said on a booking page, and it asks before every Save or Book.
+
+**It knows your PC, if you allow it.** Say "computer scan karo" and Arvox keeps a list of your apps, files, folders and downloads, so "resume kahan hai" or "kaunse apps install hain" are answered at once, with every path checked on disk. It only reads: it never opens, moves or deletes anything while it looks, and never reads passwords or browser data. New downloads are checked as soon as they finish (a program hidden behind a document name, a broken signature, Windows Security), and risky ones are flagged; Arvox never deletes them for you. This memory stays on your PC, survives updates, and is deleted only when you say so ("memory delete karo").
 
 **Shopping, up to the last step.** "Boat earphones search karo", "4 star se upar aur 2000 se kam ka filter lagao", "pehle 3 products compare karo", "is product ki price, rating aur delivery batao", "pehla product cart me daalo", "quantity 3 kar do", "checkout tak le chalo, pincode 400078 aur city Mumbai bharo". Arvox searches, filters, compares, adds to the cart and fills the delivery address, and asks before it uses the address. It stops on the payment page and shows the total and the address: you check them and pay yourself. Arvox never presses Buy now, Pay or Place order.
 

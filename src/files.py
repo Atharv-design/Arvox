@@ -222,6 +222,19 @@ def search(job, roots=None):
         if s < .62: continue
         out.append((s, it))
     out.sort(key=lambda r: ((0, -r[1].when) if newest else (-round(r[0], 2), -r[1].when)))
+    if not out and want:                                                    # Arvox's memory of the PC knows more folders: what it finds there is checked on disk
+        try:
+            import commands
+            if commands.BRAIN:
+                rows = commands.BRAIN.memory.q("SELECT path FROM files WHERE " + " AND ".join(["lower(name) LIKE ?"] * len(want)) + " ORDER BY mtime DESC LIMIT 40", [f"%{w_}%" for w_ in want])
+                for (p,) in rows:
+                    if not os.path.exists(p): continue
+                    it = item_of(p)
+                    if of_kind(it, job.kind) and not (old and it.when > old) and (not roots or any(os.path.normcase(p).startswith(os.path.normcase(r).rstrip("\\/") + os.sep) for r in roots)):
+                        s = score(want, it.name)
+                        if s >= .62: out.append((s, it))
+                out.sort(key=lambda r: ((0, -r[1].when) if newest else (-round(r[0], 2), -r[1].when)))
+        except Exception: pass
     if not out and (shelf.stale or time.time() - shelf.at > 60): shelf.renew(); return search(job, roots)          # perhaps it was made a moment ago
     top = out[0][0] if out else 0
     return [it for s, it in out if newest or not want or s > top - .22]
