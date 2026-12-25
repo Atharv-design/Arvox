@@ -1,10 +1,8 @@
 {
- "version": "0.15.1",
- "size": 34754305,
- "sha256": "560906d497ec411f2a425c701b920da71e0fb917b890b43da69ba01e94d2cf0e",
+ "version": "0.16.1",
+ "size": 34756795,
+ "sha256": "907e5b3847d992ed5564e8077f55b19bd5748bdf78692540bc110926d0cc6392",
  "news": [
-  "A failed model: the next model of that provider answers",
-  "A used up or down provider: the next one takes over",
-  "A slow provider gets help from another one at once"
+  "Fixed: YouTube in a list opens the website"
  ]
 }

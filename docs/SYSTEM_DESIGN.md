@@ -128,6 +128,13 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Only words the user said can be typed, and only apps and websites the user named can be opened. Text on a page therefore cannot send Arvox somewhere else. It could still mislead the AI into pressing a harmless button.
 - "Done" is the AI's own reading of the screen. For switches and sliders, `hands.py` reads the state back from Windows instead.
 
+### Engine
+
+- `engine.py` holds what a command means (`intent`, `entities`), how risky each step is (`level`, `button_level`: read, change, send, money, delete), the policy for each level (silent, yes, never), the order of steps (`order`: steps that need a yes last), the check of a plan the AI made (`vet`: it opens only apps and sites the user named), and the check after opening (`opened`: each app and site must be seen as a window or a browser tab, otherwise it is reported as not seen).
+- Several apps and sites in one sentence ("Open Gmail, YouTube and Google Calendar") are read by `open_list` without AI, opened one after another without waiting for each window, and checked together at the end.
+- Every step of a job has a time limit (20 seconds for reading the screen, 40 for the AI); Esc and stop end a running step at once.
+- Speed numbers (time, steps, screen readings, AI calls) of the last 200 tasks are kept in `engine.json` on the PC. No words are kept.
+
 ### Calendar
 
 - `cal.py` reads dates and times from Hinglish and English (kal, parso, agle Monday, 25 December, 1/1, saade 10, sawa 4, dedh baje, shaam 7, 3 se 4) on the PC, without AI.

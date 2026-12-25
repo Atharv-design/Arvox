@@ -97,10 +97,12 @@ def get_key(provider):
 
 
 def providers(cfg):
-    """The keys in the order they are used. With the switch on, that is the fastest free one first, whichever tab was opened last.
-    OpenAI costs money and Custom is unknown, so they come first only when they were chosen."""
-    mine, have = cfg["provider"], [p for p in FASTEST if get_key(p)]
-    if mine in have and (not cfg["backup"] or mine in ("OpenAI", "Custom")): return [mine] + [p for p in have if p != mine and cfg["backup"]]
+    """Every provider that has a key, in the order they are tried: when one fails, the next one answers with its own models.
+    The chosen provider comes first; with the switch on, the fastest free one comes first instead.
+    OpenAI costs money and Custom is unknown, so they are used only when they are the chosen provider."""
+    mine = cfg["provider"]
+    have = [p for p in FASTEST if get_key(p) and (p not in ("OpenAI", "Custom") or p == mine)]
+    if mine in have and (not cfg["backup"] or mine in ("OpenAI", "Custom")): return [mine] + [p for p in have if p != mine]
     return have
 
 
@@ -783,7 +785,7 @@ class Window(QWidget):
 
         c = Card(11)
         for text, on, change in [
-                ("Use my fastest key, then the others", cfg["backup"], lambda v: app.put(backup=v)),
+                ("Fastest key first, others as backup", cfg["backup"], lambda v: app.put(backup=v)),
                 ("Start with Windows", starts_with_windows(), lambda v: starts_with_windows(v))]:
             row = QHBoxLayout(); row.addWidget(label(text, 14, 400)); row.addStretch()
             row.addWidget(Switch(on, text, change)); c.box.addLayout(row)
@@ -1913,6 +1915,7 @@ class Arvox:
             self.events.put(("heard", romanize(raw)))
             t = time.time(); typed = bool(job and job.typed); later = self.job if self.job and self.brief else None
             made = job and (job.plan or job.text)
+            calls = self.router.calls
             plan = job.plan if made else commands.decide(self.router, order, "Arvox " + raw if typed else raw, self.spot)
             if typed and not plan and not stopped(): raise Problem("I did not understand that", "bad")
             if stopped(): return
@@ -1928,6 +1931,8 @@ class Arvox:
                         self.events.put(("text", (text, "", front_window(), time.time() - t0)))
                     else: self.events.put(("did", " \u2192 ".join(notes) or plan[1]))
                     if later and later.why == "other" and all(x[0] in auto.SMALL for x in plan[0]): later.go(later.single)
+                    import engine
+                    engine.note("command", seconds=time.time() - t0, steps=len(plan[0]), ai=self.router.calls - calls, intent=engine.intent(raw, plan[0])[0])
                     self.note_speed(do=1, step=plan[0][0][0], audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                                     wait=time.time() - t0, early=bool(job), **look.last); look.last.clear()
                     return

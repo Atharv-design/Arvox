@@ -111,6 +111,10 @@ def weigh(thing, rows, sure):
     """Decides whether a control may be pressed. Raises when it may not, or when a yes is needed first."""
     name = thing.name or thing.hint; t = clean(name)
     if thing.secret or re.search(SECRET, t): raise Problem("I never touch passwords, codes or card details", "bad")
+    import engine
+    risk = engine.button_level(name)                                                            # one permission check, graded by risk
+    if engine.policy(risk) == "never": raise Problem("I never press pay or buy buttons", "bad")
+    if engine.policy(risk) == "yes" and not sure: raise Problem(f"Press \u201c{name[:22]}\u201d? Say yes", "ask")
     look.careful(name, sure)
     if (re.search(rf"^(?:{YES[2:-2]})\b", t) or not t) and not re.fullmatch(r"(?:proceed to (?:checkout|buy)|checkout|check out|go to checkout)(?: \d+ items?)?", t):                                          # "OK" says nothing, so what stands around it counts
         about = [clean(r.name)[:300] for r in rows.values() if r is not thing and not r.off]
@@ -134,7 +138,7 @@ class Worker:
         self.news, self.never, self.ended, self.known, self.tried = [], forbidden(said), 0, 0, False
         self.dead, self.last_act, self.misses, self.pressed, self.pages, self.flipped, self.everything, self.oks, self.here, self.found, self.reached, self.left, self.named, self.asked_any, self.explored, self.unsure, self.tabs_seen, self.public, self.typed = set(), None, 0, set(), 0, set(), {}, 0, "", [], set(), [], set(), False, 0, set(), [], 0, {}                            # what changed nothing, the last thing done, and how often a step was refused                  # what the user said since, with the step it came after; what may not be pressed; when it ended
 
-    def start(self): threading.Thread(target=self.run, daemon=True).start(); return self
+    def start(self): self.began = time.time(); threading.Thread(target=self.run, daemon=True).start(); return self
 
     # -- what the user can do at any moment
     def stop(self): self.on = False; self.free.set()
@@ -190,9 +194,10 @@ class Worker:
         while time.time() < end: self.gate(); time.sleep(.03)
         self.gate()
 
-    def aside(self, work):
-        """Runs something slow, such as a question to the AI, while the user can still stop or take over."""
-        out = {}
+    def aside(self, work, limit=45):
+        """Runs something slow, such as a question to the AI, while the user can still stop or take over.
+        A step that takes longer than limit seconds is stopped and reported, never waited for without end."""
+        out = {}; began = time.time()
 
         def run():
             try: out["got"] = work()
@@ -201,6 +206,8 @@ class Worker:
         while t.is_alive():
             t.join(.03); before = self.paused(); self.gate(); held += before
             if len(self.news) != known: return None, True                             # the user said more, so the answer would be out of date
+            if before: began = time.time()                                              # waiting for the user does not count
+            elif time.time() - began > limit: raise Problem("A step took too long, so I stopped. Please try again", "bad")
         if "bad" in out: raise out["bad"]
         self.gate(); return out["got"], bool(held)
 
@@ -221,6 +228,8 @@ class Worker:
     def end(self, kind, words):
         if kind != "done" and any(s.startswith("pressed") and re.search(r"\b(upload|choose|browse|attach)", s.lower()) for s in self.steps[-3:]) and open_window(): screen.press(0x1B)          # the Open window it opened is closed again
         self.on, self.ended = False, time.time(); self.kind, self.say = kind, words; self.tell(kind, words)
+        import engine
+        engine.note("work", seconds=time.time() - getattr(self, "began", time.time()), steps=len(self.steps), reads=getattr(self, "reads", 0), ai=getattr(self, "ai_calls", 0), result=kind)
 
     def inside(self, page):
         """In a browser, only the web page itself: never Chrome's own bars, menus, extensions or settings."""
@@ -582,8 +591,11 @@ class Worker:
     def one(self):
         """One look and one step. Returns "over", "did", or "" when nothing was done yet."""
         known = len(self.news)
-        try: page, _ = self.aside(lambda: guide.read_page(1.6))
-        except Problem: self.rest(1.0); page, _ = self.aside(lambda: guide.read_page(2.5))                    # it was just changing
+        self.reads = getattr(self, "reads", 0) + 1
+        try: page, _ = self.aside(lambda: guide.read_page(1.6), 20)
+        except Problem as p:
+            if "too long" in str(p): raise
+            self.rest(1.0); page, _ = self.aside(lambda: guide.read_page(2.5), 20)                    # it was just changing
         if page is None: return ""
         page = self.inside(page)
         if page is None: return "over"
@@ -618,7 +630,7 @@ class Worker:
             other = self.next_place(rows)
             if other: self.explored += 1; direct = ("press", next(n for n, t in rows.items() if t is other), "", f"Looking in {other.name[:28]}")
         if direct: got, changed = direct, False; self.known = known                                 # the user named it, so no AI is needed for this step
-        else: got, changed = self.aside(lambda: self.ask(page, text, rows)); self.known = known
+        else: self.ai_calls = getattr(self, "ai_calls", 0) + 1; got, changed = self.aside(lambda: self.ask(page, text, rows), 40); self.known = known
         if changed or len(self.news) != known: self.count += 1; return ""                                                  # it was paused meanwhile, so everything is looked at again
         do, n, words, say = got; thing = rows.get(n); self.count += 1
         if do in ("done", "stuck") and self.left:

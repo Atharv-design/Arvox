@@ -1,5 +1,17 @@
 # What's new in Arvox
 
+## 0.16.1
+- Fixed: YouTube in a list opens the website
+
+## 0.16.0
+- "Open Gmail, YouTube and Calendar": no AI, all checked
+- Says which one did not open, instead of calling it done
+- Pay never, send and delete ask: one risk check for all
+- The AI can open only what you named
+- A stuck step stops by itself and says so
+- Steps that need a yes run last
+- Keeps speed numbers on your PC, never your words
+
 ## 0.15.1
 - A failed model: the next model of that provider answers
 - A used up or down provider: the next one takes over

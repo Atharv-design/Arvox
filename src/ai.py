@@ -338,6 +338,7 @@ class Router:
         self.lock = threading.Lock()
         self.nvidia = Nvidia()
         self.rest, self.best = {}, {}         # paused models, last model that worked
+        self.calls = 0                        # questions to the AI, counted for the speed numbers
         self.local, self.looked = "", 0       # where FreeLLMAPI was found on this PC
         try:
             with open(self.file, encoding="utf-8") as f: self.lists = json.load(f)
@@ -424,7 +425,7 @@ class Router:
     def run(self, task, providers, work, limit, patience=1.6):
         """Tries model after model, provider after provider, until one works. When one is slow, the next one starts beside it,
         and the first answer wins. Returns (result, provider, model)."""
-        end, last, answers = time.time() + limit, None, queue.Queue()
+        end, last, answers = time.time() + limit, None, queue.Queue(); self.calls += 1
         away, running, started = set(), 0, 0                    # providers that cannot work now
 
         def ask(provider, key, model, how, left):

@@ -423,6 +423,9 @@ def several(raw):
 def quick(raw, more=True):
     """The most common commands, understood at once and without AI. Returns None when the AI should read it."""
     if more:
+        import engine
+        names = engine.open_list(raw)
+        if names: return [(kind, what, 0) for kind, what in names]                # "Open Gmail, YouTube and Google Calendar": straight, no AI
         found = several(raw)
         if found: return found
     t = simple(raw)
@@ -507,7 +510,8 @@ def understand(router, order, raw, where="", fast=True, app=""):
     messages.append({"role": "user", "content": ask(where, raw[:900], app)})
     form, _, _ = router.run("chat", order, lambda provider, url, key, model, how, left:
                             read_form(chat(url, key, model, messages, min(left, 7), provider)), 11)
-    return form
+    import engine
+    return engine.vet(form, raw)                                       # the AI explains; only what the user named is opened
 
 
 def first_video(page):
@@ -525,7 +529,10 @@ def prepare(router, order, raw, where="", fast=True, app="", page=False, form=No
     ready, notes = [], []
     given = form; form = form or understand(router, order, raw, where, fast, app)
     if (app or page) and not given: form = stay(form, raw, app)
+    import engine
+    opens = [("app", what) if do == "app" else ("site", what) for do, what, n in form if do in ("app", "site")]
     for do, what, n in form:
+        if do == "check": continue
         if do in ("event", "cal_view"): ready.append((do, raw, 0)); notes.append("Calendar"); continue
         if do == "notes": ready.append((do, "revision" if "revision" in what.lower() else "notes", 0)); notes.append("Making notes"); continue
         if do in ("work", "take"): ready.append((do, raw if do == "take" else (what or raw, raw), 0)); notes.append("Working"); continue
@@ -545,6 +552,8 @@ def prepare(router, order, raw, where="", fast=True, app="", page=False, form=No
                     "media": {"next": "Next", "previous": "Previous", "mute": "Mute", "louder": "Volume up", "quieter": "Volume down"}.get(what, "Play or pause"), "numbers": "Numbers", "mark": "Marked", "clear": "Cleared", "step": "Next step", "tab": {"new": "New tab", "close": "Tab closed", "bookmark": "Bookmarked", "back": "Back", "forward": "Forward", "refresh": "Refreshed"}.get(what, "Switching tab")}[do]
         notes.append(note)
     if not ready: raise Problem("Not a command", "bad")
+    ready = engine.order(ready)                                        # steps that need a yes come last
+    if len(opens) > 1 and not any(s[0] == "write" for s in ready): ready.append(("check", opens, 0))          # several apps and sites: each one is checked after opening
     return ready, " \u2192 ".join(notes)[:70]
 
 
@@ -672,6 +681,13 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         before = screen.front()
         if text is not None: break                                          # nothing after the writing, so no text goes to a wrong place
         if do == "url": open_url(what, new_tab)
+        elif do == "check":
+            import engine
+            missing = engine.opened(what, stopped)
+            if stopped(): raise Problem("Stopped", "bad")
+            name = lambda k, w: w if k == "app" else next((n.title() for n, v in engine.SITE_NAMES.items() if v == w), w)
+            if missing: raise Problem("Opened, not seen yet: " + ", ".join(name(k, w) for k, w in missing)[:60], "bad")
+            notes is None or notes.append(f"All {len(what)} open and checked")
         elif do == "app": open_app(what, n, fresh=any(s[0] == "write" for s in ready[i:]))
         elif do == "write": text = what
         elif do == "scroll": scroll(what)
@@ -788,6 +804,7 @@ def settle(step, then, before, stopped):
             if place in ("box", "address") or (not place and look.last.get("box") and time.time() > end - 1): return
         raise Problem("Could not find where to write", "bad")
     if did not in ("app", "url"): time.sleep(.9 if did == "tap" else .15); return
+    if then in ("url", "app", "check") and did in ("url", "app"): time.sleep(.3); return          # one after another: the check at the end looks at all of them together
     here = lambda x: bool(x) and did == "app" and screen.fits(what, screen.program_of(x), screen.title(x)) > 0
     start, limit = time.time(), 6 if then == "write" else 2.5
     already = here(before)                                                    # its window was in front before, so look a little longer
