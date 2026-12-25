@@ -221,6 +221,7 @@ QPushButton#link {{ color: {CORAL}; background: transparent; border: 0; padding:
 QPushButton#link:hover, QPushButton#link:focus {{ text-decoration: underline; }}
 QPushButton#soft {{ color: {CORAL}; background: {TINT}; border: 0; border-radius: 14px; padding: 6px 15px; }}
 QPushButton#soft:hover, QPushButton#soft:focus {{ background: #FADCC7; }}
+QPushButton#soft:disabled {{ color: #E9B79B; background: #FCF3EC; }}
 QPushButton#main {{ color: white; background: {CORAL}; border: 0; border-radius: 19px; padding: 9px; }}
 QPushButton#main:hover, QPushButton#main:focus {{ background: #AD4617; }}
 QMenu {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 12px; padding: 6px; }}
@@ -624,6 +625,7 @@ class Popup(QWidget):
         x = max(area.left(), min(pill.center().x() - self.width() // 2, area.right() - self.width()))
         y = pill.top() - self.height() + 26
         if y < area.top(): y = pill.bottom() - 20                  # the pill sits at the top of the screen
+        y = max(area.top(), min(y, area.bottom() - self.height()))  # always whole on the screen, never under the taskbar
         self.move(x, y); return x, y
 
     def later(self): self.app.put(later=[self.new["version"], time.time() + 86400]); self.close()
@@ -1279,22 +1281,65 @@ class Talk(QWidget):
         out = QVBoxLayout(self); out.setContentsMargins(30, 24, 30, 32); out.setSpacing(8)
         row = QHBoxLayout(); row.setSpacing(10); row.addWidget(Logo(26)); self.title = label("", 14, 800); row.addWidget(self.title); row.addStretch()
         self.side = label("", 12, 400, SOFT); row.addWidget(self.side); out.addLayout(row)
-        self.text = label("", 14, 400, INK, True); self.text.setTextFormat(Qt.PlainText); out.addWidget(self.text)
+        self.text = label("", 14, 400, INK, True); self.text.setTextFormat(Qt.PlainText); self.text.setAlignment(Qt.AlignLeft | Qt.AlignTop); out.addWidget(self.text)
         self.foot = label("", 11, 400, SOFT, True); out.addWidget(self.foot)
+        self.nav = QWidget(); row = QHBoxLayout(self.nav); row.setContentsMargins(0, 0, 0, 0); row.setSpacing(8)
+        self.prev = button("\u2039  Previous", "soft", lambda: self.turn(-1), 13); self.next = button("Next  \u203a", "soft", lambda: self.turn(1), 13)
+        self.where = label("", 12, 600, SOFT); self.where.setAlignment(Qt.AlignCenter)
+        for x in (self.prev, self.next): x.setFixedHeight(30)
+        row.addWidget(self.prev); row.addWidget(self.where, 1); row.addWidget(self.next); out.addWidget(self.nav); self.nav.hide()
+        self.pages, self.page, self.full = [], 0, ""
         row = QHBoxLayout(); row.setSpacing(8); self.a, self.b, self.c = (button("", "soft", f, 13) for f in (self.first, self.second, self.third))
         for x in (self.a, self.b, self.c): x.setFixedHeight(32); row.addWidget(x, 1)
         out.addLayout(row); self.kind = ""
 
+    PER_PAGE = 12
+
     def answer(self, title, text):
-        self.kind = "answer"; self.title.setText(title); self.side.setText(""); self.text.setText(text); self.foot.setText("Read as text from the window in front. No picture was made."); self.foot.setVisible(self.plain)
+        self.kind = "answer"; self.title.setText(title); self.side.setText(""); self.foot.setText("Read as text from the window in front. No picture was made."); self.foot.setVisible(self.plain)
+        self.full = text; self.pages = self.split(text); self.page = 0; self.show_page()
         self.a.setText("Listen"); self.b.setText("Copy"); self.c.setText("Close"); self.b.show(); self.appear()
 
+    def room(self):
+        """How tall the text may be, so the whole card fits on the screen."""
+        area = (self.app.pill.screen() or QApplication.primaryScreen()).availableGeometry()
+        return max(160, min(440, area.height() - 260))
+
+    def split(self, text):
+        """A long answer becomes pages: at most 12 lines each, and never taller than the screen allows. Lines are never cut in half."""
+        lines, width, room = text.split("\n"), self.width() - 60, self.room()
+        tall = lambda chunk: (self.text.setText("\n".join(chunk)), self.text.heightForWidth(width))[1]
+        if len(lines) <= self.PER_PAGE and tall(lines) <= room: return [text]
+        pages, now = [], []
+        for line in lines:
+            if not now and not line.strip(): continue                       # a page never starts with an empty line
+            if now and (len([x for x in now if x.strip()]) >= self.PER_PAGE or tall(now + [line]) > room): pages.append(now); now = [] if not line.strip() else [line]; continue
+            now.append(line)
+        if any(x.strip() for x in now): pages.append(now)
+        return ["\n".join(p).strip("\n") for p in pages] or [text]
+
+    def show_page(self):
+        many = len(self.pages) > 1
+        self.text.setText(self.pages[self.page] if self.pages else ""); self.nav.setVisible(many)
+        if many:
+            self.where.setText(f"Page {self.page + 1} of {len(self.pages)}")
+            self.prev.setEnabled(self.page > 0); self.next.setEnabled(self.page < len(self.pages) - 1)
+
+    def turn(self, by):
+        if not self.pages: return
+        self.page = max(0, min(len(self.pages) - 1, self.page + by)); self.show_page(); self.appear()
+
     def step(self, number, text, done=False, busy=False):
+        self.pages, self.full = [], text; self.nav.hide()
         self.kind = "step"; self.title.setText("Done" if done else f"Step {number}"); self.side.setText("Looking..." if busy else ""); self.text.setText(text); self.foot.setText("Do it, and the next step comes by itself. Or say \u201cnext\u201d."); self.foot.setVisible(not done)
         self.a.setText("Listen"); self.b.setText("Next"); self.b.setVisible(not done); self.b.setEnabled(not busy); self.c.setText("Close" if done else "Stop"); self.appear()
 
     def appear(self):
-        self.text.setFixedHeight(self.text.heightForWidth(self.width() - 60)); self.adjustSize(); x, y = Popup.place(self)
+        w = self.width() - 60
+        if len(self.pages) > 1:                                 # every page as tall as the tallest, so the buttons stay in one place
+            now = self.text.text(); h = max((self.text.setText(p), self.text.heightForWidth(w))[1] for p in self.pages); self.text.setText(now)
+        else: h = self.text.heightForWidth(w)
+        self.text.setFixedHeight(h); self.adjustSize(); x, y = Popup.place(self)
         if self.avoid:                                          # never on top of the thing it talks about
             area = self.app.pill.screen().availableGeometry(); mine = QRectF(x, y, self.width(), self.height())
             if mine.intersects(self.avoid):
@@ -1306,9 +1351,9 @@ class Talk(QWidget):
 
     def first(self):
         if self.speaking: self.quiet(); return
-        self.speaking = True; self.a.setText("Stop voice"); guide.voice.say(self.text.text(), lambda: self.app.events.put(("call", self.quiet)))
+        self.speaking = True; self.a.setText("Stop voice"); guide.voice.say(self.text.text() if self.kind != "answer" else self.full, lambda: self.app.events.put(("call", self.quiet)))
 
-    def second(self): self.app.qt.clipboard().setText(self.text.text()) or self.b.setText("Copied") if self.kind == "answer" else self.app.next_step("the user asked for the next step")
+    def second(self): self.app.qt.clipboard().setText(self.full or self.text.text()) or self.b.setText("Copied") if self.kind == "answer" else self.app.next_step("the user asked for the next step")
     def third(self): self.app.clear_stage()
     def hideEvent(self, _): self.speaking and self.quiet()
     def paintEvent(self, e): Popup.paintEvent(self, e)

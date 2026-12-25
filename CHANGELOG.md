@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.18.5
+- Long answers come in pages, with Next and Previous
+- Cards always fit on the screen, never below it
+- "Kaunse apps install hain": every app, A to Z
+
 ## 0.18.4
 - Memory cards no longer say they read the screen
 - A new README with every feature and version

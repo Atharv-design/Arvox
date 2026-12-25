@@ -6,73 +6,62 @@
   <a href="https://github.com/Atharv-design/Arvox/raw/main/Arvox-Setup.exe"><img src="assets/download.svg" height="62" alt="Download Arvox for Windows"></a>
 </p>
 
-<p align="center">Windows 10 and 11 (64-bit) · Free · No account · About 36 MB</p>
-
 <p align="center">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FAtharv-design%2FArvox%2Fmain%2Fupdate.json&query=%24.version&label=version&color=E0662F" alt="Version">
-  <img src="https://img.shields.io/badge/license-GPL--3.0-E0662F" alt="License: GPL-3.0">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-E0662F" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/price-free-E0662F" alt="Free">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-E0662F" alt="License: GPL-3.0">
   <a href="https://github.com/Atharv-design/Arvox/actions/workflows/codeql.yml"><img src="https://github.com/Atharv-design/Arvox/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a>
 </p>
 
 <p align="center">
   <a href="#-install-it">Install</a> ·
-  <a href="#-use-it">Use it</a> ·
+  <a href="#-what-it-does">What it does</a> ·
+  <a href="#-say-it-and-arvox-does-it">Commands</a> ·
   <a href="#-arvox-knows-your-pc-if-you-allow-it">Your PC</a> ·
-  <a href="#-pick-your-style">Styles</a> ·
   <a href="#-if-something-goes-wrong">Help</a> ·
-  <a href="#-version-history">Versions</a> ·
-  <a href="#-a-note-from-me">A note from me</a>
+  <a href="#-version-history">Versions</a>
 </p>
 
-Typing is slow. Talking is easy. **Hold a key, say what you mean, let go**, and Arvox writes it neatly wherever your cursor is: WhatsApp, Gmail, Word, your browser, even your code editor.
+**Hold a key, talk, let go.** Arvox writes it neatly wherever your cursor is, or does what you asked.
 
 <p align="center"><img src="assets/demo.gif" width="720" alt="Someone holds Ctrl, Shift and Space and says: umm are we meeting at 2, actually 3 tomorrow. Arvox types: Are we meeting at 3 tomorrow?"></p>
+<p align="center"><sub>"umm" gone, "2, actually 3" became 3, and the question mark came by itself.</sub></p>
 
-Did you see that? The "umm" disappeared, "2, actually 3" became 3, and the question mark showed up by itself.
+<!-- PC-RECORDING: a screen recording of Arvox working on a real PC goes here -->
 
-<details>
-<summary><b>Contents</b></summary>
-<br>
+## 🖼️ What it does
 
-- [Install it](#-install-it): download, microphone, AI key, first words
-- [System requirements](#-system-requirements)
-- [Use it](#-use-it): typing, the pill, styles
-- [Say it, and Arvox does it](#-say-it-and-arvox-does-it): apps, web, calendar, shopping, posts, screen help, files
-- [Arvox knows your PC, if you allow it](#-arvox-knows-your-pc-if-you-allow-it): discovery, downloads, memory, search
-- [Pick your style](#-pick-your-style)
-- [If something goes wrong](#-if-something-goes-wrong)
-- [Your privacy](#-your-privacy)
-- [How updates stay safe](#-how-updates-stay-safe)
-- [Update or remove](#-update-or-remove)
-- [How Arvox is built](#-how-arvox-is-built)
-- [Version history](#-version-history)
-- [A note from me](#-a-note-from-me) · [License](#-license)
-
-</details>
+<table>
+<tr>
+<td width="50%" align="center"><img src="assets/commands.png" width="340" alt="The Commands page"><br><b>Talk to type, or talk to do</b><br><sub>One shortcut for both. Live mode and files by voice</sub></td>
+<td width="50%" align="center"><img src="assets/preferences.png" width="340" alt="The Preferences page"><br><b>Your way</b><br><sub>Shortcut, Hinglish or English, "Hey Arvox", only your voice</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="assets/memory-ready.png" width="360" alt="Card: Arvox knows your PC now"><br><b>Knows your PC, if you allow it</b><br><sub>Apps, files and downloads, read only (example numbers)</sub></td>
+<td align="center"><img src="assets/download-warning.png" width="360" alt="Card: Careful with a download"><br><b>Checks new downloads</b><br><sub>Warns, never deletes (example file)</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="assets/answer-pages.png" width="360" alt="Card: Apps on this PC, page 1 of 5"><br><b>Long answers in pages</b><br><sub>Next and Previous (example list)</sub></td>
+<td align="center"><img src="assets/step-3-speak.png" width="340" alt="Hold Ctrl + Space and speak"><br><b>Clean writing</b><br><sub>Chill, Clean or Boss style</sub></td>
+</tr>
+</table>
 
 ## 🚀 Install it
 
-It takes about two minutes, and you only do it once.
-
-### 1. Download and open
-
-**[Download Arvox-Setup.exe](https://github.com/Atharv-design/Arvox/raw/main/Arvox-Setup.exe)** and double click it. Arvox installs itself and opens on its own. No admin password needed.
+| 1. Download and open | 2. Turn on the mic | 3. Add a free AI key | 4. Talk |
+|:---:|:---:|:---:|:---:|
+| [**Arvox-Setup.exe**](https://github.com/Atharv-design/Arvox/raw/main/Arvox-Setup.exe) | <img src="assets/step-1-mic.png" width="200" alt="Turn on your mic"> | <img src="assets/step-2-key.png" width="200" alt="Add your AI key"> | <img src="assets/step-3-speak.png" width="200" alt="Hold Ctrl + Space and speak"> |
+| No admin password | Say hello, bars dance | Arvox tests it | Hold **Ctrl + Space** |
 
 > [!NOTE]
-> Windows may say "Windows protected your PC". That appears because Arvox is new and not signed yet. Click **More info**, then **Run anyway**. The full code is right here if you want to check it first.
+> Windows may say **"Windows protected your PC"**, because Arvox is new and not signed yet. Click **More info**, then **Run anyway**.
 
-### 2. Turn on your microphone
+<!-- SMARTSCREEN: the real "Windows protected your PC" screenshot goes here -->
 
-Click **Turn on** and say hello. When the bars dance, your mic works.
-
-<img src="assets/step-1-mic.png" width="520" alt="Step 1: Turn on your mic, with moving bars">
-
-### 3. Add a free AI key
-
-Arvox uses your own AI key, which is why it can be free. Pick a provider, click **Get a free key**, copy the key, and paste it here. Arvox tests it for you.
-
-<img src="assets/step-2-key.png" width="520" alt="Step 2: Add your AI key, showing the message: It works. You are ready to talk.">
+<details>
+<summary><b>Which AI key?</b> (all free except OpenAI)</summary>
+<br>
 
 | Provider | Get a key | Good to know |
 |---|---|---|
@@ -82,217 +71,112 @@ Arvox uses your own AI key, which is why it can be free. Pick a provider, click 
 | **FreeLLMAPI** | [freellmapi.co](https://freellmapi.co) | For developers. A free app that joins many free keys into one. Open it on this PC, and Arvox finds it |
 | **OpenAI** | [platform.openai.com](https://platform.openai.com/api-keys) | Paid |
 
-Free keys have daily limits, and Groq's is about 100 requests a day for each model. **Add two or three keys**. All of them back each other up: when one fails, because of a limit, a wrong key, no answer or a slow answer, the next provider answers at once with its own models. Paid OpenAI and Custom keys are used only when you choose them.
+Add two or three keys: when one fails or is slow, the next one answers at once.
 
-### 4. Say something
+</details>
 
-Click in the box, hold **Ctrl + Space**, speak, and let go. That's it, you're ready.
+<details>
+<summary><b>System requirements</b></summary>
+<br>
 
-<img src="assets/step-3-speak.png" width="520" alt="Step 3: Hold Ctrl + Space and speak, with the finished text in the box">
+Windows 10 or 11 (64-bit) · about 36 MB download, 115 MB installed · any mic · internet for the AI · no admin rights
 
-## 💻 System requirements
+</details>
 
-| | |
+## 🎤 Say it, and Arvox does it
+
+Same key: hold **Ctrl + Space**, talk, let go. Text box in front? It writes. No text box? It acts.
+
+| Say | Arvox |
 |---|---|
-| **Windows** | Windows 10 or 11, 64-bit |
-| **Space** | About 36 MB to download, about 115 MB once installed. Arvox memory uses up to the limit you pick (500 MB to start) |
-| **Microphone** | Any mic Windows can use, built in, wired or Bluetooth |
-| **Internet** | Needed for the AI that cleans your words and plans commands |
-| **AI key** | At least one free key (Groq, Google AI, NVIDIA or FreeLLMAPI), or a paid OpenAI or Custom key |
-| **Admin rights** | Not needed. Arvox installs for your Windows account only |
+| *"Notepad kholo aur likho kal milte hain"* | Opens Notepad and types |
+| *"YouTube par Kesariya chala do"* | Plays it |
+| *"Dark mode on karo"* | Does the steps, one by one |
+| *"Ye page samjhao"* | Explains the screen on a card |
+| *"Mera resume kholo"* | Finds and opens the file |
+| *"Kal 5 baje dentist calendar me daal do"* | Fills the entry, saves after your yes |
+| *"Boat earphones cart me daalo"* | Shops up to payment, never pays |
+| *"Post likho: ..."* | Writes it, posts after your yes |
+| *"Resume kahan hai"*, *"kaunse apps install hain"* | Answers from what it knows about your PC |
+| *"Delete last word"*, *"undo"* | Fixes what it wrote |
 
-## 🎤 Use it
+**Esc** stops everything. It asks before it sends, posts or deletes. It never pays and never touches passwords.
 
-1. **Click** where you want to write.
-2. **Hold Ctrl + Space** and wait for the bars.
-3. **Talk** the way you normally do.
-4. **Let go.** Your words appear.
-
-The little pill at the bottom of your screen is Arvox.
-
-| Do this | And this happens |
-|---|---|
-| Drag the pill | It moves anywhere you like |
-| Click the pill | It switches between Chill, Clean and Boss |
-| Right click the pill | Settings, Copy last text, Try again, Quit |
-| Press Esc while talking | It forgets that recording |
-
-## 🪄 Say it, and Arvox does it
-
-Use the same key as for typing: hold **Ctrl + Space**, talk, and let go. Arvox works out whether to write or to act.
-
-**Made a mistake?** While the cursor is in the text, say "delete that" for the last thing Arvox wrote, "delete last word", "delete last two words", "delete this line", "delete everything", "undo" or "redo". Hinglish works too: "last word hatao", "sab delete karo".
-
-**Live mode.** Switch it on in Commands and tap your shortcut, or say "Hey Arvox". Then just keep talking: "open Chrome" ... "new tab" ... "volume down". Each thing is done while you say the next one, and the mic stays on. To stop, tap the shortcut again, say "bas", press **Esc** or click the stop button. After two minutes without your voice it stops by itself. Holding the shortcut works as always. Live mode sends a request for each thing you say, so a free AI limit is used up faster.
-
-**It can do the steps for you.** "Turn on dark mode", "set this video to 720", "open my repositories on GitHub". Arvox looks at the window, presses one thing, looks again, and goes on until it is done. The pill shows each step.
-
-| While it works | And this happens |
-|---|---|
-| Press **Esc**, click the stop button or say "stop" | It ends at once |
-| Move the mouse or type | It waits, and the PC is yours |
-| Say "wait", "continue" or "next step" | It waits, goes on, or does one step |
-| Say "no, the light one" or "and email alerts too" | It changes course, or does that as well |
-| Say "don't press Send" | It keeps its hands off that button |
-| Click the pill | You can type all of this instead |
-
-It asks before it sends, posts or deletes something. It never pays and never touches passwords. Each step is one request to your AI, so a free limit is used up faster. It can get stuck in a complicated app, and then it says so.
-
-**Bigger jobs on the web.** "Fill this form with my name Atharv and city Mumbai", "download the notes", "upload my resume", "compare the price of boAt Airdopes on Amazon and Flipkart". A form is shown to you before it is sent, and only your yes sends it. Facts come only from the pages it opened. For study: "make notes of this page" or "revision sheet banao" saves a text file in Documents, Arvox Notes, written only from that page. Quizzes: practice only, a graded test is refused.
-
-**Your calendar by voice.** "Kal 5 baje dentist ka appointment calendar me daal do", "parso subah saade 10 baje Riya ke saath meeting", "calendar me agle Monday dikhao". Arvox opens the entry already filled in, in Google Calendar, Outlook on the web or your calendar app, shows it to you on a card, and presses Save only after your yes. It can also change the time of an entry, fill in a meeting's details, add a task and pick the time slot you said on a booking page, and it asks before every Save or Book.
-
-**It knows your PC, if you allow it.** Arvox can keep a read-only list of your apps, files, folders and downloads, so "resume kahan hai" or "kaunse apps install hain" are answered at once. It never opens, moves or deletes anything while it looks. Everything about it is in [Arvox knows your PC](#-arvox-knows-your-pc-if-you-allow-it).
-
-**Shopping, up to the last step.** "Boat earphones search karo", "4 star se upar aur 2000 se kam ka filter lagao", "pehle 3 products compare karo", "is product ki price, rating aur delivery batao", "pehla product cart me daalo", "quantity 3 kar do", "checkout tak le chalo, pincode 400078 aur city Mumbai bharo". Arvox searches, filters, compares, adds to the cart and fills the delivery address, and asks before it uses the address. It stops on the payment page and shows the total and the address: you check them and pay yourself. Arvox never presses Buy now, Pay or Place order.
-
-**Profiles and posts.** "Post likho: Arvox 0.14 aa gaya hai", "launch wali post edit karke likho: ...", "Riya Sharma ki profile kholo", "Acme Corp ka company page kholo", "Instagram pe reels kholo", "meri profile me headline Full stack developer bharo". Arvox writes the post, adds the photo you name, opens the page you asked for and fills in your details. It shows you everything, and presses Post, Save, Follow or Like only after your yes. It does one such action at a time and never anything in bulk, like following everyone, because sites block accounts for that.
-
-**It stays where you are.** "Search Riya" in WhatsApp searches WhatsApp, and "new tab" in Notepad opens a Notepad tab. The browser is used only when you name it, or Google, YouTube or a website.
-
-**Hands busy?** Turn on **Hey Arvox** in Preferences. Then say "Hey Arvox, open Chrome" or "Hey Arvox, kal milte hain". Two seconds after your last word it stops by itself. To stop sooner, click the button beside the waves, or press **Esc** to drop it. The key keeps working too.
-
-- **Cursor in a text box?** Arvox writes. A clear command like *"Chrome kholo"* still works.
-- **No text box?** Say what you want and it happens.
-- **It guessed wrong?** Start with *"Likho"* to always write, or with *"Arvox"* to always act.
+<details>
+<summary><b>All commands</b></summary>
+<br>
 
 | Say something like | And this happens |
 |---|---|
-| *"Chrome kholo"* | Any app in your Start menu opens, or comes to the front |
-| *"Notepad kholo aur likho kal milte hain"* | Notepad opens and Arvox types it |
-| *"YouTube par Kesariya chala do"* | Arvox finds the video and plays it |
-| *"YouTube par React search karo"* | YouTube shows the search results |
-| *"Mumbai ka weather search karo"* | Google opens with your search |
-| *"WhatsApp band karo"*, *"VS Code bada karo"* | Closes, minimizes or maximizes any app |
-| *"Doosri Chrome window kholo"* | Switches between open windows |
-| *"Naya tab"*, *"agla tab"*, *"bookmark karo"* | Works the tabs in your browser |
-| *"Scroll down"* | Scrolls the page. Also up, top and bottom |
-| *"Ad skip karo"* | Waits for the skip button and presses it |
-| *"Subscribe pe click karo"* | Presses any button, link or menu you can see, in any app |
-| *"Search box me laptop likho"* | Clicks into a box and types |
-| *"Show numbers"*, then *"12"* | Puts a number on everything, for things without a name |
-| *"Pause karo"*, *"mute"*, *"volume kam karo"* | Controls what is playing |
-| *"Back jao"*, *"refresh karo"* | Moves around in the browser |
+| *"Chrome kholo"*, *"WhatsApp band karo"* | Opens, closes, minimizes or maximizes any app. An app already open comes to the front |
+| *"Naya tab"*, *"scroll down"*, *"back jao"* | Works the browser |
+| *"Ad skip karo"*, *"pause"*, *"volume kam karo"* | Controls what is playing |
+| *"Subscribe pe click karo"*, *"show numbers"* | Presses anything you can see |
+| *"Fill this form with my name Atharv"* | Fills it and shows you before sending |
+| *"Make notes of this page"* | Saves notes in Documents, Arvox Notes |
+| *"Dark mode kahan hai"* | Circles it on the screen |
+| *"Excel me chart kaise banate hain"* | Guides you step by step |
+| *"Invoice ko Documents me daal do"*, *"Downloads organize karo"* | Moves, copies, renames, sorts. *"Undo karo"* puts it back |
+| *"Riya Sharma ki profile kholo"* | Opens a profile or company page |
+| *"Pehle 3 products compare karo"* | Compares price, rating and delivery |
+| *"No, the light one"*, *"wait"*, *"next step"* | Changes course while it works |
 
-**Ask about your screen**
+**Live mode:** turn it on in Commands, then keep talking, each thing is done at once. Say "bas" to stop.
+**Hey Arvox:** turn it on in Preferences and talk without the key.
 
-| Say something like | And this happens |
-|---|---|
-| *"Ye page samjhao"*, *"is error ka matlab kya hai"* | A small card explains it, and the lines it used are marked |
-| *"Aaj ka schedule kya hai"*, *"mera order kab aayega"* | Finds it in the window in front of you |
-| *"Ye button kya karta hai"* | Explains what is under your mouse |
-| *"Dark mode kahan hai"* | Draws a circle around it. If it is hidden, Arvox shows the way |
-| *"Excel me chart kaise banate hain"* | Guides you one step at a time. Do the step, and the next one comes |
-| *"Submit button pe note likho check this first"*, *"is pe arrow lagao"* | Draws on your screen. *"Saare marks hatao"* or **Esc** clears it |
+</details>
 
-Here Arvox only points and explains. It presses nothing.
-
-**And your files**
-
-| Say something like | And this happens |
-|---|---|
-| *"Mera resume kholo"*, *"latest PDF kholo"* | Finds the file by name and opens it. If several fit, say the number |
-| *"IoT ke notes dhoondho"* | Shows where they are |
-| *"Desktop pe New Projects naam ka folder banao"* | Makes the folder |
-| *"Is file ka naam Data Science Unit 1 kar do"* | Renames the selected file |
-| *"Invoice ko Documents me daal do"* | Moves it. *"Copy karo"* makes a copy |
-| *"Downloads organize karo"* | Sorts loose files into folders by type, date or subject |
-| *"Saare screenshots select karo"*, *"date se sort karo"* | Works in the open folder |
-| *"Next file"* | Opens the next one in the same folder |
-| *"Ye file delete karo"* | Asks first, then uses the Recycle Bin |
-| *"Undo karo"* | Puts back the last move, rename, copy or new folder |
-
-This works only in Desktop, Documents, Downloads, Pictures, Music and Videos, and in folders you add in **Commands**. Nothing is ever overwritten, and programs are never started from a file.
-
-You can ask for several things in one go. Press **Esc** to stop.
-
-**Already on YouTube?** Just say a name, like *"CarryMinati"*. It plays in the same tab. Say *"new tab mein"* when you want a new one.
-
-Before it presses a button like Send, Post or Delete, Arvox asks, and waits for your *"yes"*. It never presses pay or buy buttons, and never uses password boxes. Closing an app is like pressing its X, so it still asks you to save.
-
-<img src="assets/commands.png" width="420" alt="The Commands page with its shortcut and examples">
-
-## 🧠 Arvox knows your PC, if you allow it
-
-This is off until you say yes. The installer asks once, and you can switch it on or off any time in **Commands > Learn my PC**, or by voice: "computer scan karo" and "scan band karo".
-
-<p align="center"><img src="assets/memory-ready.png" width="424" alt="A card from Arvox: Arvox knows your PC now. Arvox learned your PC in 41 seconds: 212 apps, 38,406 files in 4,120 folders."></p>
-<p align="center"><sub>The card after the first scan. The numbers here are an example: yours show what Arvox found on your PC.</sub></p>
-
-**What it learns**
-
-- **Apps:** from the Start menu, the list of installed programs in Windows, and Store apps. For each app it also notes the program and settings files in its install folder (names only), its data folder, and which app opens which kind of file.
-- **Files and folders:** your own folders (Desktop, Documents, Downloads and the rest of your user folder) and every other fixed drive. System folders, the Recycle Bin, app data and code folders like `node_modules` are skipped.
-- **Drives:** every drive, including USB drives and hidden partitions, with their size and free space.
-- **Downloads:** the download folders of your browsers, while a file is still arriving, when it is done, and when you install it.
-- **Only if you allow them:** browser bookmarks (names and addresses), and browser history from the last 90 days (titles and addresses). Each has its own switch.
-
-**It only reads.** Arvox never opens, runs, moves, renames or deletes a file while it learns, and it reads Windows settings without changing them. It never reads passwords, cookies or what is inside your files, only their names, sizes and dates.
-
-**It keeps up by itself.** Arvox watches your folders, so a new, renamed, moved or deleted file is known within seconds. Only the folders that changed are looked at again, the app list is refreshed every 10 minutes, and everything is checked once more every 15 minutes.
-
-**It checks new downloads.**
-
-<p align="center"><img src="assets/download-warning.png" width="424" alt="A card from Arvox: Careful with a download. Careful with invoice.pdf.exe: it hides a program behind a document name; it is not signed by its maker."></p>
-<p align="center"><sub>A warning card, with an example file name.</sub></p>
-
-- While a file is still downloading, it warns about a program hidden behind a document name, like `invoice.pdf.exe`.
-- When it is done, it checks for a program pretending to be a document, a missing or broken signature from its maker, and asks Windows Security to scan it without removing anything. It also notes which site the file came from.
-- A risky file is only flagged. Arvox never deletes it. Say "invoice.pdf.exe ko sandbox me check karo" and, after your yes, it opens in Windows Sandbox with the internet off, if Windows Sandbox is turned on in your Windows.
-- This is a second look, not an antivirus. Keep Windows Security on.
-
-**Ask it things**
-
-| Say something like | And this happens |
-|---|---|
-| *"Resume kahan hai"* | Shows where it is. Every path is checked on disk first, and old records are dropped |
-| *"Kal ki PDFs dikhao"*, *"is hafte ki badi videos"* | Finds files by day, week or month, by type, place or size |
-| *"Kaunse apps install hain"*, *"naye downloads dikhao"* | Lists apps or recent downloads |
-| *"PDF kis app se khulti hai"* | Says which app opens that kind of file |
-| *"Chrome ka data kahan hai"* | Shows the app's data folder |
-| *"Drives dikhao"* | Lists drives and partitions with free space |
-| *"Aaj kya kya kiya"* | Lists what Arvox did for you today |
-| *"History me React dhoondo"* | Searches browser history, only if you allowed it |
-
-If plain words find nothing, the AI helps turn your sentence into a search. It only searches: it never adds results of its own.
-
-**Your memory**
-
-- It is one file on your PC, in `%LOCALAPPDATA%\Arvox\memory`. It is never sent anywhere.
-- It stays across updates. Before Arvox changes how it is stored, it makes a copy, it keeps a daily backup, and if the file is ever damaged, Arvox sets it aside and starts a new one.
-- When you uninstall, Arvox asks whether to keep it.
-- It is deleted only when you say so: "memory delete karo" shows what will go, and deletes it after your yes.
-- **Memory limit:** 500 MB to start. Choose 250 MB to 2000 MB in **Commands**. Near the limit, Arvox tells you and offers to compress it. "Memory compress karo" packs old activity, checks that nothing was lost, and asks first. "Memory kitni hai" shows the size.
-
-## ✨ Pick your style
+<details>
+<summary><b>Pick your style</b></summary>
+<br>
 
 You say: *"umm bro I can't come tomorrow, not feeling well"*
 
-| Style | What Arvox writes | Best for |
-|---|---|---|
-| **Chill** | bro i can't come tomorrow, not feeling well | Chats |
-| **Clean** | Bro, I can't come tomorrow. Not feeling well. | Everyday writing |
-| **Boss** | I won't be able to come tomorrow, as I'm not feeling well. | Email and work |
+| Style | Arvox writes |
+|---|---|
+| **Chill** | bro i can't come tomorrow, not feeling well |
+| **Clean** | Bro, I can't come tomorrow. Not feeling well. |
+| **Boss** | I won't be able to come tomorrow, as I'm not feeling well. |
 
-Boss always writes English, so you can speak Hinglish and send a polished English email.
+Hinglish and English. Hinglish is always in English letters.
 
-**Languages:** Hinglish and English for now. Hinglish is always written in English letters, like *"kal milte hain"*.
+</details>
+
+## 🧠 Arvox knows your PC, if you allow it
+
+| | |
+|---|---|
+| **Off until you say yes** | The installer asks once. Switch it in **Commands > Learn my PC**, or say "computer scan karo" |
+| **Read only** | Never opens, moves or deletes anything. Never reads passwords, cookies or what is inside files |
+| **Always up to date** | Knows a new, moved or deleted file within seconds |
+| **Checks downloads** | Warns about hidden programs and unsigned files, asks Windows Security. Never deletes |
+| **Your memory** | One file on your PC. Stays through updates. Deleted only when you say "memory delete karo". 500 MB limit to start |
 
 <details>
-<summary><b>Make it yours: shortcut, language and your own words</b></summary>
+<summary><b>What it learns, and what you can ask</b></summary>
 <br>
 
-Open **Preferences** to:
+**Learns:** apps (Start menu, installed programs, Store apps, their data folders and which app opens which file), files and folders in your user folder and other fixed drives, all drives and partitions, downloads from every browser. Bookmarks and browser history (last 90 days) only if you switch them on.
 
-- **Pick a shortcut.** Choose a suggestion, or press **Change** and make your own. It is always two keys: Ctrl or Shift, then almost any other key, like `Ctrl + D` or `Shift + F8`.
-- **Choose Hinglish or English.**
-- **Add custom words**, like names Arvox should spell correctly.
+| Ask | Answer |
+|---|---|
+| *"Kal ki PDFs dikhao"*, *"is hafte ki badi videos"* | Files by day, type, place or size |
+| *"PDF kis app se khulti hai"* | The app for that file type |
+| *"Chrome ka data kahan hai"* | The app's data folder |
+| *"Drives dikhao"* | Drives with free space |
+| *"Aaj kya kya kiya"* | What Arvox did today |
+| *"Invoice.pdf.exe ko sandbox me check karo"* | Opens it in Windows Sandbox, internet off, after your yes |
+| *"Memory compress karo"*, *"memory kitni hai"* | Packs old activity, or shows the size |
 
-<img src="assets/preferences.png" width="420" alt="The Preferences page with shortcut, language, style and switches">
+It is a second look, not an antivirus. Keep Windows Security on.
 
 </details>
 
 ## 🛟 If something goes wrong
+
+<details>
+<summary><b>Quick fixes</b></summary>
+<br>
 
 | You see | Do this |
 |---|---|
@@ -305,9 +189,9 @@ Open **Preferences** to:
 | **Not cleaned** | The cleanup step failed, so you got your exact words instead of losing them |
 | The first word is missing | Wait for the bars to appear before you speak |
 
-**What should be free next?** Tell me in **About** inside Arvox, or write to [atharvgupta790@gmail.com](mailto:atharvgupta790@gmail.com).
+</details>
 
-Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and tell me what happened. I read them.
+Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) or write to [atharvgupta790@gmail.com](mailto:atharvgupta790@gmail.com).
 
 ## 🔒 Your privacy
 
@@ -320,37 +204,25 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) and 
 - **Files:** Arvox looks up file names on your PC. It never reads or sends what is inside them. Only when you sort a folder *by subject*, the file names in it go to your AI provider.
 - A suggestion you send from **About** opens in your own email app, so you see it before it goes.
 
-## 🔐 How updates stay safe
+## 🔐 Updates
 
-- Every update is **signed** with a private key that never leaves my PC. Arvox checks that signature with the public key built into it, and then checks the installer's fingerprint (SHA-256). An update that is unsigned or changed in any way is refused, even if someone took over this GitHub account. This protection is in Arvox 0.18.2 and later.
-- On every change, GitHub checks that the update is signed, CodeQL scans the code, and Dependabot watches the libraries Arvox uses.
-- Your keys, settings, voice and memory stay through every update.
+A small popup appears when a new version is out: click **Update now**. Keys, settings, voice and memory stay. Every update is **signed**, and Arvox refuses one that is unsigned or changed (0.18.2 and later).
 
-## 🔄 Update or remove
+**Remove:** Windows Settings > Apps > Arvox > Uninstall. It asks whether to keep what Arvox learned about your PC.
 
-**Update:** when a new version is ready, a small popup appears above the pill. Click **Update now**, and Arvox does the rest. Your keys and settings stay. Busy? Click **Later**, and it asks again the next day. You can also check yourself, or turn the popups off, in **Preferences > Update notifications**.
+<details>
+<summary><b>How Arvox is built</b></summary>
+<br>
 
-**Remove:** open Windows Settings, then Apps, find Arvox and choose Uninstall. It deletes the app, your settings and your saved keys. It asks whether to keep what Arvox learned about your PC, in case you install it again.
+Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation to read and press buttons, SQLite for PC memory, a small ONNX model for "only my voice", an NSIS installer. Plain rules first, the AI only as backup, and every important step checked before it says "done". Full design: [How Arvox works](docs/SYSTEM_DESIGN.md).
 
-## 🧱 How Arvox is built
-
-Arvox is a desktop app in Python 3.12 and Qt (PySide6), shipped with its own private Python, so nothing else needs to be installed.
-
-| Part | What it does |
-|---|---|
-| **Understanding** (`commands.py`, `wishes.py`, `engine.py`) | Turns what you said into steps. Plain rules come first and the AI is used only when they do not know the answer. Every step gets a risk level, and anything that sends, posts, deletes or pays needs your yes or is never done |
-| **Hands** (`auto.py`, `look.py`, `screen.py`, `hands.py`) | Reads buttons and text through Windows UI Automation, presses and types, and checks that each step really happened before saying "done". If it cannot prove it, it says "unsure" |
-| **AI** (`ai.py`) | Your keys, one provider after another, with fast handover when one fails or is slow |
-| **Voice** (`mic.py`, `wake.py`, `who.py`) | The mic, "Hey Arvox" heard on your PC, and the optional check that it is your voice (a small ONNX model) |
-| **PC memory** (`index.py`) | Discovery, download checks and search, kept in SQLite on your PC |
-| **Updates** (`update.py`, `signing.py`) | Signed updates from this repository |
-| **Installer** (`build/`) | An NSIS installer for your account only, built on Linux |
-
-The full design is in [How Arvox works](docs/SYSTEM_DESIGN.md).
+</details>
 
 ## 📋 Version history
 
-Arvox is built in small steps. Everything below is in the app now. What is not listed here is not built yet. The full list, newest first, is in [CHANGELOG.md](CHANGELOG.md).
+<details>
+<summary><b>All 39 versions, from 0.3.0 to today</b></summary>
+<br>
 
 | Version | Highlights |
 |---|---|
@@ -392,9 +264,10 @@ Arvox is built in small steps. Everything below is in the app now. What is not l
 | **0.18.2** | Changes in your folders are known within seconds; Warns about a risky download while it is still arriving |
 | **0.18.3** | A shorter window with less empty space; Each page is only as tall as it needs to be |
 | **0.18.4** | Memory cards no longer say they read the screen; A new README with every feature and version |
+| **0.18.5** | Long answers come in pages, with Next and Previous; Cards always fit on the screen, never below it |
 
 <details>
-<summary><b>Every change in every version, oldest first</b></summary>
+<summary><b>Every change in every version</b></summary>
 
 #### 0.3.0
 - One-file installer, NVIDIA and Google AI Studio, automatic model fallback
@@ -688,7 +561,16 @@ Arvox is built in small steps. Everything below is in the app now. What is not l
 - A new README with every feature and version
 - New screenshots of the Commands and Preferences pages
 
+#### 0.18.5
+- Long answers come in pages, with Next and Previous
+- Cards always fit on the screen, never below it
+- "Kaunse apps install hain": every app, A to Z
+
 </details>
+
+</details>
+
+Full list, newest first: [CHANGELOG.md](CHANGELOG.md)
 
 ## 🧡 A note from me
 

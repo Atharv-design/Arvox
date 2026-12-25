@@ -1002,9 +1002,9 @@ def index_step(what, notes, ai=(None, [])):
         notes is None or notes.append("Windows Sandbox opened, internet off, file read only"); return
     if act in ("bookmarks_on", "bookmarks_off"): ON_INDEX("bookmarks" if act == "bookmarks_on" else "no bookmarks"); notes is None or notes.append("Bookmarks: names and addresses only" if act == "bookmarks_on" else "Bookmarks forgotten"); return
     if act == "apps":
-        rows = m.q("SELECT name, location, version FROM apps WHERE gone IS NULL AND source != 'start' ORDER BY seen DESC, name LIMIT 25") or m.q("SELECT name, location, version FROM apps WHERE gone IS NULL ORDER BY name LIMIT 25")
-        total = m.q("SELECT COUNT(DISTINCT name) FROM apps WHERE gone IS NULL")[0][0]
-        raise guide.Show(card="\n".join(f"- {n}" + (f" {v}" if v else "") + (f": {l}" if l else "") for n, l, v in rows) + f"\n\n{total} apps in all.", title="Apps on this PC")
+        rows = m.q("SELECT MIN(name), MAX(version) FROM apps WHERE gone IS NULL GROUP BY lower(name) ORDER BY lower(name)")        # every app once, A to Z; long lists are shown in pages
+        if not rows: raise guide.Show(card="No apps are known yet. Arvox is still learning your PC.", title="Apps on this PC")
+        raise guide.Show(card=f"{len(rows)} apps on this PC, A to Z:\n" + "\n".join(f"- {n}" + (f" {v}" if v else "") for n, v in rows), title="Apps on this PC")
     if act == "downloads":
         rows = m.q("SELECT name, state, verdict, reasons, origin, app FROM downloads ORDER BY COALESCE(done, seen) DESC LIMIT 10")
         if not rows: raise Problem("No downloads seen yet", "bad")
