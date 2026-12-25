@@ -157,8 +157,9 @@ Section
   WriteRegStr HKCU "${UN}" UninstallString '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UN}" NoModify 1
   WriteRegDWORD HKCU "${UN}" NoRepair 1
-  ${IfNot} ${FileExists} "$LOCALAPPDATA\Arvox\settings.json"          ; only on a first install, never on an update
+  ${IfNot} ${FileExists} "$LOCALAPPDATA\Arvox\learn-decided"          ; asked until the user has answered once, on an install or an update
   ${AndIfNot} ${FileExists} "$LOCALAPPDATA\Arvox\learn.txt"
+  ${AndIfNot} ${Silent}
     CreateDirectory "$LOCALAPPDATA\Arvox"
     MessageBox MB_YESNO|MB_ICONQUESTION "Let Arvox learn your apps, files and downloads?$\r$\n$\r$\nIt only reads: it never opens, moves or deletes anything while it looks, never reads passwords or browser history, and keeps everything on this PC.$\r$\nYou can change this any time in Arvox Preferences." /SD IDNO IDYES learn_yes
     FileOpen $0 "$LOCALAPPDATA\Arvox\learn.txt" w

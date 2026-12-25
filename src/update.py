@@ -3,6 +3,7 @@
 """Updates straight from the main branch on GitHub: pushing a new Arvox-Setup.exe and update.json is all it takes.
 Settings and keys live outside the app folder, so they always stay."""
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -37,6 +38,9 @@ def newest_push():
     return found.group(1) if found else "main"
 
 
+from signing import signed                      # update.json must carry the developer's signature
+
+
 def check():
     """The newest version as a dict, or None when this one is already the newest."""
     try:
@@ -48,6 +52,7 @@ def check():
     if r.status_code != 200: raise UpdateError("GitHub is busy, try later")
     try:
         new = r.json(); version, digest, size = str(new["version"]), str(new["sha256"]), int(new["size"])
+        if not signed(new): raise UpdateError("This update is not signed by Arvox, so it was not taken")          # GitHub alone is never trusted
         news = [str(x)[:57] for x in new.get("news") or []][:3]
     except (ValueError, KeyError, TypeError, AttributeError):
         raise UpdateError("GitHub is busy, try later")

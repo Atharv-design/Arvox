@@ -1,5 +1,16 @@
 # What's new in Arvox
 
+## 0.18.2
+- Changes in your folders are known within seconds
+- Warns about a risky download while it is still arriving
+- "Sandbox me check karo": opens a file in Windows Sandbox
+- Drives and hidden partitions; apps' programs and settings
+- "Aaj kya kya kiya", and browser history if you allow it
+- If plain words find nothing, the AI helps search
+- Passwords and cookies are never read
+- Updates are signed: a changed or unsigned one is refused
+- Learn my PC now shows its progress and what it found
+
 ## 0.18.1
 - Finds files by date, type and place: "kal wali pdf"
 - Knows which app opens a file, and where apps keep data

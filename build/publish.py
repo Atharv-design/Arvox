@@ -16,5 +16,11 @@ if max(map(len, news)) > 57: raise SystemExit("The first three lines in CHANGELO
 exe = os.path.join(TOP, "Arvox-Setup.exe")
 shutil.copyfile(os.path.join(TOP, "build", "work", "Arvox-Setup.exe"), exe)
 data = open(exe, "rb").read()
+info = {"version": version, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "news": news}
+key = next((k for k in (os.environ.get("ARVOX_SIGN_KEY", ""), os.path.join(TOP, "private", "update-signing-key.pem"), os.path.expanduser("~/keys/arvox-update.pem"), "/home/claude/keys/arvox-update.pem") if k and os.path.isfile(k)), "")
+if not key: raise SystemExit("No update signing key: an unsigned update would be refused by every Arvox, so nothing was published")
+import subprocess
+canon = json.dumps(info, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+info["sig"] = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key], input=canon, capture_output=True, check=True).stdout.hex()
 with open(os.path.join(TOP, "update.json"), "w", encoding="utf-8", newline="\n") as f:
-    json.dump({"version": version, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "news": news}, f, indent=1)
+    json.dump(info, f, indent=1)

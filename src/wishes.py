@@ -105,6 +105,14 @@ def index_wish(t, raw):
     if m: return [("index", ("assoc", m.group("x")), 0)]
     m = re.fullmatch(r"(?P<x>.+?) (?:ka|ki|ke) (?:data|settings files?|config) (?:kahan|kaha|folder)(?: hai| he| h)?\W*", t)
     if m and not re.search(r"\b(page|site|website)\b", m.group("x")): return [("index", ("appdata", m.group("x").strip()), 0)]
+    if re.search(r"\b(partitions?|drives?|disks?)\b", t) and re.search(r"\b(dikhao|batao|list|kitni|kaunsi|konsi|kya kya|show|space)\b", t) and not re.search(r"\b(google drive|kholo|open|format)\b", t): return [("index", ("volumes", ""), 0)]
+    if re.search(r"\b(aaj|is hafte|today|this week)?\s*(kya kya kiya|kya kiya|task history|kaam ki history|what did you do)\b", t) and re.search(r"\b(kiya|history|did)\b", t): return [("index", ("tasks", t), 0)]
+    if re.search(r"\bhistory\b", t) and re.search(r"\b(seekho|seekh lo|yaad rakho|allow|on karo)\b", t) and not re.search(r"\b(mat|band|nahi|forget|bhool)\b", t): return [("index", ("history_on", ""), 0)]
+    if re.search(r"\bhistory\b", t) and re.search(r"\b(mat seekho|band karo|bhool jao|forget|delete|off karo)\b", t): return [("index", ("history_off", ""), 0)]
+    m = re.fullmatch(r"(?:browser )?history (?:me|mein) (?P<x>.+?) (?:dhoondh?\w*|dhundh?\w*|search karo|find karo|dikhao)\W*|(?P<y>.*?\b(?:kal|aaj|is hafte)\b.*?) (?:kaunsi|konsi|kaun si|kon si) (?:site|website|page) (?:dekhi|kholi|khola|dekha) thi\W*", t)
+    if m: return [("index", ("history", (m.group("x") or m.group("y") or "").strip()), 0)]
+    m = re.fullmatch(r"(?P<x>.+?) (?:ko |file ko )?sandbox (?:me|mein) (?:check karo|kholo|chalao|test karo|dekho)\W*", t)
+    if m: return [("index", ("sandbox", re.sub(r"^(?:is|ye|yeh|this) ", "", m.group("x")).strip()), 0)]
     if re.search(r"\bbookmarks?\b", t) and re.search(r"\b(seekho|seekh lo|yaad rakho|allow|index|scan)\b", t) and not re.search(r"\b(mat|band|nahi|forget|bhool)\b", t): return [("index", ("bookmarks_on", ""), 0)]
     if re.search(r"\bbookmarks?\b", t) and re.search(r"\b(mat seekho|band karo|bhool jao|forget|nahi)\b", t): return [("index", ("bookmarks_off", ""), 0)]
     when = r"\b(aaj|kal|yesterday|today|is hafte|pichle hafte|this week|last week|is mahine|pichle mahine|this month|last month|is saal|this year)\b"

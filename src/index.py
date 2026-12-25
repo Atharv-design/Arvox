@@ -15,7 +15,7 @@ import threading
 import time
 import zlib
 
-SCHEMA = 3
+SCHEMA = 4
 LIMIT_MB = 500
 FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "Arvox", "memory")
 SKIP = {"node_modules", ".git", "__pycache__", "$recycle.bin", "system volume information", "windows", "winsxs", "$windows.~bt", "$windows.~ws", "recovery",
@@ -81,6 +81,12 @@ class Memory:
             CREATE TABLE IF NOT EXISTS appdata (path TEXT PRIMARY KEY, app TEXT, place TEXT, seen REAL);
             CREATE TABLE IF NOT EXISTS assoc (ext TEXT PRIMARY KEY, progid TEXT, command TEXT, app TEXT, seen REAL);
             CREATE TABLE IF NOT EXISTS bookmarks (url TEXT, name TEXT, browser TEXT, folder TEXT, seen REAL, PRIMARY KEY (url, browser));""")
+        if have < 4:
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS appfiles (path TEXT PRIMARY KEY, app TEXT, kind TEXT, size INTEGER, mtime REAL, seen REAL);
+            CREATE TABLE IF NOT EXISTS volumes (id TEXT PRIMARY KEY, letters TEXT, label TEXT, fs TEXT, total INTEGER, free INTEGER, seen REAL);
+            CREATE TABLE IF NOT EXISTS history (url TEXT, title TEXT, browser TEXT, visited REAL, PRIMARY KEY (url, browser));
+            CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, kind TEXT, intent TEXT, note TEXT, result TEXT);""")
         db.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?)", (str(SCHEMA),)); db.commit()
 
     def q(self, sql, args=()):
@@ -103,7 +109,7 @@ class Memory:
     def size_mb(self):
         return sum(os.path.getsize(os.path.join(self.folder, f)) for f in os.listdir(self.folder) if f.startswith("arvox.db")) / 1048576
 
-    def counts(self): return {t: self.q(f"SELECT COUNT(*) FROM {t}")[0][0] for t in ("apps", "files", "dirs", "downloads", "events", "appdata", "assoc", "bookmarks")}
+    def counts(self): return {t: self.q(f"SELECT COUNT(*) FROM {t}")[0][0] for t in ("apps", "files", "dirs", "downloads", "events", "appdata", "assoc", "bookmarks", "appfiles", "volumes", "history", "tasks")}
 
     def compress(self, older_days=30):
         """Packs events older than a month into one compressed record and makes the file smaller. Nothing is lost: the counts are checked
@@ -119,7 +125,7 @@ class Memory:
             self.db.execute("VACUUM"); self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             ok = self.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         after = self.counts(); packed = sum(r for (r,) in self.q("SELECT rows FROM archive"))
-        same = all(after[t] == before[t] for t in ("apps", "files", "dirs", "downloads", "appdata", "assoc", "bookmarks")) and after["events"] + len(old) == before["events"]
+        same = all(after[t] == before[t] for t in ("apps", "files", "dirs", "downloads", "appdata", "assoc", "bookmarks", "appfiles", "volumes", "history", "tasks")) and after["events"] + len(old) == before["events"]
         return {"ok": ok and same, "packed": len(old), "before_mb": round(before_mb, 2), "after_mb": round(self.size_mb(), 2), "archived_total": packed}
 
     def savings(self):
@@ -127,6 +133,15 @@ class Memory:
         old = self.q("SELECT COALESCE(SUM(LENGTH(path) + LENGTH(detail) + 40), 0) FROM events WHERE at < ?", (time.time() - 30 * 86400,))[0][0]
         free = self.q("PRAGMA freelist_count")[0][0] * self.q("PRAGMA page_size")[0][0]
         return round((old * .8 + free) / 1048576, 2)
+
+    def task(self, kind, intent, note, result):
+        """What Arvox did, in its own short words (never what the user said), for "aaj kya kya kiya"."""
+        self.do("INSERT INTO tasks (at, kind, intent, note, result) VALUES (?,?,?,?,?)", (time.time(), kind, intent, (note or "")[:120], result))
+
+    def preferences(self, cfg):
+        """A copy of the user's choices in memory, so they travel with it. Keys are never in it: they live in Windows' own vault."""
+        keep = {k: v for k, v in cfg.items() if isinstance(v, (str, int, float, bool, list)) and not re.search(r"(^|_)(key|keys|token|secret|password)s?$", k.lower())}
+        self.do("INSERT OR REPLACE INTO meta VALUES ('preferences', ?)", (json.dumps(keep, ensure_ascii=False)[:20000],))
 
     def forget(self):
         """Deletes the memory and its backups. Only ever called after the user said yes."""
@@ -330,6 +345,128 @@ class Discovery:
         return len(rows)
 
 
+def program_files(memory, depth=2, cap=20000):
+    """The programs in each app's own install folder, and the settings files in its install and data folders: names and places only, never what is inside."""
+    places = [(l, n) for n, l in memory.q("SELECT name, location FROM apps WHERE gone IS NULL AND location != ''") if os.path.isdir(l)]
+    places += [(p, a) for p, a in memory.q("SELECT path, app FROM appdata") if os.path.isdir(p)]
+    rows, now = [], time.time()
+    for base, app in places:
+        stack = [(base, 0)]
+        while stack and len(rows) < cap:
+            here, deep = stack.pop()
+            try: entries = list(os.scandir(here))
+            except OSError: continue
+            for e in entries:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        if deep < depth and e.name.lower() not in SKIP: stack.append((e.path, deep + 1))
+                        continue
+                    ext = os.path.splitext(e.name)[1].lower()
+                    kind = "program" if ext == ".exe" and deep <= 1 else "settings" if ext in CONFIG else ""
+                    if kind:
+                        s = e.stat(follow_symlinks=False)
+                        if s.st_size < 5 * 1048576: rows.append((e.path, app, kind, s.st_size, s.st_mtime, now))
+                except OSError: continue
+    memory.do("DELETE FROM appfiles"); memory.do("INSERT OR REPLACE INTO appfiles VALUES (?,?,?,?,?,?)", rows, many=True)
+    return len(rows)
+
+
+def history(memory, days=90):
+    """Browser history of Chrome, Edge, Brave and Firefox: page titles, addresses and times of the last 90 days, only when the user allowed it.
+    A copy of each history file is read, so the browser is never disturbed. Passwords, cookies and form data are never read."""
+    import tempfile
+    local, roaming = os.environ.get("LOCALAPPDATA", ""), os.environ.get("APPDATA", ""); rows = []; since = time.time() - days * 86400
+    sources = [(b, os.path.join(local, *parts, "User Data", "Default", "History"), "chromium") for b, parts in (("Chrome", ("Google", "Chrome")), ("Edge", ("Microsoft", "Edge")), ("Brave", ("BraveSoftware", "Brave-Browser")))]
+    try: sources += [("Firefox", os.path.join(p.path, "places.sqlite"), "firefox") for p in os.scandir(os.path.join(roaming, "Mozilla", "Firefox", "Profiles"))]
+    except OSError: pass
+    for browser, path, kind in sources:
+        if not os.path.exists(path): continue
+        tmp = os.path.join(tempfile.gettempdir(), f"arvox-history-{os.getpid()}.db")
+        try:
+            shutil.copy2(path, tmp); db = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
+            if kind == "chromium":
+                got = db.execute("SELECT url, title, last_visit_time / 1000000.0 - 11644473600 FROM urls WHERE last_visit_time / 1000000.0 - 11644473600 > ? ORDER BY last_visit_time DESC LIMIT 5000", (since,)).fetchall()
+            else:
+                got = db.execute("SELECT url, title, last_visit_date / 1000000.0 FROM moz_places WHERE last_visit_date / 1000000.0 > ? ORDER BY last_visit_date DESC LIMIT 5000", (since,)).fetchall()
+            db.close(); rows += [(u, t or "", browser, v) for u, t, v in got if str(u).startswith(("http://", "https://"))]
+        except (OSError, sqlite3.DatabaseError): pass
+        finally:
+            try: os.remove(tmp)
+            except OSError: pass
+    memory.do("DELETE FROM history"); memory.do("INSERT OR REPLACE INTO history VALUES (?,?,?,?)", rows, many=True)
+    return len(rows)
+
+
+def find_history(memory, words, limit=8):
+    """Pages from the history that match the words (and "kal", "aaj"), newest first."""
+    t = clean(words); args, sql = [], ["1"]
+    midnight = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+    if re.search(r"\b(aaj|today)\b", t): sql.append("visited >= ?"); args.append(midnight)
+    elif re.search(r"\b(kal|yesterday)\b", t): sql.append("visited >= ? AND visited < ?"); args += [midnight - 86400, midnight]
+    elif re.search(r"\b(is hafte|this week)\b", t): sql.append("visited > ?"); args.append(time.time() - 7 * 86400)
+    for w in [w for w in t.split() if len(w) > 2 and w not in {"history", "kal", "aaj", "today", "yesterday", "dekhi", "dekha", "thi", "tha", "kaunsi", "konsi", "site", "page", "wali", "wala", "dhoondo", "dhundo", "search", "find", "batao", "khola", "kholi", "maine", "open", "kiya", "ki", "hafte"}][:3]:
+        sql.append("(lower(title) LIKE ? OR lower(url) LIKE ?)"); args += [f"%{w}%", f"%{w}%"]
+    return memory.q(f"SELECT title, url, browser, visited FROM history WHERE {' AND '.join(sql)} ORDER BY visited DESC LIMIT ?", args + [limit])
+
+
+class Watcher:
+    """Windows tells Arvox at once when something changes in a watched folder (ReadDirectoryChangesW), so memory stays current between the
+    slow full checks. It only listens; it never opens a file."""
+    def __init__(self, folders, changed):
+        self.folders, self.changed, self.stop, self.handles = folders, changed, threading.Event(), []
+
+    def start(self):
+        if os.name != "nt": return False
+        for f in self.folders: threading.Thread(target=self.watch, args=(f,), daemon=True).start()
+        return True
+
+    def watch(self, root):
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = ctypes.c_void_p
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+        k.ReadDirectoryChangesW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p]
+        k.CancelIoEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p]; k.CloseHandle.argtypes = [ctypes.c_void_p]
+        h = k.CreateFileW(root, 0x0001, 0x7, None, 3, 0x02000000, None)                 # list the folder; share everything; open existing; folder
+        if not h or h == ctypes.c_void_p(-1).value: return
+        self.handles.append(h); buf = ctypes.create_string_buffer(65536); got = wintypes.DWORD()
+        try:
+            while not self.stop.is_set():
+                if not k.ReadDirectoryChangesW(h, buf, len(buf), True, 0x1 | 0x2 | 0x8 | 0x10, ctypes.byref(got), None, None): break
+                at, raw = 0, buf.raw[:got.value]
+                while raw and at < len(raw):
+                    nxt, action, size = int.from_bytes(raw[at:at + 4], "little"), int.from_bytes(raw[at + 4:at + 8], "little"), int.from_bytes(raw[at + 8:at + 12], "little")
+                    name = raw[at + 12:at + 12 + size].decode("utf-16-le", "ignore")
+                    self.changed(os.path.dirname(os.path.join(root, name)))
+                    if not nxt: break
+                    at += nxt
+        finally: k.CloseHandle(h)
+
+    def close(self):
+        self.stop.set()
+        try:
+            import ctypes
+            k = ctypes.WinDLL("kernel32"); k.CancelIoEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            for h in self.handles: k.CancelIoEx(h, None)
+        except (OSError, AttributeError): pass
+
+
+def sandbox(path):
+    """Opens Windows Sandbox with the file's folder shared read only and the network off, so the user can open the file there instead of on the PC.
+    Only when the user asks. Arvox does not run the file: the user does, inside the sandbox."""
+    if os.name != "nt": raise OSError("Windows Sandbox needs Windows")
+    exe = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "WindowsSandbox.exe")
+    if not os.path.exists(exe): raise FileNotFoundError("Windows Sandbox is not turned on here (it needs Windows Pro or Enterprise)")
+    import tempfile
+    from xml.sax.saxutils import escape
+    wsb = os.path.join(tempfile.gettempdir(), "arvox-check.wsb")
+    with open(wsb, "w", encoding="utf-8") as f:
+        f.write(f"<Configuration><Networking>Disable</Networking><MappedFolders><MappedFolder><HostFolder>{escape(os.path.dirname(path))}</HostFolder>"
+                f"<SandboxFolder>C:\\Users\\WDAGUtilityAccount\\Desktop\\Check</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder></MappedFolders><ClipboardRedirection>Disable</ClipboardRedirection></Configuration>")
+    os.startfile(wsb); return wsb
+
+
 def download_folders():
     """The Downloads folder, and the folder each browser saves downloads in when the user changed it (one setting read, nothing else)."""
     out = [os.path.join(os.path.expanduser("~"), "Downloads")]; local, roaming = os.environ.get("LOCALAPPDATA", ""), os.environ.get("APPDATA", "")
@@ -352,6 +489,34 @@ def download_folders():
     return keep
 
 
+def volumes():
+    """Every volume of the PC, also those without a drive letter (recovery or system partitions): name, letters, size. Read only."""
+    if os.name != "nt": return []
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.FindFirstVolumeW.restype = ctypes.c_void_p; k.FindFirstVolumeW.argtypes = [wintypes.LPWSTR, wintypes.DWORD]
+    k.FindNextVolumeW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD]; k.FindVolumeClose.argtypes = [ctypes.c_void_p]
+    buf = ctypes.create_unicode_buffer(300); h = k.FindFirstVolumeW(buf, 300); out = []
+    if not h or h == ctypes.c_void_p(-1).value: return out
+    try:
+        while True:
+            vid = buf.value; names = ctypes.create_unicode_buffer(1024); got = wintypes.DWORD()
+            letters = []
+            if k.GetVolumePathNamesForVolumeNameW(vid, names, 1024, ctypes.byref(got)): letters = [x for x in names[:got.value].split("\0") if x]
+            label, fs = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261)
+            k.GetVolumeInformationW(vid, label, 261, None, None, None, fs, 261)
+            free, total = ctypes.c_ulonglong(), ctypes.c_ulonglong()
+            k.GetDiskFreeSpaceExW(vid, ctypes.byref(free), ctypes.byref(total), None)
+            out.append((vid, " ".join(letters), label.value, fs.value, total.value, free.value, time.time()))
+            if not k.FindNextVolumeW(h, buf, 300): break
+    finally: k.FindVolumeClose(h)
+    return out
+
+
+CONFIG = (".ini", ".json", ".cfg", ".conf", ".config", ".xml", ".yaml", ".yml", ".toml", ".settings", ".prefs", ".properties")
+
+
 def _value(winreg, key, name):
     try: return winreg.QueryValueEx(key, name)
     except OSError: return None
@@ -363,6 +528,7 @@ def check_file(path):
     scanner with remediation off (it only reports). Returns (verdict, reasons)."""
     name = os.path.basename(path).lower(); ext = os.path.splitext(name)[1]; reasons = []
     if re.search(r"\.(pdf|docx?|xlsx?|jpe?g|png|mp4|mp3|txt|zip)\.(exe|scr|bat|cmd|js|vbs|com|hta|ps1)$", name): reasons.append("it hides a program behind a document name")
+    if posing(path, name): reasons.append("it is a program pretending to be a document")
     if os.name == "nt" and ext in CHECKED:
         if ext in (".exe", ".msi", ".dll", ".ps1", ".msix", ".appx"):
             try:
@@ -381,6 +547,16 @@ def check_file(path):
     return ("flagged" if bad else "unsigned" if reasons else "clean"), reasons
 
 
+def posing(path, name=None):
+    """True when a file named like a document or a picture starts like a Windows program: the first two bytes are read, nothing else."""
+    name = (name or os.path.basename(path)).lower()
+    for p in PARTIAL: name = name[:-len(p)] if name.endswith(p) else name
+    if os.path.splitext(name)[1] not in KIND["document"] + KIND["image"] + KIND["video"] + KIND["audio"]: return False
+    try:
+        with open(path, "rb") as f: return f.read(2) == b"MZ"
+    except OSError: return False
+
+
 def origin(path):
     """The site a file came from, as Windows recorded it when it was downloaded."""
     try:
@@ -392,7 +568,7 @@ def origin(path):
 class Downloads:
     """Watches the Downloads folder: a file still arriving, a finished one (checked at once), and the app it installed."""
     def __init__(self, memory, folder=None, check=check_file, tell=lambda kind, words: None):
-        self.m = memory; self.folders = [folder] if folder else None; self.check = check; self.tell = tell; self.sizes = {}
+        self.m = memory; self.folders = [folder] if folder else None; self.check = check; self.tell = tell; self.sizes = {}; self.warned = set()
 
     def look(self):
         items = []
@@ -412,6 +588,8 @@ class Downloads:
             was = known.get(e.path)
             if state == "partial":
                 if not was: self.m.do("INSERT OR REPLACE INTO downloads VALUES (?,?,?,?,?,?,?,?,?,?)", (e.path, name, "partial", size, "", "", "", "", now, None))
+                early = self.early(e.path, name, size)                                         # while it is still arriving: what can be told already
+                if early: self.tell("flag", f"Careful, {name} is still downloading: {early}")
                 continue
             if was and was[1] in ("done", "installed"): continue
             verdict, reasons = self.check(e.path) if low.endswith(CHECKED) else ("clean", [])
@@ -421,6 +599,16 @@ class Downloads:
         for p, (s, st) in known.items():                                                       # a partial file that turned into the finished one
             if st == "partial" and not os.path.exists(p): self.m.do("DELETE FROM downloads WHERE path=? AND state='partial'", (p,))
         return done
+
+    def early(self, path, name, size):
+        """A warning while a file is still arriving: a program hidden behind a document name, or one whose first bytes show a program. Told once."""
+        if path in self.warned: return ""
+        low = name.lower()
+        for p in PARTIAL: low = low[:-len(p)] if low.endswith(p) else low
+        why = "it hides a program behind a document name" if re.search(r"\.(pdf|docx?|xlsx?|jpe?g|png|mp4|mp3|txt|zip)\.(exe|scr|bat|cmd|js|vbs|com|hta|ps1)$", low) else \
+              "it starts like a program but is named like a document" if size >= 2 and posing(path, name) else ""
+        if why: self.warned.add(path)
+        return why
 
     def link_installed(self, new_apps):
         """A new app soon after an installer finished downloading: the installer is marked as installed, with the app's name."""
@@ -453,6 +641,8 @@ def find(memory, words, limit=5):
         score = 1.0 if stem == " ".join(want) else .85 if all(w in stem.split() for w in want) else .6
         out.append((score + (.05 if kind == "app" else 0), kind, name, path))
     out += out_marks                                                                         # saved links: not files, so not checked on disk
+    for p, a, k in memory.q("SELECT path, app, kind FROM appfiles WHERE lower(app) LIKE ? OR lower(path) LIKE ? LIMIT 20", (like, "%" + like.strip("%") + "%")):
+        if os.path.exists(p) and p.lower() not in seen: seen.add(p.lower()); out.append((.75, k, f"{os.path.basename(p)} ({a or 'app'})", p))
     out.sort(key=lambda r: -r[0]); return out[:limit]
 
 
@@ -495,27 +685,64 @@ def find_context(memory, text, limit=8):
 # ---------------------------------------------------------------- the three together
 class Brain:
     """Starts discovery in the background when the user allowed it. Scanning only feeds memory; it never starts an action."""
-    def __init__(self, folder=FOLDER, tell=lambda kind, words: None, limit_mb=LIMIT_MB, roots_=None, bookmarks=False):
+    def __init__(self, folder=FOLDER, tell=lambda kind, words: None, limit_mb=LIMIT_MB, roots_=None, bookmarks=False, history=False):
         self.memory = Memory(folder); self.discovery = Discovery(self.memory, roots_); self.downloads = Downloads(self.memory, tell=tell)
-        self.tell, self.limit_mb, self.thread, self.state, self.use_bookmarks = tell, limit_mb, None, "idle", bookmarks
+        self.tell, self.limit_mb, self.thread, self.state, self.use_bookmarks, self.use_history = tell, limit_mb, None, "idle", bookmarks, history
+        self.dirty, self.watcher = set(), None
+
+    def touched(self, folder):
+        """A folder Windows said changed: looked at again within seconds, unless it is one Arvox leaves alone."""
+        base = next((r for r in self.discovery.roots + download_folders() if os.path.normcase(folder + os.sep).startswith(os.path.normcase(r.rstrip("\\/") + os.sep))), None)
+        if base is None: return                                                                   # outside the watched places
+        parts = {p.lower() for p in re.split(r"[\\/]", os.path.relpath(folder, base)) if p not in ("", ".")}
+        if parts & SKIP or "appdata" in parts or any(p.startswith(".") for p in parts): return
+        self.dirty.add(folder)
+
+    def refresh(self):
+        """The folders that changed, read again now: only those, never the whole PC."""
+        todo, self.dirty = self.dirty, set()
+        for d in todo:
+            if os.path.isdir(d):
+                stats = {"dirs": 0, "listed": 0, "new": 0, "gone": 0, "moved": 0}; self.discovery.gone_dirs, self.discovery.new_dirs = {}, []
+                try: mt = os.stat(d).st_mtime
+                except OSError: continue
+                children = self.discovery.list(d, stats)
+                self.memory.do("INSERT OR REPLACE INTO dirs VALUES (?,?,?,?)", (d, os.path.dirname(d), mt, time.time()))
+                for c in children:
+                    if not self.memory.q("SELECT 1 FROM dirs WHERE path=?", (c,)): self.discovery.walk(c, d, 6, stats)
+        return len(todo)
 
     def start(self):
         if self.thread and self.thread.is_alive(): return
         self.discovery.stop.clear(); self.thread = threading.Thread(target=self.loop, daemon=True); self.thread.start()
 
-    def stop(self): self.discovery.stop.set()
+    def stop(self):
+        self.discovery.stop.set()
+        if self.watcher: self.watcher.close()
 
     def loop(self):
-        last_full, last_apps, warned = 0, 0, False
+        last_full, last_apps, last_hist, warned, first = 0, 0, 0, False, True
+        try:
+            self.memory.do("INSERT OR REPLACE INTO volumes VALUES (?,?,?,?,?,?,?)", volumes(), many=True)
+            self.watcher = Watcher(self.discovery.roots + [f for f in download_folders() if f not in self.discovery.roots], self.touched); self.watcher.start()
+        except Exception: pass
         while not self.discovery.stop.is_set():
             try:
                 now = time.time()
                 if now - last_apps > 600:
                     self.downloads.link_installed(self.discovery.apps()["new"]); self.discovery.app_data(); self.discovery.associations(); last_apps = now
                     if self.use_bookmarks: self.discovery.bookmarks()
+                    program_files(self.memory)
+                    self.memory.do("INSERT OR REPLACE INTO volumes VALUES (?,?,?,?,?,?,?)", volumes(), many=True)
+                if self.use_history and now - last_hist > 1800: history(self.memory); last_hist = now
+                if self.dirty: self.refresh()
                 self.downloads.look()
                 if now - last_full > 900:
-                    self.state = "scanning"; self.discovery.scan(); self.state = "idle"; last_full = time.time()
+                    self.state = "scanning"; began = time.time(); self.discovery.scan(); self.state = "idle"; last_full = time.time()
+                    if first:
+                        first = False; s = self.summary()
+                        self.tell("ready", f"Arvox learned your PC in {time.time() - began:.0f} seconds: {s['apps']} apps, {s['files']:,} files in {s['folders']:,} folders. "
+                                           "Try: 'resume kahan hai', 'kaunse apps install hain', 'naye downloads dikhao'. It keeps up with changes by itself.")
                     self.memory.backup()
                     size = self.memory.size_mb()
                     if size > self.limit_mb * .9 and not warned:

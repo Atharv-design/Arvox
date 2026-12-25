@@ -56,7 +56,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -754,6 +754,8 @@ class Window(QWidget):
         row.addWidget(Switch(self.app.cfg.get("index", False), "Learn my PC", self.app.set_index)); c.box.addLayout(row)
         row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Bookmarks too (names and addresses only)", 13, 400)); row.addStretch()
         row.addWidget(Switch(self.app.cfg.get("index_bookmarks", False), "Bookmarks", lambda on: self.app.set_index("bookmarks" if on else "no bookmarks"))); c.box.addLayout(row)
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Browser history too (titles and addresses, 90 days)", 13, 400)); row.addStretch()
+        row.addWidget(Switch(self.app.cfg.get("index_history", False), "History", lambda on: self.app.set_index("history" if on else "no history"))); c.box.addLayout(row)
         row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Memory limit", 13, 400)); row.addStretch()
         self.limit = QComboBox(); self.limit.addItems(["250 MB", "500 MB", "1000 MB", "2000 MB"]); self.limit.setCurrentText(f"{int(self.app.cfg.get('memory_mb') or 500)} MB")
         self.limit.currentTextChanged.connect(lambda t: (self.app.put(memory_mb=int(t.split()[0])), self.app.brain and setattr(self.app.brain, "limit_mb", int(t.split()[0]))))
@@ -1363,13 +1365,19 @@ class Arvox:
             if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
         if self.cfg.pop("moved", False): self.put(); self.show("label", f"Your shortcut is now {self.cfg['hotkey']}", 8)
         self.brain = None; commands.ON_INDEX = lambda on: self.events.put(("call", lambda: self.set_index(on)))
+        decided = os.path.join(FOLDER, "learn-decided")                                            # the installer asks until this exists
+        if (self.cfg.get("index") or self.cfg.get("index_asked")) and not os.path.exists(decided):
+            try: open(decided, "w").close()
+            except OSError: pass
         learn = os.path.join(FOLDER, "learn.txt")                                                  # the answer given in the installer
         if os.path.exists(learn):
             try:
-                with open(learn, encoding="utf-8") as f: self.put(index=f.read().strip() == "yes", index_asked=True)
-                os.remove(learn)
+                with open(learn, encoding="utf-8") as f: yes = f.read().strip() == "yes"
+                self.put(index=yes, index_asked=True)
+                if yes: QTimer.singleShot(4000, lambda: self.set_index(True))                          # yes in the installer: learning starts right away
+                os.remove(learn); open(decided, "w").close()
             except OSError: pass
-        if self.cfg.get("index"): QTimer.singleShot(20000, lambda: self.set_index(True))            # learning starts after Arvox itself has settled
+        if self.cfg.get("index"): QTimer.singleShot(3000, lambda: self.set_index(True, quiet=True))      # learning goes on from where it was, quietly
         elif not self.cfg.get("index_asked"): QTimer.singleShot(90000, self.ask_index)           # well after start, so it never covers the update popup
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
         threading.Thread(target=lambda: (time.sleep(8), commands.store_apps(), files.shelf.warm()), daemon=True).start()
@@ -1387,7 +1395,11 @@ class Arvox:
             except OSError:
                 if self.server.fileno() < 0: return
 
-    def put(self, **kw): self.cfg.update(kw); save_config(self.cfg)
+    def put(self, **kw):
+        self.cfg.update(kw); save_config(self.cfg)
+        if getattr(self, "brain", None):
+            try: self.brain.memory.preferences(self.cfg)                                          # a copy of the choices travels with the memory
+            except Exception: pass
 
     def ask_index(self):
         """Asks once, before Arvox learns anything about the PC."""
@@ -1399,8 +1411,20 @@ class Arvox:
                          "- Read only: it never opens, moves or deletes anything while it looks\n- It stays on this PC, and updates keep it\n- Passwords and browser data are never read\n\n"
                          "Say 'computer scan karo' to allow it. You can stop it any time.")
 
-    def set_index(self, on):
+    def set_index(self, on, quiet=False):
         """Starts or stops learning about the PC. What it learned is kept either way, until the user deletes it."""
+        try: open(os.path.join(FOLDER, "learn-decided"), "w").close()
+        except OSError: pass
+        if on in ("history", "no history"):                                                         # history has its own yes too
+            self.put(index_history=on == "history")
+            if self.brain:
+                self.brain.use_history = on == "history"
+                if on == "history":
+                    import index
+                    threading.Thread(target=index.history, args=(self.brain.memory,), daemon=True).start()
+                else: self.brain.memory.do("DELETE FROM history")
+            if on == "history" and not self.cfg.get("index"): on = True
+            else: return
         if on in ("bookmarks", "no bookmarks"):                                                     # bookmarks have their own yes
             self.put(index_bookmarks=on == "bookmarks")
             if self.brain:
@@ -1414,13 +1438,18 @@ class Arvox:
             if not self.brain:
                 import index
                 tell = lambda kind, words: self.events.put(("call", lambda: self.brain_news(kind, words)))
-                self.brain = index.Brain(tell=tell, limit_mb=int(self.cfg.get("memory_mb") or 500), bookmarks=bool(self.cfg.get("index_bookmarks")))
+                self.brain = index.Brain(tell=tell, limit_mb=int(self.cfg.get("memory_mb") or 500), bookmarks=bool(self.cfg.get("index_bookmarks")), history=bool(self.cfg.get("index_history")))
+                self.brain.memory.preferences(self.cfg)
+            first = not self.brain.memory.q("SELECT 1 FROM files LIMIT 1")
             commands.BRAIN = self.brain; self.brain.start()
-        elif self.brain: self.brain.stop()
+            if not quiet: self.show("label", "Learning your PC, read only" if first else "Learning your PC again", 3)
+        else:
+            if self.brain: self.brain.stop()
+            if not quiet: self.show("label", "Stopped learning. What it knows is kept", 3)
 
     def brain_news(self, kind, words):
         self.talk.plain = True; self.talk.avoid = None
-        self.talk.answer("Careful with a download" if kind == "flag" else "Arvox memory", words)
+        self.talk.answer({"flag": "Careful with a download", "ready": "Arvox knows your PC now"}.get(kind, "Arvox memory"), words)
 
     def open(self):
         if not self.window: self.window = Window(self)
@@ -1779,7 +1808,11 @@ class Arvox:
         self.job = mine[0] = auto.Worker(goal, said, (self.router, providers(self.cfg)), tell); self.job.start()
 
     def job_news(self, kind, words):
-        if kind in ("done", "bad", "broke", "gone", "unsure"): self.past, self.job = self.job, None
+        if kind in ("done", "bad", "broke", "gone", "unsure"):
+            if self.brain and self.job:
+                try: self.brain.memory.task("work", "", (words or "")[:120], {"done": "done", "unsure": "not confirmed"}.get(kind, "stopped"))
+                except Exception: pass
+            self.past, self.job = self.job, None
         if kind == "broke": log_error((RuntimeError, RuntimeError(words), None)); kind, words = "bad", "Something broke"
         if kind == "done": self.said = words; self.show("done", "", 3.2)
         elif kind == "bad": self.show("error", words, 5); self.more_keys(words)
@@ -1985,6 +2018,9 @@ class Arvox:
                     if later and later.why == "other" and all(x[0] in auto.SMALL for x in plan[0]): later.go(later.single)
                     import engine
                     engine.note("command", seconds=time.time() - t0, steps=len(plan[0]), ai=self.router.calls - calls, intent=engine.intent(raw, plan[0])[0])
+                    if self.brain:
+                        try: self.brain.memory.task("command", engine.intent(raw, plan[0])[0], plan[1], "done")                    # Arvox's own note of what it did, never the user's words
+                        except Exception: pass
                     self.note_speed(do=1, step=plan[0][0][0], audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                                     wait=time.time() - t0, early=bool(job), **look.last); look.last.clear()
                     return

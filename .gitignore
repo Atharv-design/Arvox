@@ -9,3 +9,6 @@ build/work/
 !/Arvox-Setup.exe
 mail-key.txt
 private/
+*.pem
+*.key
+update-signing-key*

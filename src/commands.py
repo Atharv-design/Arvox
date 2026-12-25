@@ -715,7 +715,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             else: open_url(link, True)
             waiting.update(steps=[("save_entry", where, 0)], until=time.time() + 120, note="Saved in the calendar")
             raise guide.Show(card=e.text() + "\n\nCheck it in the calendar. Say yes to save it.", title="New calendar entry")
-        elif do == "index": index_step(what, notes)
+        elif do == "index": index_step(what, notes, ai)
         elif do == "save_entry":
             end = time.time() + 10
             while True:
@@ -926,7 +926,21 @@ BRAIN = None                                    # what Arvox knows about this PC
 ON_INDEX = lambda on: None                      # the app saves the choice and starts or stops learning
 
 
-def index_step(what, notes):
+def ai_filters(ai, words):
+    """When the plain rules find nothing: the AI turns the sentence into search words (name, type, when, where). It only explains; the search is Arvox's."""
+    router, order = ai if ai else (None, [])
+    if not router: return ""
+    messages = [{"role": "system", "content": 'The user looks for a file on their PC. Reply only with JSON {"name": "words in the file name", "type": "pdf|word|excel|ppt|photo|video|song|zip|", "when": "aaj|kal|is hafte|is mahine|", "where": "downloads|desktop|documents|pictures|videos|"}. Leave unknown parts empty. Never invent a file.'},
+                {"role": "user", "content": words[:300]}]
+    def read(text):
+        m = re.search(r"\{.*\}", text or "", re.S); d = json.loads(m.group(0)) if m else {}
+        return " ".join(str(d.get(k, "")) for k in ("name", "type", "when", "where")).strip()
+    try: out, _, _ = router.run("chat", order, lambda provider, url, key, model, how, left: read(chat(url, key, model, messages, min(left, 6), provider)), 8)
+    except Exception: return ""
+    return out if isinstance(out, str) else ""
+
+
+def index_step(what, notes, ai=(None, [])):
     """Apps, files and downloads that Arvox knows, the size of its memory, and the two changes to it that need a yes."""
     import index
     act, words = what
@@ -936,11 +950,17 @@ def index_step(what, notes):
     m = BRAIN.memory
     if act == "where":
         found = index.find(m, words)
+        if not found:
+            better = ai_filters(ai, words)                                              # the AI only rewrites the words; every answer is still checked on disk
+            if better: found = [(c * .9, "file", n, p) for c, n, p in index.find_context(m, better)[1]] or index.find(m, better)
         if not found: raise Problem(f"{words[:30]} is not on this PC as far as Arvox knows", "bad")
         sure = lambda c: "sure" if c >= 1 else "likely" if c >= .8 else "maybe"
         raise guide.Show(card="\n".join(f"- {n} ({k}, {sure(c)}): {p}" for c, k, n, p in found) + "\n\nEvery place was checked on disk just now.", title=f"Where {words[:30]} is")
     if act == "context":
         understood, found = index.find_context(m, words)
+        if understood and not found:
+            better = ai_filters(ai, words)
+            if better: understood, found = index.find_context(m, better)
         if not understood: raise Problem("Say what kind of file, from when or where", "bad")
         if not found: raise Problem(f"No such files ({understood[:40]})", "bad")
         raise guide.Show(card="\n".join(f"- {n}: {p}" for _, n, p in found) + f"\n\nLooked for: {understood}. Every place was checked on disk just now.", title="Files")
@@ -952,8 +972,34 @@ def index_step(what, notes):
         raise guide.Show(card=f"{ext} files open with {row[0][0] or row[0][1]}.\n\nThis is read from Windows' own settings.", title="Opens with")
     if act == "appdata":
         rows = [(p, a, pl) for p, a, pl in m.q("SELECT path, app, place FROM appdata WHERE lower(app) LIKE ? OR lower(path) LIKE ?", (f"%{words.lower()}%", f"%{os.sep}%{words.lower()}%")) if os.path.isdir(p)]
-        if not rows: raise Problem(f"No data folder found for {words[:24]}", "bad")
-        raise guide.Show(card="\n".join(f"- {p} ({pl})" for p, a, pl in rows[:6]) + "\n\nArvox only knows these folders' names, not what is inside.", title=f"Where {words[:24]} keeps its data")
+        conf = [(p, k) for p, k in m.q("SELECT path, kind FROM appfiles WHERE lower(app) LIKE ? OR lower(path) LIKE ? ORDER BY kind DESC LIMIT 8", (f"%{words.lower()}%", f"%{os.sep}%{words.lower()}%")) if os.path.exists(p)]
+        if not rows and not conf: raise Problem(f"No data folder found for {words[:24]}", "bad")
+        raise guide.Show(card="\n".join([f"- {p} ({pl})" for p, a, pl in rows[:5]] + [f"- {os.path.basename(p)} ({k}): {p}" for p, k in conf]) + "\n\nArvox knows names and places only, never what is inside.", title=f"Where {words[:24]} keeps its data")
+    if act == "volumes":
+        rows = m.q("SELECT letters, label, fs, total, free FROM volumes ORDER BY letters = '', letters")
+        if not rows: raise Problem("No drives seen yet", "bad")
+        gb = lambda b: f"{b / 1073741824:.1f} GB"
+        raise guide.Show(card="\n".join(f"- {l or '(no letter)'} {lab or ''} {fs}: {gb(t)} ({gb(f)} free)" + ("  hidden partition, Arvox never opens it" if not l else "") for l, lab, fs, t, f in rows), title="Drives and partitions")
+    if act == "tasks":
+        rows = m.q("SELECT at, note, result FROM tasks WHERE at > ? ORDER BY at DESC LIMIT 15", (time.time() - (86400 if re.search(r"\b(aaj|today)\b", words) else 7 * 86400),))
+        if not rows: raise Problem("No tasks recorded yet", "bad")
+        raise guide.Show(card="\n".join(f"- {time.strftime('%d %b %H:%M', time.localtime(a))}: {n} ({r})" for a, n, r in rows), title="What Arvox did")
+    if act == "history":
+        rows = index.find_history(m, words)
+        if not m.q("SELECT 1 FROM history LIMIT 1"): raise Problem("Browser history is off. Say 'history bhi seekho' to allow it", "bad")
+        if not rows: raise Problem("Nothing like that in your browser history", "bad")
+        raise guide.Show(card="\n".join(f"- {time.strftime('%d %b %H:%M', time.localtime(v))} {t[:50] or u[:50]} ({b}): {u[:80]}" for t, u, b, v in rows), title="From your browser history")
+    if act in ("history_on", "history_off"): ON_INDEX("history" if act == "history_on" else "no history"); notes is None or notes.append("History: titles, addresses and times only, last 90 days" if act == "history_on" else "History forgotten"); return
+    if act == "sandbox":
+        found = index.find(m, words) if words else []
+        target = next((p for c, k, n, p in found if k == "file" and os.path.isfile(p)), "")
+        if not target: raise Problem(f"Which file? {words[:24]} was not found", "bad")
+        waiting.update(steps=[("index", ("sandbox_now", target), 0)], until=time.time() + 60, note="Windows Sandbox opened")
+        raise guide.Show(card=f"{os.path.basename(target)} will be shared read only into Windows Sandbox, with the internet off. Open it there; nothing reaches your PC, and everything there is gone when the sandbox closes.\n\nSay yes to open the sandbox.", title="Check in Windows Sandbox")
+    if act == "sandbox_now":
+        try: index.sandbox(words)
+        except (OSError, FileNotFoundError) as e: raise Problem(str(e)[:70], "bad")
+        notes is None or notes.append("Windows Sandbox opened, internet off, file read only"); return
     if act in ("bookmarks_on", "bookmarks_off"): ON_INDEX("bookmarks" if act == "bookmarks_on" else "no bookmarks"); notes is None or notes.append("Bookmarks: names and addresses only" if act == "bookmarks_on" else "Bookmarks forgotten"); return
     if act == "apps":
         rows = m.q("SELECT name, location, version FROM apps WHERE gone IS NULL AND source != 'start' ORDER BY seen DESC, name LIMIT 25") or m.q("SELECT name, location, version FROM apps WHERE gone IS NULL ORDER BY name LIMIT 25")
