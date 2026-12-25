@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.12.1
+- Uploads the file you name when the Open window comes
+- Compares prices on the tabs you have open, by itself
+- Finds its way to a course, a unit or a dashboard section
+- "Pro plan ki price batao" reads the line from the page
+- Fixed: a name like Mitansh was taken for "mitao" (delete)
+
 ## 0.12.0
 - Fills forms and shows them to you before they are sent
 - Downloads files and tells you where they are

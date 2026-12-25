@@ -1,10 +1,10 @@
 {
- "version": "0.12.0",
- "size": 34737702,
- "sha256": "b4924efbb90de02193d5bb4a95b7c05638b41b9e801a7fe67c38c8e7844da352",
+ "version": "0.12.1",
+ "size": 34735623,
+ "sha256": "1cd151b4bcdc8d69bfd16d4e280e21903a754ab5123648deb7c1bb72b16b0ced",
  "news": [
-  "Fills forms and shows them to you before they are sent",
-  "Downloads files and tells you where they are",
-  "Uploads the file you name, through the Open window"
+  "Uploads the file you name when the Open window comes",
+  "Compares prices on the tabs you have open, by itself",
+  "Finds its way to a course, a unit or a dashboard section"
  ]
 }
