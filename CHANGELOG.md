@@ -1,5 +1,16 @@
 # What's new in Arvox
 
+## 0.15.1
+- A failed model: the next model of that provider answers
+- A used up or down provider: the next one takes over
+- A slow provider gets help from another one at once
+- FreeLLMAPI is started in the background when it is closed
+
+## 0.15.1
+- Every AI key now backs up the others
+- A slow or failing provider hands over at once
+- Paid keys are used only when you choose them
+
 ## 0.15.0
 - Shopping up to the last step: Arvox never pays
 - Filters, Add to cart and quantity by voice

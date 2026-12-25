@@ -1,10 +1,10 @@
 {
- "version": "0.15.0",
- "size": 34754194,
- "sha256": "ea69ecd0fc0f0aafac06db11ee701370cfad25940b7de58f34adbf4ede536d48",
+ "version": "0.15.1",
+ "size": 34754305,
+ "sha256": "560906d497ec411f2a425c701b920da71e0fb917b890b43da69ba01e94d2cf0e",
  "news": [
-  "Shopping up to the last step: Arvox never pays",
-  "Filters, Add to cart and quantity by voice",
-  "Compares products and names the cheapest"
+  "A failed model: the next model of that provider answers",
+  "A used up or down provider: the next one takes over",
+  "A slow provider gets help from another one at once"
  ]
 }

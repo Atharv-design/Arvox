@@ -316,6 +316,21 @@ def sounds_same(first, second):
     return difflib.SequenceMatcher(None, a, b).ratio() > .5
 
 
+def local_apps():
+    """Where the FreeLLMAPI tray app is installed on Windows."""
+    roots = [os.environ.get("LOCALAPPDATA", ""), os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")]
+    return [os.path.join(r, *p) for r in roots if r for p in (("Programs", "freellmapi-desktop", "FreeLLMAPI.exe"), ("freellmapi-desktop", "FreeLLMAPI.exe"), ("FreeLLMAPI", "FreeLLMAPI.exe"))]
+
+
+def running(name):
+    """True when a program with this file name is running."""
+    try:
+        import subprocess
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH"], capture_output=True, text=True, timeout=5, creationflags=0x08000000).stdout
+        return name.lower() in out.lower()
+    except (OSError, subprocess.SubprocessError): return True                   # when unsure, it is not started again
+
+
 class Router:
     def __init__(self, folder, get_key, get_custom_url, get_choice=lambda task: {}):
         self.file = os.path.join(folder, "models.json")
@@ -342,13 +357,35 @@ class Router:
             except OSError: pass
         return False
 
+    def wake_local(self):
+        """FreeLLMAPI is a tray app. When it is installed but not running, Arvox starts it quietly in the background:
+        after its first start it opens no window, only its tray icon. It is never started twice, because a second start opens its dashboard."""
+        if os.name != "nt" or time.time() - getattr(self, "woke", 0) < 60: return False
+        self.woke = time.time()
+        exe = next((p for p in local_apps() if os.path.isfile(p)), "")
+        if not exe or running("FreeLLMAPI.exe"): return False
+        try:
+            import subprocess
+            subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True, creationflags=0x00000008 | 0x00000200,          # on its own, not tied to Arvox
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError: return False
+        def wait():
+            end = time.time() + 20
+            while time.time() < end and not self.local:
+                time.sleep(1); self.looked = 0; self.find_local()
+        threading.Thread(target=wait, daemon=True).start(); return True
+
     def cache_name(self, provider):
         return "Custom " + self.url(provider) if provider == "Custom" else provider
 
     def refresh(self, provider, key, timeout=8):
         if provider == "FreeLLMAPI":
             self.looked = 0
-            if not self.find_local(): raise Problem("Open FreeLLMAPI on this PC first", "net")
+            if not self.find_local():
+                if self.wake_local():
+                    end = time.time() + 15
+                    while time.time() < end and not self.local: time.sleep(.5)
+                if not self.local: raise Problem("Open FreeLLMAPI on this PC first", "net")
         out = call("GET", self.url(provider) + "/models" + ("?available=true" if provider == "FreeLLMAPI" else ""), key, timeout, listing=True)
         ids = [m["id"] for m in out.get("data") or [] if isinstance(m, dict) and isinstance(m.get("id"), str)]
         if ids:
@@ -362,7 +399,7 @@ class Router:
 
     def refresh_old(self, providers):
         """Runs in the background, so new models are picked up without slowing anyone down."""
-        if "FreeLLMAPI" in providers: self.find_local()
+        if "FreeLLMAPI" in providers and not self.find_local(): self.wake_local()
         for p in providers:
             if time.time() - self.lists.get(self.cache_name(p), {}).get("at", 0) > DAY:
                 try: self.refresh(p, self.get_key(p))
@@ -395,36 +432,48 @@ class Router:
             except Problem as p: answers.put((provider, model, None, p))
             except Exception: answers.put((provider, model, None, Problem("Odd reply from AI", "bad")))
 
-        def choices():
-            nonlocal last
-            for provider in providers:
-                key = self.get_key(provider)
-                if not key: continue
-                if provider == "FreeLLMAPI" and not self.find_local(): last = last or Problem("FreeLLMAPI is not open", "net"); continue
-                for model, how in self.models(provider, task):
-                    if provider in away: break
-                    if self.rest.get((provider, task, model), 0) > time.time(): last = last or Problem("Free limit reached", "limit"); continue
-                    yield provider, key, model, how
+        lines, busy, slow = [], {}, {}                          # per provider: its models in order, requests running, slow failures
+        for provider in providers:
+            key = self.get_key(provider)
+            if not key: continue
+            if provider == "FreeLLMAPI" and not self.find_local():
+                self.wake_local(); last = last or Problem("FreeLLMAPI is starting", "net"); continue          # it is started for the next request; the others answer now
+            lines.append([provider, key, iter(self.models(provider, task))])
 
-        todo, more = choices(), True
+        def take(other):
+            """The next model to ask. Normally the next model of the same provider, then the next provider:
+            all of one provider's models are tried before the next provider. When the one asked is only slow, another provider is asked beside it."""
+            nonlocal last
+            for line in list(lines):
+                provider, key, models = line
+                if provider in away or (other and busy.get(provider)): continue
+                for model, how in models:
+                    if self.rest.get((provider, task, model), 0) > time.time(): last = last or Problem("Free limit reached", "limit"); continue
+                    return provider, key, model, how
+                lines.remove(line)
+            return None
+
+        more, hedge = True, False
         while True:
             left = end - time.time()
             if more and running < 3 and left >= 1:
-                pick_ = next(todo, None)
+                pick_ = take(hedge)
                 if pick_:
-                    running += 1; started += 1
+                    running += 1; started += 1; busy[pick_[0]] = busy.get(pick_[0], 0) + 1
                     threading.Thread(target=ask, args=(*pick_, left), daemon=True).start()
-                else: more = False
+                elif not hedge: more = False
+                hedge = False
             if not running: break
             try: provider, model, result, p = answers.get(timeout=max(.01, min(patience, left) if more and running < 3 else left))
             except queue.Empty:
                 if time.time() >= end: break
-                continue
-            running -= 1
+                hedge = True; continue                                       # slow: another provider is asked beside it
+            running -= 1; busy[provider] -= 1
             if p is None: self.best[(provider, task)] = model; return result, provider, model
             last = p
             if p.kind == "net" and provider == "FreeLLMAPI": self.local = ""          # closed or moved
-            if p.kind in ("key", "net"): away.add(provider)                    # nothing else there can work
+            if p.kind == "server": slow[provider] = slow.get(provider, 0) + 1
+            if p.kind in ("key", "net") or slow.get(provider, 0) >= 2: away.add(provider)          # nothing else there can work now: the next provider
             elif p.kind != "bad": self.rest[(provider, task, model)] = time.time() + p.wait
             if self.best.get((provider, task)) == model: del self.best[(provider, task)]
         raise last or Problem("Too slow, try again" if started else "Add your API key", "server" if started else "key")
