@@ -1,8 +1,10 @@
 {
- "version": "0.16.1",
- "size": 34756795,
- "sha256": "907e5b3847d992ed5564e8077f55b19bd5748bdf78692540bc110926d0cc6392",
+ "version": "0.17.0",
+ "size": 34758803,
+ "sha256": "cb52762fe1b7097f770faa36733a9b8b4b9548145830513d1b897004787c2548",
  "news": [
-  "Fixed: YouTube in a list opens the website"
+  "Checks every important step: done only with proof",
+  "Not confirmed? Shown in amber, never as done",
+  "Cookie banners: Reject all, never Accept all"
  ]
 }

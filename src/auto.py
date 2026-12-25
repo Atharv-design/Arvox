@@ -136,7 +136,9 @@ class Worker:
         self.steps, self.sure, self.count, self.same, self.answers, self.free = [], "", 0, 0, [], threading.Event(); self.free.set()
         self.mouse, self.acting, self.held_at, self.limit, self.seen, self.question = None, False, 0, MOST, None, False
         self.news, self.never, self.ended, self.known, self.tried = [], forbidden(said), 0, 0, False
-        self.dead, self.last_act, self.misses, self.pressed, self.pages, self.flipped, self.everything, self.oks, self.here, self.found, self.reached, self.left, self.named, self.asked_any, self.explored, self.unsure, self.tabs_seen, self.public, self.typed = set(), None, 0, set(), 0, set(), {}, 0, "", [], set(), [], set(), False, 0, set(), [], 0, {}                            # what changed nothing, the last thing done, and how often a step was refused                  # what the user said since, with the step it came after; what may not be pressed; when it ended
+        self.dead, self.last_act, self.misses, self.pressed, self.pages, self.flipped, self.everything, self.oks, self.here, self.found, self.reached, self.left, self.named, self.asked_any, self.explored, self.unsure, self.tabs_seen, self.public, self.typed, self.fixes, self.signin_seen = set(), None, 0, set(), 0, set(), {}, 0, "", [], set(), [], set(), False, 0, set(), [], 0, {}, {}, set()                            # what changed nothing, the last thing done, and how often a step was refused                  # what the user said since, with the step it came after; what may not be pressed; when it ended
+
+    verify_next, verify_tries, recovered = None, 0, 0
 
     def start(self): self.began = time.time(); threading.Thread(target=self.run, daemon=True).start(); return self
 
@@ -494,6 +496,75 @@ class Worker:
                 if free(t) and t.kind in ("button", "link") and re.match(r"(cart|go to cart|view cart|shopping cart|my cart|bag|go to bag)\b", clean(t.name)) and not re.match(r"(cart|bag) is empty", clean(t.name)): return go(n, t, "Opening the cart")
         return None
 
+    def snapshot(self):
+        """What the page shows before an important press, to see afterwards what is new."""
+        return {"texts": {clean(t.name) for t in self.everything.values() if t.name and not t.off}, "cart": cart_count(self.everything)}
+
+    def confirm(self, rows):
+        """After an important press: is there real proof that it worked? Completed only with proof, otherwise Unverified, never Done."""
+        kind, name, before = self.verify_next
+        proof = evidence(kind, self.everything, before, self.said, name)
+        if not proof and self.verify_tries < 2: self.verify_tries += 1; self.rest(1.0); return ""          # it may still be on its way
+        self.verify_next, self.verify_tries = None, 0
+        if not proof and kind == "upload": self.steps.append(f"chose {name} [the page does not show the file name yet]"); return ""          # some pages show only a picture of it
+        if not proof:
+            self.steps.append(f"pressed {name} [no proof that it worked]"); self.end("unsure", f"Pressed {name[:22]}, but I could not confirm it. Please check"); return "over"
+        self.steps.append(f"checked: {name} worked [{proof}]")
+        whole, left, goals = self.check_goals(rows)
+        if not left or self.public or kind in ("cart", "upload") and whole: self.end("done", f"Done and checked: {proof[:34]}"); return "over"
+        return ""
+
+    def trouble(self, page, rows):
+        """Things that stand in the way on a page: an error page, a page still loading, a sign-in, an expired session, a cookie banner."""
+        seen = [(t.kind, clean(t.name), t) for t in self.everything.values() if t.name and not t.off]
+        words = " ".join(n for _, n, _ in seen); head = clean(page.title) + " " + " ".join(n for k, n, _ in seen if k == "heading")
+        if re.search(BROKEN, head):
+            if not self.fixes.get("reload"):
+                self.fixes["reload"] = 1; screen.press(0x74); self.steps.append("reloaded the page [it showed an error]"); self.rest(2.0); return "did"
+            if not self.fixes.get("back") and self.pages:
+                self.fixes["back"] = 1; screen.press(0x25, screen.ALT); self.steps.append("went back [the page still showed an error]"); self.rest(1.5); return "did"
+            self.end("bad", f"This page does not work: {page.title[:40]}"); return "over"
+        if page.program in screen.BROWSERS and (re.search(r"\b(loading|please wait)\b", clean(page.title)) or len(seen) < 3) and self.fixes.get("wait", 0) < 3:
+            self.fixes["wait"] = self.fixes.get("wait", 0) + 1; self.rest(1.2); return ""          # the page is not ready yet
+        signin = any(t.secret for _, _, t in seen) and re.search(r"\b(sign in|log in|login|signin|password)\b", head)
+        if re.search(EXPIRED, words) or signin:
+            if self.here in self.signin_seen: self.end("bad", "This site still needs a sign-in. Please sign in first"); return "over"
+            self.signin_seen.add(self.here); self.hold("question", "This site needs you to sign in. Sign in yourself, then say continue"); return ""
+        if re.search(r"\bcookies?\b", words) and not re.search(r"\b(accept|allow)\b.*\bcookies?\b", clean(self.said)):
+            for n, t in rows.items():
+                if t.kind in ("button", "link") and not t.off and re.fullmatch(REJECT, clean(t.name)) and (self.here, label(t)) not in self.pressed:
+                    try: self.act("press", t, "", rows)
+                    except Problem: continue
+                    finally: self.acting = False
+                    self.steps.append(f"pressed {t.name[:30]} [the cookie banner, without accepting]"); self.rest(.6); return "did"
+        return None
+
+    def recover(self, rows):
+        """Before giving up: close a popup in the way, wait for loading, try a control that means the same, look further down, and then ask the user. At most three times a job."""
+        if self.recovered >= 3: return None
+        self.recovered += 1; self.same = 0
+        words = " ".join(clean(t.name) for t in self.everything.values() if t.name and not t.off)
+        def press(t, why):
+            try: self.act("press", t, "", rows)
+            except Problem: return None
+            finally: self.acting = False
+            self.steps.append(f"pressed {(t.name or t.hint)[:30]} [{why}]"); self.mouse = place() if screen.WIN else None; self.rest(.8); return "did"
+        if re.search(POPUP, words):
+            for t in rows.values():
+                if t.kind in ("button", "link") and not t.off and re.fullmatch(CLOSERS, clean(t.name) or (t.name or "").strip().lower()) and (self.here, label(t)) not in self.pressed:
+                    done = press(t, "a popup was in the way")
+                    if done: return done
+        said = clean(" ".join(self.wishes()))
+        for group in SAME_AS:
+            if any(re.search(rf"\b{w}\b", said) for w in group):
+                for t in rows.values():
+                    if t.kind in ("button", "link", "tab", "menu item") and not t.off and clean(t.name) in group and (self.here, label(t)) not in self.pressed:
+                        done = press(t, "it means the same as what was asked")
+                        if done: return done
+        if not self.fixes.get("scrolled"):
+            self.fixes["scrolled"] = 1; screen.scroll(-5); self.steps.append("scrolled down [to look further]"); self.rest(.6); return "did"
+        self.hold("question", "I cannot find how to go on. Show me, or say stop"); return ""
+
     def fill(self, rows):
         box, words = self.task_text(rows)
         if box and (self.here, "fill", label(rows[box])) not in self.pressed: self.pressed.add((self.here, "fill", label(rows[box]))); return "enter", box, words, "Adding the task"
@@ -605,8 +676,14 @@ class Worker:
         if self.steps and self.seen == seen and not self.steps[-1].endswith("]"): self.steps[-1] += " [nothing changed]"; self.same += 1; self.last_act and self.dead.add((self.here,) + self.last_act)
         elif self.seen != seen: self.same = 0
         self.last_act = None
-        if self.same >= 3: self.end("bad", "I am stuck here. Please do this step yourself"); return "over"
+        if self.same >= 3:
+            again_ = self.recover(rows) if self.everything else None
+            if again_ is not None: return again_
+            self.end("bad", "I am stuck here. Please do this step yourself"); return "over"
         self.seen = seen
+        if self.verify_next: return self.confirm(rows)                                              # the last important press is checked before anything else
+        blocked = self.trouble(page, rows)
+        if blocked is not None: return blocked
         whole, left, goals = self.check_goals(rows)
         if re.search(SHOP, clean(f"{self.said} {self.here}")) and pay_page(self.everything):              # the payment page: the user checks and pays, never Arvox
             self.tell("card", pay_card(self.everything)); self.end("done", "Stopped before payment. Please check and pay yourself"); return "over"
@@ -650,7 +727,10 @@ class Worker:
             self.end("done", say or "Done"); return "over"
         if do == "stuck" and not self.tried and len(rows) > 3:
             self.tried = True; self.steps.append(f"wanted to give up: {say} [not yet: first look for it in menus, tabs, Settings, Preferences or More, and scroll]"); return ""
-        if do == "stuck": self.end("bad", (say or "I cannot do that here")[:70]); return "over"
+        if do == "stuck":
+            again_ = self.recover(rows)
+            if again_ is not None: return again_
+            self.end("bad", (say or "I cannot do that here")[:70]); return "over"
         if do == "ask" and ("ask", "yes") in goals and re.search(r"\b(submit|send|confirm|delete|remove|post|sure|proceed|go ahead|bhej)", clean(say)):
             button = next((n for n, t in rows.items() if t.kind in ("button", "link") and not t.off and re.search(r"\b(submit|send|delete|remove|post|publish|apply|register)\b", clean(t.name)) and (self.here, label(t)) not in self.pressed), 0)
             if button: do, n, thing = "press", button, rows[button]                                 # Arvox goes to the button, and asks the user there, with the form shown
@@ -682,8 +762,8 @@ class Worker:
                 return ""
             raise
         finally: self.acting = False; self.mouse = place() if screen.WIN else None
-        if self.public > before:                                                                   # the one public action is done, so the job ends here
-            self.steps.append(note); self.rest(.6); self.end("done", f"Done: {name[:30]}"); return "over"
+        if self.public > before or self.verify_next:                                               # an important press: the next look checks that it worked
+            self.steps.append(note); self.rest(.6); return "did"
         self.misses = max(0, self.misses - 1); self.steps.append(note); self.rest({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6)); return "did"
 
     def act(self, do, thing, words, rows):
@@ -737,11 +817,15 @@ class Worker:
                 key = (label(thing), words); self.typed[key] = self.typed.get(key, 0) + 1
                 if self.typed[key] > 2: raise Problem(f"I typed it twice but it did not stay in {(thing.name or 'the box')[:24]}. Please check it", "bad")
             self.pressed.add((self.here, label(thing)))
+            kind_ = proof_kind(thing.name or thing.hint) if do == "press" else ""
+            snap = self.snapshot() if kind_ and (sure or kind_ == "cart" or self.public) else None
             self.gate(); self.gate_quick(); self.acting = True; self.last_act = (do, label(thing)); perform(do, thing, words, self.gate_quick)
+            if snap: self.verify_next = (kind_, (thing.name or thing.hint)[:30], snap)
         elif do == "note":
             if not seen_on(words, self.everything): raise again("that is not written on this page. Note only what you can see")
             self.found.append(words[:200]); return
         elif do == "upload":
+            snap0 = self.snapshot() if not open_window() else None                              # the page before the Open window, to see the file name appear
             if not files.allowed["on"]: raise Problem("Turn on Files by voice in Arvox first", "bad")
             words = wanted_file(" ".join(self.wishes())) or words                                    # the user's own words name the file, never the AI's
             if not said_in(words, self.said + " " + " ".join(self.answers)): raise again("name the file with the user's own words")
@@ -755,8 +839,9 @@ class Worker:
                 end = time.time() + 4
                 while not open_window() and time.time() < end: self.gate(); time.sleep(.1)
                 if not open_window(): raise again("the Open window did not come")
+            snap = snap0 or {"texts": set(), "cart": 0}
             self.gate(); self.gate_quick(); self.acting = True; choose_file(found[0].path, self.gate_quick); self.mouse = place() if screen.WIN else None
-            self.found.append(f"Chose the file: {os.path.basename(found[0].path)}")
+            self.found.append(f"Chose the file: {os.path.basename(found[0].path)}"); self.verify_next = ("upload", os.path.basename(found[0].path), snap)
         elif do == "download":
             if not thing: raise again("that number is not in the list")
             if thing.kind not in PRESSABLE or browser_bar(thing) or any(x <= set(clean(thing.name).split()) for x in self.never): raise again("that cannot be used for a download")
@@ -1148,6 +1233,56 @@ def pay_card(rows):
         elif re.search(r"\b\d{6}\b", t.name) and not any(x.startswith("Address") for x in out): out.append("Address: " + guide.private(t.name)[:80])
         elif re.search(r"\b(qty|quantity|item|items)\b", n) and not any(x.startswith("Items") for x in out): out.append("Items: " + guide.private(t.name)[:60])
     return "\n".join(out + ["Check the item, price and address, and pay yourself."])
+
+
+BROKEN = r"\b(404|page not found|error 404|this page isn t working|this site can t be reached|can t reach this page|server error|internal server error|bad gateway|service unavailable|502|503|err [a-z]+(?: [a-z]+)*|dns probe|no internet|took too long to respond)\b"
+EXPIRED = r"\b(session (?:has )?(?:expired|timed out)|your session (?:has )?ended|you (?:ve|have) been (?:logged|signed) out|please (?:log|sign) in again|signed out due to inactivity)\b"
+REJECT = r"(reject all|reject|decline|decline all|necessary only|only necessary|essential only|strictly necessary only|necessary cookies only|use necessary cookies only|reject non essential|reject optional cookies|reject additional cookies|continue without accepting|refuse all|deny|deny all|only essential cookies)"
+POPUP = r"\b(subscribe|newsletter|offer|discount|coupon|notifications?|install (?:the )?app|get the app|download (?:the |our )?app|sign up|join now|limited time|special deal|allow notifications)\b"
+CLOSERS = r"(close|x|\u00d7|\u2715|\u2716|no thanks|no thank you|not now|maybe later|dismiss|skip|later|close dialog|close popup|close modal|no, thanks)"
+SAME_AS = [("save", "done", "update", "apply", "save changes", "ok"), ("cart", "bag", "basket", "my cart", "go to cart"), ("next", "continue", "proceed"),
+           ("search", "find", "go"), ("send", "submit"), ("menu", "more", "more options"), ("settings", "preferences", "options")]
+PROOF = {"post": r"\b(posted|shared|published|your post|post (?:is )?live|post successful|view post|post updated)\b", "follow": r"\b(following|unfollow|requested)\b",
+         "like": r"\b(liked|unlike)\b", "connect": r"\b(pending|invitation sent|withdraw)\b", "delete": r"\b(deleted|moved to (?:the )?(?:trash|bin)|removed|undo)\b",
+         "cart": r"\b(added to (?:your )?(?:cart|bag|basket)|item added|added to cart)\b", "save": r"\b(saved|updated|changes saved|event (?:saved|created)|created|scheduled|booked|confirmed)\b",
+         "send": r"\b(sent|message sent|email sent|submitted|thank you|thanks for|received|success|successfully|confirmed|booked|booking confirmed|registered|application (?:sent|submitted))\b",
+         "upload": r"$^"}
+
+
+def proof_kind(name):
+    """What kind of proof a press needs, by the name of the control."""
+    t = clean(name)
+    for kind, pat in (("cart", r"\badd to (?:shopping )?(?:cart|bag|basket)\b"), ("post", r"^(post|post now|share|share now|publish|tweet|repost|reply)\b"), ("follow", r"^(follow|unfollow)\b"),
+                      ("like", r"^(like|react like)\b"), ("connect", r"^connect\b"), ("delete", r"\b(delete|remove|discard|empty)\b"), ("save", r"^(save|done|update|save changes|book|book now|confirm|reserve)\b"),
+                      ("send", r"\b(send|submit|forward|invite|apply|register|place)\b")):
+        if re.search(pat, t): return kind
+    return ""
+
+
+def cart_count(rows):
+    """The number of things in the cart, as a page shows it: "Cart (2)", "2 items in cart", "Cart 2"."""
+    for t in rows.values():
+        n = clean(t.name)
+        m = re.search(r"\b(?:cart|bag|basket)\s*\(?\s*(\d{1,3})\b|\b(\d{1,3})\s*items?\s*in\s*(?:your\s*)?(?:cart|bag|basket)\b", n)
+        if m and not t.off: return int(m.group(1) or m.group(2))
+    return 0
+
+
+def evidence(kind, rows, before, said, name=""):
+    """Proof on the page that a press worked: something new that says so. "" when there is none."""
+    new = [clean(t.name) for t in rows.values() if t.name and not t.off and clean(t.name) not in before["texts"]]
+    if kind == "cart" and cart_count(rows) > before.get("cart", 0): return f"the cart shows {cart_count(rows)}"
+    if kind == "post":
+        words = clean(post_text(said))
+        if words and any(words in n for n in new if n): return "the post is on the page"
+    if kind == "upload" and name:
+        stem = clean(os.path.splitext(os.path.basename(name))[0])
+        if stem and any(stem in n for n in new): return "the file name is on the page"
+    hit = next((n for n in new if re.search(PROOF.get(kind, r"$^"), n)), "")
+    if hit: return f"the page says {hit[:30]}"
+    now = {clean(t.name) for t in rows.values() if t.name and not t.off}
+    if kind in ("delete", "send", "save") and name and clean(name) in before["texts"] and clean(name) not in now and len(new) >= 1: return "the page moved on"          # its button is gone and the page changed
+    return ""
 
 
 def label(t): return (t.kind, (t.name or t.hint)[:100])

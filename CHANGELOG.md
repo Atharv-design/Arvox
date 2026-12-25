@@ -1,5 +1,14 @@
 # What's new in Arvox
 
+## 0.17.0
+- Checks every important step: done only with proof
+- Not confirmed? Shown in amber, never as done
+- Cookie banners: Reject all, never Accept all
+- Closes popups in the way, and waits for slow pages
+- Error page: reloads once, then tells you
+- Sign-in or expired session: asks you to sign in
+- Stuck: tries a button that means the same, then asks
+
 ## 0.16.1
 - Fixed: YouTube in a list opens the website
 

@@ -686,7 +686,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             missing = engine.opened(what, stopped)
             if stopped(): raise Problem("Stopped", "bad")
             name = lambda k, w: w if k == "app" else next((n.title() for n, v in engine.SITE_NAMES.items() if v == w), w)
-            if missing: raise Problem("Opened, not seen yet: " + ", ".join(name(k, w) for k, w in missing)[:60], "bad")
+            if missing: raise Problem("Opened, not seen yet: " + ", ".join(name(k, w) for k, w in missing)[:60], "unsure")          # tried, but not confirmed: never shown as done
             notes is None or notes.append(f"All {len(what)} open and checked")
         elif do == "app": open_app(what, n, fresh=any(s[0] == "write" for s in ready[i:]))
         elif do == "write": text = what

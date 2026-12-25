@@ -135,6 +135,13 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - Every step of a job has a time limit (20 seconds for reading the screen, 40 for the AI); Esc and stop end a running step at once.
 - Speed numbers (time, steps, screen readings, AI calls) of the last 200 tasks are kept in `engine.json` on the PC. No words are kept.
 
+### Verify and recover
+
+- After an important press (post, send, save, follow, like, delete, Add to cart, an upload) the worker takes a snapshot first and looks again afterwards (`confirm`). It needs proof that is new on the page: words such as "Your post is live", "Following" or "Added to Cart", the post text itself, a higher cart count, the file name, or its button gone with the page moved on. With proof the job is Completed; without it, after two looks, it ends as Unverified (amber), never as done.
+- Before each step `trouble` looks for things in the way: an error page (one reload, then back, then reported), a page still loading (waited for), a sign-in or an expired session (the user is asked to sign in; Arvox never types there) and a cookie banner (Reject all or only necessary; never Accept all unless the user said so).
+- When the worker is stuck, `recover` closes a popup in the way, tries a control that means the same (Save / Done / Update, Cart / Bag, Next / Continue), scrolls to look further, and then asks the user. At most three times a job.
+- Opening apps and sites that cannot be seen afterwards is reported in amber as "Opened, not seen yet".
+
 ### Calendar
 
 - `cal.py` reads dates and times from Hinglish and English (kal, parso, agle Monday, 25 December, 1/1, saade 10, sawa 4, dedh baje, shaam 7, 3 se 4) on the PC, without AI.

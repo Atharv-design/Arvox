@@ -53,7 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), APP)
 CONFIG = os.path.join(FOLDER, "settings.json")
 CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE5D8"
-LOGO, CORAL, TINT, GREEN, RED = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F"
+LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
             "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False}
@@ -458,7 +458,7 @@ class Pill(QWidget):
             p.drawRoundedRect(b, b.height() / 2, b.height() / 2)
         body = QLinearGradient(box.topLeft(), box.bottomLeft())    # light falls from above
         body.setColorAt(0, QColor("#FFFFFF")); body.setColorAt(.55, QColor("#FEF9F2")); body.setColorAt(1, QColor("#F8ECDD"))
-        edge = "#E9B0A8" if sc == "error" else "#F0B48F" if sc in ("wave", "read", "clean", "live", "job") else "#E7D9C7"
+        edge = "#E9B0A8" if sc == "error" else "#EBCB8F" if sc == "unsure" else "#F0B48F" if sc in ("wave", "read", "clean", "live", "job") else "#E7D9C7"
         p.setPen(QPen(QColor(edge), 1)); p.setBrush(body); p.drawRoundedRect(box, r, r)
         clip = QPainterPath(); clip.addRoundedRect(box.adjusted(1, 1, -1, -1), r, r); p.setClipPath(clip)
         getattr(self, "draw_" + sc, self.draw_note)(p, box, x, y, t, age)
@@ -496,7 +496,7 @@ class Pill(QWidget):
         if s and s.doing: self.ring(p, box.left() + 96, y, 6.5, 2, t); left, text, color = 112, s.doing, "#9A8F82"
         elif job and state != "done": (self.ring(p, box.left() + 96, y, 6.5, 2, t) if not job.paused() else None); left, text, color = 92 if job.paused() else 112, job.say, INK
         elif state == "done": tick(p, box.left() + 97, y, .8, GREEN, 2.4); left, text, color = 112, note, INK
-        elif state: text, color = note, RED if state == "error" else INK
+        elif state: text, color = note, RED if state == "error" else AMBER if state == "unsure" else INK
         else: text, color = "Listening. Just talk", "#9A8F82"
         room = QRectF(box.left() + left, box.top(), box.width() - left - 44, box.height()); p.setPen(QColor(color)); p.setFont(font(13, 600))
         p.drawText(room, Qt.AlignVCenter | Qt.AlignLeft, QFontMetrics(font(13, 600)).elidedText(" ".join(text.split()), Qt.ElideRight if state else Qt.ElideLeft, int(room.width())))
@@ -578,7 +578,7 @@ class Pill(QWidget):
         self.words(p, box, y, self.app.said, 41, paint)
 
     def draw_note(self, p, box, x, y, t, age):
-        p.setPen(QColor(RED if self.app.state == "error" else INK)); p.setFont(font(14, 600))
+        p.setPen(QColor(RED if self.app.state == "error" else AMBER if self.app.state == "unsure" else INK)); p.setFont(font(14, 600))
         p.drawText(box, Qt.AlignCenter, self.app.note)
 
 
@@ -1728,10 +1728,11 @@ class Arvox:
         self.job = mine[0] = auto.Worker(goal, said, (self.router, providers(self.cfg)), tell); self.job.start()
 
     def job_news(self, kind, words):
-        if kind in ("done", "bad", "broke", "gone"): self.past, self.job = self.job, None
+        if kind in ("done", "bad", "broke", "gone", "unsure"): self.past, self.job = self.job, None
         if kind == "broke": log_error((RuntimeError, RuntimeError(words), None)); kind, words = "bad", "Something broke"
         if kind == "done": self.said = words; self.show("done", "", 3.2)
         elif kind == "bad": self.show("error", words, 5); self.more_keys(words)
+        elif kind == "unsure": self.show("unsure", words, 5)
         elif kind in ("card", "form"):
             self.talk.plain = True; self.talk.avoid = None; self.talk.answer("Found" if kind == "card" else "Check before it is sent", words + ("" if kind == "card" else "\n\nSay yes to send, or tell me what to change."))
         else: self.pill.update()
@@ -1863,7 +1864,7 @@ class Arvox:
 
         def run():
             try: commands.run([("picked", "", n)], "", lambda: self.halt == my, (self.router, order), notes := []); self.events.put(("did", " \u2192 ".join(notes)))
-            except Problem as p: self.events.put(("show", p.what) if p.kind == "show" else (p.kind if p.kind in ("ask", "pick", "numbers") else "problem", str(p)))
+            except Problem as p: self.events.put(("show", p.what) if p.kind == "show" else (p.kind if p.kind in ("ask", "pick", "numbers", "unsure") else "problem", str(p)))
             except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
         threading.Thread(target=run, daemon=True).start()
 
@@ -1890,7 +1891,7 @@ class Arvox:
             if job and self.rec.heard <= job.heard + 1: job.wanted = True; job.done.wait()
             else: job = None
             self.think(cfg, window, pcm, t0, job)
-        except Problem as p: self.events.put(("problem", str(p)))
+        except Problem as p: self.events.put(("unsure" if p.kind == "unsure" else "problem", str(p)))
         except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
 
     def think(self, cfg, window, pcm, t0, job=None):
@@ -1952,7 +1953,7 @@ class Arvox:
             self.events.put(("text", (text, why, window, time.time() - t0)))
             self.note_speed(cursor=self.spot.box or "?", audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                             wait=time.time() - t0, early=bool(job))
-        except Problem as p: self.events.put(("problem", str(p)))
+        except Problem as p: self.events.put(("unsure" if p.kind == "unsure" else "problem", str(p)))
         except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
 
     def note_speed(self, **numbers):
@@ -2025,13 +2026,14 @@ class Arvox:
                 elif name == "stop" and self.typing.isVisible(): self.typing.finish()
                 elif name == "stop" and self.job: self.end_job("Stopped"); self.state == "held" and self.up(None, keep=False)
                 elif name == "stop" and self.live: self.stop_live(True)
-                elif name == "stop" and self.state in ("idle", "label", "done", "error") and (self.talk.isVisible() or self.stage.isVisible()): self.clear_stage(); self.show("idle")
+                elif name == "stop" and self.state in ("idle", "label", "done", "error", "unsure") and (self.talk.isVisible() or self.stage.isVisible()): self.clear_stage(); self.show("idle")
                 elif name == "stop" and self.state == "held" and self.hands: self.up(None, keep=False)
                 elif name == "stop" and self.state == "work": self.halt = self.turn; self.show("label", "Stopped", 1.2)
                 elif name == "heard": self.heard = value
                 elif name == "quiet": self.show("idle"); self.heard_nothing()
                 elif name == "text": self.paste(*value)
                 elif name == "problem": self.show("error", value, 3); self.more_keys(value)
+                elif name == "unsure": self.show("unsure", value, 5)                       # tried, but it could not be confirmed: never shown as done
                 elif name in ("captured", "trying") and self.window and self.keys.capture:
                     (self.window.caught if name == "captured" else self.window.trying)(*value)
                 elif name == "call": value()
