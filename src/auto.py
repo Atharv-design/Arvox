@@ -179,6 +179,11 @@ class Worker:
 
     def show(self, kind, words): self.kind, self.say = kind, words; self.tell(kind, words)
 
+    def tell_progress(self, words):
+        """A step's progress line while it waits, like a download still arriving."""
+        try: self.show("step", words[:60])
+        except Exception: pass
+
     # -- between two steps
     def gate(self):
         """Comes back only when the job may go on. This is where every stop, pause and take-over is noticed."""
@@ -312,7 +317,7 @@ class Worker:
             elif kind == "qty" and (shown_qty(self.everything) == name or any(t.kind in ("text box", "list") and re.search(r"\b(quantity|qty)\b", clean(t.name)) and (t.value or "").strip() == name for t in rows.values())): self.reached.add((kind, name, want))
             elif kind == "task" and any(s.lower().startswith(f'searched "{name}"') for s in self.steps): self.reached.add((kind, name, want))
             elif kind == "ask" and self.asked_any: self.reached.add((kind, name, want))
-            elif kind == "download" and any(f.startswith("Saved in Downloads") for f in self.found): self.reached.add((kind, name, want))
+            elif kind == "download" and any(f.startswith("Saved in ") for f in self.found): self.reached.add((kind, name, want))
             elif kind == "upload" and any(s.startswith("chose the file") and ("[" not in s or s.endswith("[nothing changed]")) for s in self.steps): self.reached.add((kind, name, want))
             elif kind == "open" and (any(len(e) == 2 and isinstance(e[1], tuple) and look.score(name, look.Thing(e[1][1], "button", (0, 0, 0, 0))) >= .8 for e in self.pressed) or name in clean(self.here)): self.reached.add((kind, name, want))
             if kind == "switch" and any(t.state not in ("on", "off") and look.score(name, t) >= .8 for t in rows.values()): self.unsure.add((kind, name, want))      # it cannot be read, so the AI's word counts
@@ -869,11 +874,12 @@ class Worker:
             weigh(thing, self.everything, True)
             if (self.here, label(thing)) in self.pressed: raise again("that was downloaded already. If nothing else is left, say done")
             self.pressed.add((self.here, label(thing)))
-            folder = os.path.join(os.path.expanduser("~"), "Downloads"); before = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+            before = listing(save_folders())
             self.gate(); self.gate_quick(); self.acting = True; perform("press", thing, "", self.gate_quick); self.acting = False; self.mouse = place() if screen.WIN else None          # Arvox moved the mouse itself
-            got = arrived(folder, before, self.gate)
+            got, why = arrived(before, self.gate, self.tell_progress)
+            if why == "stuck": raise again("the download started but stopped growing. The site or the internet may be slow; try the download again later")
             if not got: raise again("no file arrived in Downloads. Perhaps another button is the download")
-            self.found.append(f"Saved in Downloads: {got}")
+            self.found.append(f"Saved in {os.path.basename(os.path.dirname(got)) or 'Downloads'}: {os.path.basename(got)} ({size_words(os.path.getsize(got))}), checked on disk")
         elif do == "scroll": self.gate(); self.gate_quick(); self.acting = True; screen.scroll(5 if words == "up" else -5)
         elif do == "key":
             if words not in ("escape", "back", "next tab"): raise again("only escape, back and next tab can be pressed")
@@ -977,15 +983,61 @@ def seen_on(note, rows):
     return not words or sum(w in page for w in words) >= .6 * len(words)
 
 
-def arrived(folder, before, wait):
-    """The name of a new, finished file in the folder, or "" after 40 seconds."""
-    end = time.time() + 40
-    while time.time() < end:
-        try: new = [f for f in set(os.listdir(folder)) - before if not re.search(r"\.(crdownload|part|tmp|download)$", f, re.I)]
-        except OSError: return ""
-        if new: return sorted(new, key=lambda f: -os.path.getmtime(os.path.join(folder, f)))[0]
-        wait(); time.sleep(.3)
-    return ""
+PARTIAL = re.compile(r"\.(crdownload|part|partial|tmp|download|opdownload)$", re.I)
+
+
+def save_folders():
+    """Where browsers save downloads: Downloads, and any folder a browser was set to."""
+    try:
+        import index
+        return index.download_folders() or [os.path.join(os.path.expanduser("~"), "Downloads")]
+    except Exception: return [os.path.join(os.path.expanduser("~"), "Downloads")]
+
+
+def listing(folders):
+    out = {}
+    for f in folders:
+        try: out[f] = set(os.listdir(f))
+        except OSError: pass
+    return out
+
+
+def size_words(n):
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB": return f"{n:.0f} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def arrived(before, wait, tell=None, start=40, quiet=60, longest=900):
+    """A new download that is really finished: in a save folder, not a partial file, more than 0 bytes, its size steady, and no partial file of
+    the same name still open (Firefox keeps an empty final file beside its .part). Returns (path, ""), or ("", "nothing") when no download began
+    within `start` seconds, or ("", "stuck") when a download began but did not grow for `quiet` seconds. Waits as long as it keeps growing."""
+    began = time.time(); grew = began; sizes = {}; seen_partial = False; steady = {}
+    while True:
+        finals, partials = [], []
+        for folder, old in before.items():
+            try: names = set(os.listdir(folder)) - old
+            except OSError: continue
+            for n in names:
+                (partials if PARTIAL.search(n) else finals).append(os.path.join(folder, n))
+        now = time.time()
+        for p in partials + finals:
+            try: sz = os.path.getsize(p)
+            except OSError: continue
+            if sz != sizes.get(p): sizes[p] = sz; grew = now
+        if partials: seen_partial = True
+        open_stems = {PARTIAL.sub("", os.path.basename(p)).lower() for p in partials}
+        for p in sorted(finals, key=lambda p: -sizes.get(p, 0)):
+            sz = sizes.get(p, 0)
+            if sz <= 0 or os.path.basename(p).lower() in open_stems: continue
+            if steady.get(p) == sz: return p, ""                           # the same size twice in a row: the file is closed
+            steady[p] = sz
+        if not seen_partial and not finals and now - began > start: return "", "nothing"
+        if (seen_partial or finals) and now - grew > quiet: return "", "stuck"
+        if now - began > longest: return "", "stuck"
+        if tell and partials and int(now - began) % 10 == 0 and int(now - began) > 0:
+            total = sum(sizes.get(p, 0) for p in partials); tell(f"Downloading, {size_words(total)} so far")
+        wait(); time.sleep(.5)
 
 
 def file_box(window):

@@ -334,6 +334,26 @@ def note_change(kind, pairs):
     shelf.changed([a for a, _ in pairs] if kind in ("move", "delete") else [], [b or a for a, b in pairs if kind != "delete"])
 
 
+def tree_size(path):
+    """Bytes in a file, or in every file under a folder."""
+    if os.path.isfile(path): return os.path.getsize(path)
+    total = 0
+    for top, _, names in os.walk(path):
+        for n in names:
+            try: total += os.path.getsize(os.path.join(top, n))
+            except OSError: pass
+    return total
+
+
+def landed(a, b, copy, size=None):
+    """True only when a move or copy really happened on disk: the new one is there, as big as the original, and (for a move) the original is gone."""
+    if not os.path.exists(b): return False
+    if not copy and os.path.exists(a) and os.path.normcase(a) != os.path.normcase(b): return False
+    if size is None: return True
+    try: return tree_size(b) == size
+    except OSError: return False
+
+
 def carry(paths, folder, copy=False):
     """Moves or copies files into a folder. Returns the new paths."""
     guard(paths)
@@ -346,9 +366,20 @@ def carry(paths, folder, copy=False):
         while os.path.normcase(to) in taken: base, end = os.path.splitext(to); to = free_name(base + " (2)" + end)
         taken.add(os.path.normcase(to)); pairs.append((p, to))
     if not pairs: raise bad("Already there")
+    sizes = {}
+    for a, _ in pairs:
+        try: sizes[a] = tree_size(a)
+        except OSError: sizes[a] = None
     shell.transfer(pairs, copy)
-    done = [(a, b) for a, b in pairs if os.path.exists(b) and (copy or not os.path.exists(a))]
+    done = [(a, b) for a, b in pairs if landed(a, b, copy, sizes.get(a))]
+    half = [b for a, b in pairs if (a, b) not in done and os.path.exists(b)]
+    if half and copy:                                                            # a copy that stopped part way, say on a full disk: a broken file is worse than none
+        for b in half:
+            try: shell.recycle([b])
+            except Exception: pass
     if done: note_change("copy" if copy else "move", done)
+    if half and copy and not done: raise bad("The copy stopped part way, perhaps the disk is full. The broken copy was removed")
+    if half and not copy and not done: raise bad("Windows copied it but could not remove the original, so both are there now")
     if not done: raise blocked(folder)
     if len(done) < len(pairs): raise bad(f"Only {len(done)} of {len(pairs)} worked")
     return [b for _, b in done]
@@ -475,7 +506,7 @@ def do(job, sure=False, ai=(None, [])):
             if not os.path.isdir(folder): make_folder(folder); made_for.add(folder)
             for p in (p for p, f in todo.items() if f == box):
                 to = free_name(os.path.join(folder, os.path.basename(p))); pairs.append((p, to))
-        shell.transfer(pairs, False); done = [(a, b) for a, b in pairs if os.path.exists(b)]
+        shell.transfer(pairs, False); done = [(a, b) for a, b in pairs if landed(a, b, False)]
         if done: note_change("move", done)
         if len(done) < len(pairs): raise bad(f"Only {len(done)} of {len(pairs)} worked")
         shell.open_folder(root); return f"{len(done)} files in {len(set(todo.values()))} folders. Say undo to go back"
@@ -507,6 +538,7 @@ def do(job, sure=False, ai=(None, [])):
         try: os.rename(p, to)
         except PermissionError: raise bad("It is open somewhere. Close it first")
         except OSError: raise blocked(os.path.dirname(p))
+        if not landed(p, to, False): raise bad("Windows did not rename it. Nothing changed")
         note_change("move", [(p, to)]); last.update(path=to, paths=[to]); return "Renamed to " + os.path.basename(to)[:32]
     if act in ("move", "copy"):
         folder = place(job.to)

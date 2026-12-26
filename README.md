@@ -222,7 +222,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 39 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 40 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -266,6 +266,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.18.3** | A shorter window with less empty space; Each page is only as tall as it needs to be |
 | **0.18.4** | Memory cards no longer say they read the screen; A new README with every feature and version |
 | **0.18.5** | Long answers come in pages, with Next and Previous; Cards always fit on the screen, never below it |
+| **0.18.6** | Downloads count only when finished and not empty; Slow downloads are waited for; stuck ones are told |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -566,6 +567,14 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - Long answers come in pages, with Next and Previous
 - Cards always fit on the screen, never below it
 - "Kaunse apps install hain": every app, A to Z
+
+#### 0.18.6
+- Downloads count only when finished and not empty
+- Slow downloads are waited for; stuck ones are told
+- Finds downloads in every browser's save folder
+- Copies checked by size; a half copy is removed
+- A move that left the original behind is told
+- Renames are checked on disk
 
 </details>
 
