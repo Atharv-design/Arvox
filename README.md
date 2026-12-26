@@ -157,6 +157,8 @@ Hinglish and English. Hinglish is always in English letters.
 | **Locked** | Deleting it asks Windows Hello or your Arvox PIN. Deleted memory stays 7 days, so "memory wapas lao" brings it back |
 | **Learns from work** | Remembers the way a task worked and does it faster next time. Never learns passwords, or bank, payment and government sites. "Kya kya seekha hai" lists it all |
 | **Learns how you speak** | Short orders Whisper hears your way, like "rom open kar", are kept after they meant the same twice, sealed for your Windows account. Never sentences you dictate |
+| **Knows what comes next** | After "save karo" it already knows if a Save window will open, fills the name and folder, and checks the file really saved. Replacing a file or closing without saving is always your choice |
+| **Any app, no list** | Save, search, fill a box and delete the selected item work in apps Arvox has never seen: it reads what Windows says about the window and the control in front |
 
 <details>
 <summary><b>What it learns, and what you can ask</b></summary>
@@ -228,7 +230,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 53 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 55 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -286,6 +288,8 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.26.0** | Checks the spot with Windows before every click; "Bold karo", "save karo" in Word, Excel, Notepad |
 | **0.29.0** | Reads apps that name nothing, from a picture on your PC; "Workflow banao": save a task of many steps |
 | **0.32.0** | Learns how you speak, works offline for basic commands; PC health and reports; reads pages aloud, high contrast |
+| **0.33.0** | Knows what comes next: "save karo naam report desktop pe" fills the Save window by itself |
+| **0.34.0** | Works in any app without knowing it: save, search, fill a box, delete the selected item |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -708,6 +712,26 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - Keyboard only: Ctrl+Tab between pages, Esc to close
 - "Pichle commands dikhao": your recent commands
 - "Jab main office mode bolu to ...": your own words
+
+#### 0.33.0
+- "Save karo naam report desktop pe": name and folder
+- Untitled files: the Save window is filled for you
+- Office files saved with the Windows Save window
+- Asks before replacing a file that is already there
+- Closing with unsaved work: you choose what to do
+- "Save mat karo" or "rehne do" when an app asks
+- Done only when the title or the file proves it
+- Learns which apps always show a Save window
+
+#### 0.34.0
+- Works in any app without knowing its name
+- "Is file ko save karo" in every app, with proof
+- "Is app mein X search karo" searches only for X
+- Page text to Notepad without AI, word for word
+- "File name me report bharo" fills any box
+- "Selected item delete karo", asked first by name
+- Control's own action first, mouse and OCR last
+- Older apps through MSAA, classic boxes directly
 
 </details>
 

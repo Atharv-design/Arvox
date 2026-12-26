@@ -1,5 +1,25 @@
 # What's new in Arvox
 
+## 0.34.0
+- Works in any app without knowing its name
+- "Is file ko save karo" in every app, with proof
+- "Is app mein X search karo" searches only for X
+- Page text to Notepad without AI, word for word
+- "File name me report bharo" fills any box
+- "Selected item delete karo", asked first by name
+- Control's own action first, mouse and OCR last
+- Older apps through MSAA, classic boxes directly
+
+## 0.33.0
+- "Save karo naam report desktop pe": name and folder
+- Untitled files: the Save window is filled for you
+- Office files saved with the Windows Save window
+- Asks before replacing a file that is already there
+- Closing with unsaved work: you choose what to do
+- "Save mat karo" or "rehne do" when an app asks
+- Done only when the title or the file proves it
+- Learns which apps always show a Save window
+
 ## 0.32.0
 - Hinglish words you use often help Whisper spell right
 - Short orders it heard your way, learned after twice

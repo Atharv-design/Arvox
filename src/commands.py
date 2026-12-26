@@ -239,6 +239,9 @@ def decide(router, order, raw, spot):
         elif "things" in waiting:
             n = spoken_number(t)
             if n: return [("number", "", n)], f"Pressed {n}"
+        elif "choices" in waiting:
+            for rx, steps_, note_ in waiting["choices"]:
+                if re.fullmatch(rx, t): return steps_, note_
         elif re.fullmatch(YES, t): return [("yes", "", 0)], waiting["note"]
         if re.fullmatch(NO, t): return [("no", "", 0)], "Cancelled"
     raw = last_word(raw); t = simple(raw)
@@ -258,6 +261,12 @@ def decide(router, order, raw, spot):
             learned = accent.known(t)                                              # heard this way before, and it meant this, twice
             if learned: return [learned], "Done"
         except Exception: pass
+    fw = fill_wish(raw)
+    if fw: return [fw], "Filled"
+    if not writing and getattr(spot, "app", "") not in ("", "File Explorer") and re.fullmatch(DELETE_SELECTED, t) and not (re.match(r"(?:ise|isko|usko|use|ye|yeh|is|this|that|wo|woh)\b(?! (?:selected|item))", t) and files.last.get("paths")):
+        return [("uni", ("delete",), 0)], "Deleted"      # an item in any app, asked first; "isko" after Arvox used a file still means that file
+    sv = save_wish(raw, getattr(spot, "app", ""))                         # "save karo naam report desktop pe": the name and the folder, ready before Ctrl + S
+    if sv: return [sv], "Saved"
     k = app_key(t, getattr(spot, "app", ""))                               # Word's bold, Notepad's save, Tab for apps that show no buttons to Windows
     if k: return [k], SAID_KEY[k[1]]
     if (writing or (not spot.box and getattr(spot, "app", "") != "File Explorer")) and erase(t): return [erase(t)], "Deleted" if erase(t)[1] not in ("undo", "redo", "newline") else {"undo": "Undone", "redo": "Done again", "newline": "New line"}[erase(t)[1]]
@@ -443,6 +452,39 @@ def app_key(t, app):
             d = (m.group("d") or m.group("e") or "").replace("upar", "up").replace("neeche", "down").replace("niche", "down").replace("baayein", "left").replace("daayein", "right")
             name = {"left": "arrowleft", "right": "arrowright"}.get(d, d)
         return ("press", name, 0)
+    return None
+
+
+def place_(g): return rf"(?:(?:on|in|to|into) )?(?:the |my )?(?P<{g}>desktop|documents?|downloads?)(?: folder)?(?: (?:pe|par|me|mein|main|wale folder me))?"
+SAVE_ = r"save(?: (?:karo|kar do|kardo|kar|kr|kro|karde|it|this|the file|file|kar dena|please))*"
+NAMED_ = r"(?:as|naam|name|named|naam se|ke naam se|with the name|with name|by the name)"
+OBJ_ = r"(?:(?:is|iss|this|ye|yeh|meri|my) )?(?:(?:file|document|doc|ise|isko|ye|kaam|work|changes) )?(?:ko )?"
+SAVE_WISHES = [rf"{OBJ_}(?:{place_('p')} )?{SAVE_}(?: {NAMED_} (?P<n>.+?))?(?: {place_('p2')})?(?: {NAMED_} (?P<n2>.+?))?",
+               rf"{OBJ_}(?:{place_('p')} )?(?:(?:naam|name) )?(?P<n>.+?) (?:naam|name) (?:se|rakh ?ke|rakhkar|rakh kar|de ?ke)(?: {place_('p2')})? {SAVE_}",
+               rf"(?:file ka |iska )?(?:naam|name) (?P<n>.+?) (?:rakho|rakh do|rakhke|rakh ke|rakh kar|do) (?:aur |and |phir )?(?:{place_('p')} )?{SAVE_}(?: {place_('p2')})?"]
+
+
+def save_wish(raw, app):
+    """"File save karo", "save as report", "report naam se desktop pe save karo": one save step with the name and the folder.
+    Only in editors, and only when nothing else is asked."""
+    if not app or app in ("File Explorer", "Terminal"): return None                     # a browser saves web pages, Explorer has nothing to save
+    said = " ".join(re.sub(r"[,!?\u0964]+|\.(?=\s|$)", " ", raw).split())
+    low = said.lower()
+    if "save" not in low or len(low.split()) > 14: return None
+    as_new = bool(re.search(r"\bsave (?:it |this |the file )?as\b|\bsave a copy\b|\bnayi file\b|\bnew file\b", low))
+    probe = re.sub(r"\bsave as\b(?! \w)", "save", low)
+    probe = re.sub(r"\b(?:save a copy|save as)\b", "save as", probe)
+    for rx in SAVE_WISHES:
+        m = re.fullmatch(rx, probe)
+        if not m: continue
+        g = m.groupdict()
+        name = (g.get("n") or g.get("n2") or "").strip()
+        place = g.get("p") or g.get("p2") or ""
+        place = {"document": "documents", "download": "downloads"}.get(place, place)
+        if name and (re.search(r"\b(save|karo|kholo|band|likho|write|open)\b", name) or len(name.split()) > 6): return None
+        if name:                                                               # the name as it was said, with its capital letters
+            i = low.find(name); name = said[i:i + len(name)] if i >= 0 else name
+        return ("save", (name, place, as_new), 0)
     return None
 
 
@@ -794,15 +836,26 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             name = look.open_result(what, n or 1, stopped)
             notes is None or notes.append("Opened: " + " ".join(name.split())[:50])
         elif do == "fact":                                                    # "is page se heading copy karke Notepad me likho": the words on the page, then the app
-            carried = hands.fact(what, ai)[0]
+            import universal
+            if universal.PAGE_TEXT.fullmatch(what.strip()):                           # the whole text: read, not chosen by the AI
+                try: carried = universal.page_text()
+                except universal.Problem as p: raise Problem(str(p), p.kind)
+            else: carried = hands.fact(what, ai)[0]
             notes is None or notes.append("Copied: " + " ".join(carried.split())[:40])
         elif do == "scroll": scroll(what)
         elif do == "find":
-            find_in(what, raw, stopped)
+            import universal
+            find_in(universal.cleaned_search(what), raw, stopped)
             if WIN and screen.showing() in ("YouTube", "Google"):                    # a misheard name ("Carrie Minati"): the site's own fix is taken, without making the user wait
                 here = screen.current(); threading.Thread(target=look.fix_spelling, args=(here, 2.5, lambda: screen.current() != here), daemon=True).start()
         elif do == "erase": do_erase(what, n)
         elif do == "media": screen.media(what)
+        elif do == "uni":
+            note = universal_step(what, stopped)
+            if notes is not None and note: notes.append(note)
+        elif do == "save" or do == "press" and what in ("save", "print") or do == "predict":
+            note = predicted(do, what, ready, i, stopped)
+            if notes is not None and note: notes.append(note)
         elif do == "press": screen.press(*KEY_COMBOS[what])
         elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])
         elif do == "ask": guide.answer(what, ai, tongue["is"])
@@ -892,9 +945,11 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             if notes is not None: notes.append("Ad skipped" if what == "skip" else "Pressed " + name[:40])
         elif do == "tab": tab(what, n, raw)
         else:
-            try: window(do, what, sure)
+            try:
+                note = window(do, what, sure)
+                if note and notes is not None: notes.append(note)
             except Problem as p:
-                if p.kind == "ask": waiting.update(steps=ready[i:], until=time.time() + 20, note="Closing the others")
+                if p.kind == "ask" and "choices" not in waiting: waiting.update(steps=ready[i:], until=time.time() + 20, note="Closing the others")
                 raise
             sure = False
         if i + 1 < len(ready): settle((do, what, n), ready[i + 1][0], before, stopped)
@@ -939,6 +994,71 @@ def settle(step, then, before, stopped):
     if then == "write": raise Problem("Could not find where to write", "bad")
 
 
+def predicted(do, what, ready, i, stopped):
+    """Steps that know what comes next (predict.py): save, print, and the answers to "replace?" and "save changes?"."""
+    import predict
+    try:
+        if do == "predict":
+            return predict.replace(stopped) if what[0] == "replace" else predict.answer(what[1], stopped)
+        if not WIN:
+            screen.press(*KEY_COMBOS["save" if do == "save" else what]); return SAID_KEY["save" if do == "save" else what]
+        app = screen.app_now()
+        if do == "press" and what == "print": return predict.printing(app, stopped)
+        name, place, as_new = what if do == "save" else ("", "", False)
+        if app in EDITORS: return predict.save(app, name, place, as_new, stopped)
+        import universal
+        try: return universal.save(name, place, as_new, stopped)
+        except universal.Problem as p:
+            if not p.kind == "bad" or not str(p).startswith("This app shows no Save"): raise Problem(str(p), p.kind)
+            return "Pressed " + look.tap("save", 0, "save", (None, []), False, stopped)[:40]          # an app's own "Save to library" and the like, as before
+    except predict.Problem as p:
+        if p.kind == "ask": waiting.update(steps=[("predict", ("replace",), 0)], until=time.time() + 60, note="Replaced")
+        if p.kind == "choose":
+            waiting.update(choices=UNSAVED_CHOICES, until=time.time() + 120, note="Done"); raise Problem(str(p), "ask")
+        raise Problem(str(p), p.kind)
+
+
+def universal_step(what, stopped):
+    """Steps that work in any app (universal.py): fill a box, delete the selected item (asked first)."""
+    import universal
+    try:
+        if what[0] == "fill": return universal.fill(what[1], what[2], stopped=stopped)
+        if what[0] == "delete": universal.ask_delete(stopped)
+        if what[0] == "delete_yes": return universal.delete(stopped)
+    except universal.Problem as p:
+        if p.kind == "ask": waiting.update(steps=[("uni", ("delete_yes",), 0)], until=time.time() + 60, note="Deleted")
+        raise Problem(str(p), p.kind)
+
+
+LABEL_ = r"(?P<l>file ?name|file ka naam|naam|name|search(?: box)?|email|e-mail|title|subject|address|username|user name|[a-z]+ (?:box|field))"
+FILL_VERB_ = r"(?:bhar do|bharo|bhar de|bhardo|bhar dena|fill karo|fill kar do|fill|daal do|daalo|dalo|daldo|type karo|type kar do|enter karo)"
+DIALOG_ = r"(?:(?:jo |is |iss |the |this |open )?(?:dialog|window|box|form|popup)(?: (?:khula hai|khuli hai|open hai|jo khula hai|that is open|which is open))?(?: (?:usme|usmein|us me|isme|ismein|me|mein|main|in it|in))? )?"
+FILL_WISHES = [rf"{DIALOG_}{LABEL_}(?: (?:wale|wali))?(?: (?:box|field|jagah))?(?: (?:me|mein|main|par|pe|in))? (?P<t>.+?) {FILL_VERB_}",
+               rf"{DIALOG_}(?P<t>.+?) (?:naam|name|file name) {FILL_VERB_}",
+               rf"fill (?:the )?{LABEL_}(?: box| field)? with (?P<t>.+)", rf"(?:type|enter|put|write) (?P<t>.+?) in(?:to)? the {LABEL_}(?: box| field)?"]
+DELETE_SELECTED = r"(?:(?:is|iss|this) (?:app|application|window|list)(?: (?:me|mein|main|in))? )?(?:(?:jo )?(?:selected|select kiya hua|select kiya|select kiye hue|chuna hua|highlighted|ye|yeh|ise|isko|this|is|that|wo|woh)(?: (?:hai|wala|wali|item|cheez|chiz|row|entry|email|mail|song|gaana|note|message|task|one))*)(?: (?:usko|use|ise|isko|ko))? (?:delete|remove|hata|hatao|hata do|mita do|delete it)(?: (?:karo|kar do|kardo|kr do|kro|please|de|do))*|delete (?:the )?selected(?: item| one| row| entry)?"
+
+
+def fill_wish(raw):
+    """"File name me report bharo", "jo dialog khula hai usmein file name report bhar do": (label, text), the text as it was said."""
+    said = " ".join(re.sub(r"[,!?\u0964]+|\.(?=\s|$)", " ", raw).split()); low = said.lower()
+    if not re.search(r"\b(bhar|fill|daal|dal|likh|type|enter|put|write)", low) or len(low.split()) > 18: return None
+    for rx in FILL_WISHES:
+        m = re.fullmatch(rx, low)
+        if not m: continue
+        label, text = m.groupdict().get("l") or "file name", m.group("t").strip()
+        if not text or re.search(r"\b(password|passcode|otp|pin|cvv)\b", label + " " + text): return None
+        if re.fullmatch(r"(me|mein|main|usme|usmein|isme|ismein|in|it|ye|yeh)", text): return None
+        i = low.rfind(text); text = said[i:i + len(text)] if i >= 0 else text
+        return ("uni", ("fill", label.replace("file ka naam", "file name").replace("naam", "file name") if label in ("naam", "file ka naam") else label, text), 0)
+    return None
+
+
+UNSAVED_CHOICES = [(r"(?:(?:haan|han|ha|yes|ok|okay) )?(?:save(?: (?:karo|kar do|kardo|kar|kr|kro|it|changes|please|kar ke band karo|karke band karo))*|haan|yes|ok|okay)", [("predict", ("answer", "save"), 0)], "Saved"),
+                   (r"(?:save mat karo|save nahi karna|save nahi|mat save karo|bina save(?: kiye)?(?: band karo)?|don'?t save|don ?t save|do not save|no don'?t save|discard|nahi save karna)", [("predict", ("answer", "dont"), 0)], "Closed without saving"),
+                   (r"(?:rehne do|rahne do|cancel|nahi|no|mat karo|band mat karo|stop|ruko)", [("predict", ("answer", "cancel"), 0)], "Kept open")]
+
+
 def window(do, name, sure=False):
     if name.lower().startswith("all except "):
         keep = set(screen.windows_of(name[11:])); rest = [x for x in screen.windows() if x not in keep and screen.title(x) and screen.program_of(x) not in ("explorer.exe", "arvox.exe", "python.exe") or
@@ -959,7 +1079,15 @@ def window(do, name, sure=False):
             screen.press(0x57, screen.CTRL); return
     if not found: raise Problem(f"{name[:24]} is not open", "bad")
     if screen.program_of(found[0]) == "explorer.exe" and screen.title(found[0]) in ("", "Program Manager"): raise Problem("No window is open", "bad")
-    if do == "close": screen.close(found[0]); return
+    if do == "close":
+        app = (screen.app_now() if not name else name) if WIN else ""
+        screen.close(found[0])
+        if not WIN: return
+        import predict
+        try: return predict.closing(found[0], app)
+        except predict.Problem as p:
+            if p.kind == "choose": waiting.update(choices=UNSAVED_CHOICES, until=time.time() + 120, note="Done"); raise Problem(str(p), "ask")
+            raise Problem(str(p), p.kind)
     if do != "min": screen.bring(found[0])
     screen.shape(found[0], do)
 
