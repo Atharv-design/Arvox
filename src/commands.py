@@ -242,11 +242,22 @@ def decide(router, order, raw, spot):
         elif re.fullmatch(YES, t): return [("yes", "", 0)], waiting["note"]
         if re.fullmatch(NO, t): return [("no", "", 0)], "Cancelled"
     raw = last_word(raw); t = simple(raw)
+    try:
+        import flows
+        meant = flows.alias_for(t)                                                 # the person's own words for a command
+        if meant: raw = meant; t = simple(raw)
+    except Exception: pass
     bare = re.sub(r"^(?:(?:and|aur|then|phir|fir|now|ab|ok|okay|achha|acha|accha|so|to|bas|please|bhai|bro|arvox)\s+)+", "", t)
     if bare != t and len(bare.split()) >= 2: raw = t = bare                       # "and now open YouTube": the order is "open YouTube", and needs no AI
     spot.ready.wait(.35)
     writing, count = spot.box == "box", len(t.split())
     if writing and not told and re.search(REPORTED, t): return None                       # "Mummy bol rahi thi volume kam karo" is a story, not an order
+    if not writing or told:
+        try:
+            import accent
+            learned = accent.known(t)                                              # heard this way before, and it meant this, twice
+            if learned: return [learned], "Done"
+        except Exception: pass
     k = app_key(t, getattr(spot, "app", ""))                               # Word's bold, Notepad's save, Tab for apps that show no buttons to Windows
     if k: return [k], SAID_KEY[k[1]]
     if (writing or (not spot.box and getattr(spot, "app", "") != "File Explorer")) and erase(t): return [erase(t)], "Deleted" if erase(t)[1] not in ("undo", "redo", "newline") else {"undo": "Undone", "redo": "Done again", "newline": "New line"}[erase(t)[1]]
@@ -812,6 +823,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "index": index_step(what, notes, ai)
         elif do == "learn": learn_step(what, notes)
         elif do == "flow": flow_step(what, notes)
+        elif do == "care": care_step(what, notes, ai)
         elif do == "save_entry":
             end = time.time() + 10
             while True:
@@ -1058,6 +1070,47 @@ def unlock(what):
     import vault
     ok, why = vault.allowed(f"Arvox: {what}")
     if not ok: raise Problem(f"Nothing was deleted: {why}"[:120], "bad")
+
+
+def care_step(what, notes, ai=(None, [])):
+    """Health, diagnostics, reading aloud, history, aliases and accessibility."""
+    import health, flows
+    act, data = what
+    say = lambda words: notes is None or notes.append(words)
+    if act == "alias":
+        phrase, command = data
+        try: flows.alias_put(phrase, command)
+        except ValueError as e: raise Problem(str(e), "bad")
+        say(f"Now \"{phrase[:30]}\" does: {command[:40]}"); return
+    if act == "unalias": say("Alias removed" if flows.alias_remove(data) else "There was no such alias"); return
+    if act == "aliases":
+        a = flows.aliases()
+        raise guide.Show(card="\n".join(f"\"{k}\" -> {v}" for k, v in a.items()) or "No aliases yet. Say: jab main office mode bolu to notepad kholo", title="Your aliases")
+    if act == "read":
+        if not WIN: raise Problem("This works on Windows only", "bad")
+        page = guide.read_page(1.5)
+        text = ". ".join(" ".join((t.name or "").split()) for t in page.rows if t.kind in ("heading", "text", "link", "document", "row") and not t.off and t.name and not t.secret)
+        if len(text) < 20: raise Problem("I find nothing to read here", "bad")
+        guide.voice.say(text[:4000]); say("Reading aloud. Say: padhna band karo"); return
+    if act == "quiet": guide.voice.stop(); say("Stopped reading"); return
+    if act == "health": raise guide.Show(card=health.summary(*ai), title="PC and Arvox")
+    if act == "net":
+        lines = ["Internet: " + ("connected" if health.online() else "not connected")]
+        router, order = ai
+        if router and order: lines += [f"{p}: {s}" + (f" ({t} s)" if t else "") for p, s, t in health.providers_status(router, order)]
+        raise guide.Show(card="\n".join(lines), title="Internet and AI")
+    if act == "mic":
+        a = health.audio_check()
+        text = (f"Microphone in use: {a['default'] or 'unknown'}\n" + (f"Room noise: {a['noise_db']} dB\n" if a.get("noise_db") is not None else "") + a.get("advice", "")
+                + ("\n\nMicrophones: " + ", ".join(a["devices"]) if a.get("devices") else ""))
+        raise guide.Show(card=text, title="Microphone check")
+    if act == "report":
+        import update
+        text = health.report(None, ai[0], ai[1], update.VERSION)
+        path = health.save_report(text)
+        raise guide.Show(card=f"Saved on this PC: {path}\n\nNothing private is in it (keys, e-mails, numbers and your name are taken out). Nothing was sent.", title="Diagnostic report")
+    if act in ("history", "forget_history", "contrast", "rate", "window"): raise guide.Show(care=(act, data))
+    raise Problem("Not a command", "bad")
 
 
 def flow_step(what, notes):

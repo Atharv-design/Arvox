@@ -56,7 +56,7 @@ CONFIG = os.path.join(FOLDER, "settings.json")
 CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE5D8"
 LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
-            "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False,
+            "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
             "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
@@ -69,7 +69,9 @@ SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cWhere is dark mode?\u201d", "Shows it, or explains a page"), ("\u201cTurn on dark mode\u201d", "Does the steps. Esc stops it"),
        ("\u201cDekh aur seekh\u201d", "Learns a task you show it"), ("\u201cJahan ruka tha wahan se karo\u201d", "Goes on with a stopped task"),
        ("\u201cBold karo\u201d, \u201cSave karo\u201d", "In Word, Excel, PowerPoint, Notepad"),
-       ("\u201cWorkflow banao subah: chrome kholo, phir ...\u201d", "Then \u201csubah workflow chalao\u201d")]
+       ("\u201cWorkflow banao subah: chrome kholo, phir ...\u201d", "Then \u201csubah workflow chalao\u201d"),
+       ("\u201cIs page ko padh ke sunao\u201d", "Voice and speed in Preferences"), ("\u201cPC ka health batao\u201d", "Also \u201cmic test karo\u201d, \u201cdiagnostic report banao\u201d"),
+       ("\u201cJab main office mode bolu to ...\u201d", "Your own words for a command")]
 
 
 # ---------------------------------------------------------------- settings
@@ -111,11 +113,16 @@ def providers(cfg):
 
 
 def log_error(info):
-    """Error details only. Speech, text and keys are never written here."""
+    """Error details only. Speech, text and keys are never written here, and names, numbers and keys are taken out (health.redact)."""
     try:
         os.makedirs(FOLDER, exist_ok=True)
+        text = "".join(traceback.format_tb(info[2])) + info[0].__name__
+        try:
+            import health
+            text = health.redact(text)
+        except Exception: pass
         with open(os.path.join(FOLDER, "error.txt"), "w", encoding="utf-8") as f:
-            f.write("".join(traceback.format_tb(info[2])) + info[0].__name__)
+            f.write(text)
     except Exception:
         pass
 
@@ -178,9 +185,31 @@ def load_fonts():
         FAMILY[w] = (QFontDatabase.applicationFontFamilies(n) or ["Segoe UI"])[0] if n >= 0 else "Segoe UI"
 
 
+TEXT = [1.0]                                                                  # bigger text, from Preferences > Accessibility
+
+
+def high_contrast_on():
+    """True when Windows' own high contrast is on."""
+    if not WIN: return False
+    class HC(ctypes.Structure): _fields_ = [("size", ctypes.c_uint), ("flags", ctypes.c_uint), ("scheme", ctypes.c_wchar_p)]
+    h = HC(); h.size = ctypes.sizeof(HC)
+    try: return bool(USER.SystemParametersInfoW(0x0042, h.size, ctypes.byref(h), 0)) and bool(h.flags & 1)
+    except Exception: return False
+
+
+def apply_a11y(cfg):
+    """High contrast (chosen, or Windows' own) and bigger text, before any window is made; the reading voice and its speed."""
+    global CREAM, CARD, INK, SOFT, LINE, LOGO, CORAL, TINT, GREEN, RED, AMBER
+    if cfg.get("a11y_contrast") or (cfg.get("a11y_contrast") is None and high_contrast_on()):
+        CREAM, CARD, INK, SOFT, LINE = "#000000", "#121212", "#FFFFFF", "#E8E8E8", "#FFFFFF"
+        LOGO, CORAL, TINT, GREEN, RED, AMBER = "#FFD400", "#FFD400", "#2B2B00", "#7CFC00", "#FF7B7B", "#FFD400"
+    TEXT[0] = 1.12 if cfg.get("a11y_text") else 1.0
+    guide.voice.name, guide.voice.rate = cfg.get("a11y_voice", "") or "", int(cfg.get("a11y_rate", 0) or 0)
+
+
 def font(px, w=400):
     f = QFont([FAMILY.get(w, "Segoe UI"), "Segoe UI", "Nirmala UI"])
-    f.setPixelSize(px)
+    f.setPixelSize(max(8, round(px * TEXT[0])))
     if FAMILY.get(w) == "Segoe UI": f.setWeight(QFont.Weight(w))
     return f
 
@@ -211,7 +240,8 @@ def app_icon():
     return icon
 
 
-SHEET = f"""
+def make_sheet():
+    return f"""
 QWidget {{ color: {INK}; }}
 QToolTip {{ background: {CARD}; color: {INK}; border: 1px solid {LINE}; }}
 QLineEdit, QPlainTextEdit, QComboBox {{ background: {CREAM}; border: 1px solid {CREAM}; border-radius: 13px;
@@ -234,6 +264,9 @@ QMenu::item:selected {{ background: {TINT}; }}
 QMenu::item:disabled {{ color: {SOFT}; }}
 QMenu::separator {{ height: 1px; background: {LINE}; margin: 5px 10px; }}
 """
+
+
+SHEET = make_sheet()
 
 
 def label(text, px=14, w=400, color=INK, wrap=False):
@@ -865,9 +898,50 @@ class Window(QWidget):
         row.addLayout(words, 1)
         self.look = button("Check now", "soft", lambda: app.look_for_update(True), 12); row.addWidget(self.look)
         row.addWidget(Switch(cfg["notify"], "Update notifications", lambda v: app.put(notify=v)))
-        c.box.addLayout(row); col.addWidget(c); col.addStretch()
+        c.box.addLayout(row); col.addWidget(c)
+        col.addWidget(self.a11y_card()); col.addStretch()
         self.style_hint(cfg["style"])
         return page
+
+    def a11y_card(self):
+        """Accessibility: the reading voice and speed, high contrast and bigger text."""
+        cfg, app = self.app.cfg, self.app
+        c = Card(7)
+        c.box.addWidget(label("Accessibility", 14, 600))
+        row = QHBoxLayout(); row.addWidget(label("Reading voice", 13, 400)); row.addStretch()
+        self.voice_box = Combo(); self.voice_box.setFixedWidth(220); self.voice_box.setAccessibleName("Reading voice")
+        names = ["Windows default"] + guide.voice.voices()
+        self.voice_box.addItems(names); self.voice_box.setCurrentIndex(max(0, names.index(cfg["a11y_voice"])) if cfg["a11y_voice"] in names else 0)
+        self.voice_box.currentTextChanged.connect(lambda v: self.set_voice("" if v == "Windows default" else v)); row.addWidget(self.voice_box); c.box.addLayout(row)
+        row = QHBoxLayout(); row.addWidget(label("Reading speed", 13, 400)); row.addStretch()
+        speeds = {"Slow": -3, "Normal": 0, "Fast": 3}; now = next((k for k, v in speeds.items() if v == int(cfg["a11y_rate"] or 0)), "Normal")
+        sp = Chips(list(speeds), now, lambda v: self.set_rate(speeds[v]), 12); sp.setFixedWidth(210); row.addWidget(sp); c.box.addLayout(row)
+        row = QHBoxLayout(); row.addWidget(label("Hear a sample", 13, 400)); row.addStretch()
+        row.addWidget(button("Listen", "soft", lambda: guide.voice.say("This is how Arvox reads to you."), 12)); c.box.addLayout(row)
+        row = QHBoxLayout(); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("High contrast", 13, 400))
+        words.addWidget(label("Black, white and yellow. Follows Windows until you choose.", 12, 400, SOFT, True)); row.addLayout(words, 1)
+        hc = cfg["a11y_contrast"] if cfg["a11y_contrast"] is not None else high_contrast_on()
+        row.addWidget(Switch(bool(hc), "High contrast", lambda v: self.set_look(a11y_contrast=v))); c.box.addLayout(row)
+        row = QHBoxLayout(); row.addWidget(label("Bigger text", 13, 400)); row.addStretch()
+        row.addWidget(Switch(bool(cfg["a11y_text"]), "Bigger text", lambda v: self.set_look(a11y_text=v))); c.box.addLayout(row)
+        self.a11y_note = label("Keyboard: Tab moves, Space or Enter presses, Ctrl+Tab changes the page, Esc closes.", 12, 400, SOFT, True); c.box.addWidget(self.a11y_note)
+        return c
+
+    def set_voice(self, name): self.app.put(a11y_voice=name); guide.voice.name = name
+
+    def set_rate(self, rate): self.app.put(a11y_rate=rate); guide.voice.rate = rate
+
+    def set_look(self, **kw):
+        self.app.put(**kw); self.a11y_note.setText("Saved. It shows after Arvox starts again (right click the pill, Quit, then open Arvox).")
+
+    def keyPressEvent(self, e):
+        """Keyboard only: Esc closes, Ctrl+Tab and Ctrl+Shift+Tab change the page."""
+        if e.key() == Qt.Key_Escape: self.close(); return
+        if e.modifiers() & Qt.ControlModifier and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
+            names = [n for n in TABS]; now = self.pages.currentIndex() if self.pages.currentIndex() < len(names) else 0
+            step = -1 if e.key() == Qt.Key_Backtab or e.modifiers() & Qt.ShiftModifier else 1
+            self.show_tab(names[(now + step) % len(names)]); return
+        super().keyPressEvent(e)
 
     # -- the user's voice
     def voice_page(self):
@@ -1018,7 +1092,7 @@ class Window(QWidget):
     # -- behaviour
     def show_tab(self, name):
         if self.takes: self.end_teaching(); self.show_voice()
-        self.pages.setCurrentIndex(TABS.index(name)); self.end_catch(); self.refresh()
+        self.pages.setCurrentIndex(TABS.index(name)); self.tabs.paint(name); self.end_catch(); self.refresh()
         self.star.setVisible(name != "About")                 # that page has its own star button
         page = self.pages.currentWidget(); fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
         glide(fade, b"opacity", 0.0, 1.0, 200).finished.connect(lambda: page.setGraphicsEffect(None))
@@ -1438,6 +1512,12 @@ READ_EN = ["The weather is lovely today, so let us go for a short walk outside."
 class Arvox:
     def __init__(self, qt, server=None, quiet=False):
         self.qt, self.server, self.cfg = qt, server, load_config()
+        def clean():                                           # Windows shutting down or signing out is not a crash
+            try:
+                import health; health.stopped_cleanly()
+            except Exception: pass
+        try: qt.aboutToQuit.connect(clean); qt.commitDataRequest.connect(lambda *_: clean())
+        except Exception: pass
         self.events = queue.Queue()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
@@ -1484,6 +1564,13 @@ class Arvox:
         elif not self.cfg.get("index_asked"): QTimer.singleShot(90000, self.ask_index)           # well after start, so it never covers the update popup
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
         QTimer.singleShot(8000, self.offer_resume)                                      # a task that Arvox was doing when it closed
+        self.health_clock = QTimer(); self.health_clock.setInterval(300000); self.health_clock.timeout.connect(self.health_tick); self.health_clock.start()
+        QTimer.singleShot(10000, self.health_tick)
+        try:
+            import health
+            import update as _u
+            if health.started(_u.VERSION): QTimer.singleShot(12000, self.tell_crash)        # the last run did not end cleanly
+        except Exception: pass
         self.flow_clock = QTimer(); self.flow_clock.setInterval(30000); self.flow_clock.timeout.connect(self.flow_due); self.flow_clock.start()          # scheduled workflows
         threading.Thread(target=lambda: (time.sleep(8), commands.store_apps(), files.shelf.warm()), daemon=True).start()
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
@@ -1605,7 +1692,19 @@ class Arvox:
         self.put(only_me=on)
         if self.ears: self.set_hey(True)
 
+    def tell_crash(self, tries=0):
+        busy = self.state in ("held", "work", "live") or self.job or (self.popup and self.popup.isVisible()) or self.talk.isVisible() or self.updating
+        if busy:
+            if tries < 5: QTimer.singleShot(30000, lambda: self.tell_crash(tries + 1))
+            return
+        self.talk.plain = True; self.talk.avoid = None
+        self.talk.answer("Arvox closed unexpectedly", "The last time, Arvox did not close normally (an error, or Windows stopped it). A stopped task can go on: say 'jahan ruka tha wahan se karo'.\n\nTo help fix it, say 'diagnostic report banao': it is saved on this PC, without anything private, and nothing is sent.")
+
     def quit(self):
+        try:
+            import health
+            health.stopped_cleanly()
+        except Exception: pass
         self.keys.stop()
         if self.ears: self.ears.stop()
         if self.window: self.window.stop_mic()
@@ -1678,7 +1777,7 @@ class Arvox:
         if self.window: self.window.refresh()
 
     def menu(self, where):
-        m = QMenu(); m.setFont(font(13)); m.setStyleSheet(SHEET)
+        m = QMenu(); m.setFont(font(13)); m.setStyleSheet(make_sheet())
         m.setWindowFlags(m.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         m.setAttribute(Qt.WA_TranslucentBackground)
         for s in STYLES:
@@ -1710,6 +1809,9 @@ class Arvox:
             if not hands: self.stop_live()
             return
         if self.state in ("held", "work"): return          # key repeat, or still busy
+        guide.voice.stop()                                    # the person speaks: Arvox stops reading aloud
+        try: self.router.warm(providers(self.cfg))            # the connection to the speech provider gets ready while they speak
+        except Exception: pass
         if hands and (not providers(self.cfg) or self.keys.capture or (self.window and (self.window.mic_test or self.window.takes))): return
         self.spot = screen.Spot(); self.spot.hands = hands        # a new look at where the cursor is
         if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
@@ -1775,13 +1877,24 @@ class Arvox:
                         if g.best >= .25 and time.time() - getattr(self, "told_voice", 0) > 8:           # but it was close: maybe the user in a noisy room, so it is said instead of silence
                             self.told_voice = time.time(); self.events.put(("call", lambda: self.show("label", "Did not sound like you. Say it again", 2.2)))
                         continue
+                    if out and time.time() - getattr(self, "told_other", 0) > 20:                     # someone else spoke too: their part is left out, and said so
+                        self.told_other = time.time(); self.events.put(("call", lambda: self.show("label", "Another voice was left out", 1.8)))
                     data = [b for i, b in enumerate(data) if not any(a <= i < z for a, z in out)]
                 began, pcm = time.time(), louder(b"".join(data))
-                try: raw, who_, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", ("Hey Arvox. " if s.named else "") + cfg["words"])
+                guide.voice.stop()                                                                        # the person speaks: Arvox stops reading aloud
+                try: raw, who_, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", ("Hey Arvox. " if s.named else "") + self.hint_words(cfg))
                 except Problem as p:
-                    self.events.put(("problem", str(p)))
-                    if p.kind in ("key", "net"): self.events.put(("call", lambda: self.live is s and self.stop_live(True, str(p)))); break
-                    continue
+                    said = ""
+                    if p.kind in ("net", "server"):                                                       # no internet: a few fixed commands still work, heard on this PC
+                        try:
+                            import offline
+                            said = offline.command(pcm)
+                        except Exception: said = ""
+                    if said: raw, who_ = "Arvox " + offline.as_order(said), "offline"
+                    else:
+                        self.events.put(("problem", str(p)))
+                        if p.kind in ("key", "net"): self.events.put(("call", lambda: self.live is s and self.stop_live(True, str(p)))); break
+                        continue
                 rest = wake.after_name(raw)
                 if s.named and rest is None and self.woke > .8: rest = wake.drop_name(raw)
                 if s.named and rest is None: self.events.put(("call", lambda: self.live is s and self.stop_live(True))); break       # it was not the name after all
@@ -1851,10 +1964,28 @@ class Arvox:
             elif fresh and job.raw and self.job: wait = .5
             if quiet > wait: self.events.put(("up", front_window())); return
 
-    def text_of(self, cfg, order, pcm, hands):
-        """Speech to text. After "Hey Arvox", the name must really be in it and is taken off. None when it is not there."""
-        words = ("Hey Arvox. " + cfg["words"]).strip() if hands else cfg["words"]
-        raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", words)
+    def hint_words(self, cfg):
+        """Spelling hints for speech to text: the person's own words, the words Arvox learned they say often, and the app in front.
+        Nothing from the screen's text goes with it."""
+        try:
+            import accent
+            learned = accent.hints()
+        except Exception: learned = ""
+        app = (self.spot.app if getattr(self, "spot", None) and self.spot.app else getattr(self.spot, "site", "")) if getattr(self, "spot", None) else ""
+        return ", ".join(x for x in (cfg["words"], learned, app) if x)[:300]
+
+    def text_of(self, cfg, order, pcm, hands, final=False):
+        """Speech to text. After "Hey Arvox", the name must really be in it and is taken off. None when it is not there.
+        With no internet, a few fixed commands are still understood on this PC (offline.py)."""
+        words = self.hint_words(cfg)
+        words = ("Hey Arvox. " + words).strip() if hands else words
+        try: raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", words)
+        except Problem as p:
+            if not final or p.kind not in ("net", "server"): raise
+            import offline
+            said = offline.command(pcm)
+            if not said: raise
+            return "Arvox " + offline.as_order(said), "offline"                  # a command, never text to type
         if not hands: return raw, who
         rest = wake.after_name(raw)
         return (wake.drop_name(raw) if rest is None and self.woke > .8 else rest), who          # a sure ear is believed when the name is spelled strangely
@@ -1985,6 +2116,35 @@ class Arvox:
         self.job = mine[0] = resume.worker(data, (self.router, providers(self.cfg)), tell)
         self.show("label", "Going on: " + data["said"][:50], 1.6)
         self.job.start()
+
+    def care(self, act, data):
+        """The parts of health and accessibility that belong to the app itself."""
+        self.talk.plain = True; self.talk.avoid = None
+        if act == "history":
+            rows = getattr(self, "history", [])
+            text = "\n".join(f"{time.strftime('%H:%M', time.localtime(t))}  {said[:60]}  ->  {what[:40]}" for t, said, what in rows[-20:]) or "No commands yet since Arvox started"
+            self.talk.answer("Your last commands", text + "\n\nKept only while Arvox is open, never saved. Say 'command history saaf karo' to clear it.")
+        elif act == "forget_history": self.history = []; self.show("label", "Command history cleared", 1.6)
+        elif act == "contrast": self.put(a11y_contrast=bool(data)); self.talk.answer("High contrast " + ("on" if data else "off"), "It shows after Arvox starts again: right click the pill, choose Quit, then open Arvox.")
+        elif act == "rate": self.put(a11y_rate=int(data)); guide.voice.rate = int(data); self.show("label", {-3: "Reading slower", 3: "Reading faster"}.get(int(data), "Normal reading speed"), 1.6)
+        elif act == "window": self.open()
+
+    def remember_command(self, said, what):
+        """Command history for this session only: in memory, never written to disk."""
+        self.history = (getattr(self, "history", []) + [(time.time(), " ".join(str(said).split())[:120], str(what)[:80])])[-30:]
+
+    def health_tick(self):
+        """Every five minutes: Arvox's own memory, to notice a slow leak; and a nearly full disk. Each said at most once in six hours."""
+        try:
+            import health
+            health.watch.add(health.own_memory_mb())
+            now = time.time()
+            if now - getattr(self, "health_told", 0) < 6 * 3600 or self.state != "idle": return
+            dsk = health.disk()
+            note = ("Arvox's memory keeps growing. Restarting it once will help" if health.watch.leaking()
+                    else f"The disk is almost full: {dsk[1]} GB free" if dsk and dsk[0] < 5 else "")
+            if note: self.health_told = now; self.show("label", note, 4)
+        except Exception: pass
 
     def flow_due(self):
         """Every half minute: a scheduled workflow that is due runs, when Arvox is not busy. It never says yes to anything by itself."""
@@ -2147,6 +2307,7 @@ class Arvox:
         if what.get("work"): self.begin_job(*what["work"], recipe=what.get("recipe")); return
         if what.get("resume"): self.resume_job(what["resume"]); return
         if what.get("flow"): self.run_flow(*what["flow"]); return
+        if what.get("care"): self.care(*what["care"]); return
         if what.get("copy"):
             self.kept = None; self.qt.clipboard().setText(what["copy"])
             if not what.get("card"): self.said = "Link copied"; self.show("done", "", 2.4); return
@@ -2250,7 +2411,7 @@ class Arvox:
             if job and job.raw: raw, who, listen = job.raw, job.who, job.listen
             else:
                 job = None
-                raw, who = self.text_of(cfg, order, pcm, self.hands)
+                raw, who = self.text_of(cfg, order, pcm, self.hands, final=True)
                 listen = time.time() - t
             self.unsent = None
             if order and who != order[0] and time.time() - self.told > 86400 and any(s[:2] == (order[0], "speech") and u > time.time() + 60 for s, u in dict(self.router.rest).items()):
@@ -2281,6 +2442,12 @@ class Arvox:
                     if later and later.why == "other" and all(x[0] in auto.SMALL for x in plan[0]): later.go(later.single)
                     import engine
                     engine.note("command", seconds=time.time() - t0, steps=len(plan[0]), ai=self.router.calls - calls, intent=engine.intent(raw, plan[0])[0])
+                    self.remember_command(raw, " \u2192 ".join(notes) or plan[1])
+                    if self.router.calls - calls > 0 and len(plan[0]) == 1:                    # the AI was needed: next time this way of saying it is known at once
+                        try:
+                            import accent
+                            accent.learn(raw, plan[0][0])
+                        except Exception: pass
                     if self.brain:
                         try: self.brain.memory.task("command", engine.intent(raw, plan[0])[0], plan[1], "done")                    # Arvox's own note of what it did, never the user's words
                         except Exception: pass
@@ -2290,11 +2457,12 @@ class Arvox:
                 except Problem as p:
                     if stopped(): return
                     if look.last: self.note_speed(do=1, step=plan[0][0][0], listen=listen, clean=clean, wait=time.time() - t0, **look.last); look.last.clear()
+                    self.remember_command(raw, "shown" if p.kind in ("show", "numbers", "pick") else f"not done: {p}")
                     if p.kind == "show": self.events.put(("show", p.what)); return
                     if p.kind == "ask": self.events.put(("ask", str(p))); return
                     if p.kind == "pick": self.events.put(("pick", str(p))); return
                     if p.kind == "numbers": self.events.put(("numbers", str(p))); return
-                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "erase", "media", "work", "take", "set", "select", "click", "link", "yes", "no", "file", "picked", "key", "press", "result", "fact", "flow", "learn", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
+                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "erase", "media", "work", "take", "set", "select", "click", "link", "yes", "no", "file", "picked", "key", "press", "result", "fact", "flow", "learn", "care", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
@@ -2434,7 +2602,9 @@ def main():
     if not server and ask_running(b"open"): return
     qt = QApplication(sys.argv[:1])
     qt.setStyle("Fusion"); qt.setQuitOnLastWindowClosed(False); qt.setApplicationName(APP)
-    load_fonts(); qt.setFont(font(14)); qt.setStyleSheet(SHEET); qt.setWindowIcon(app_icon())
+    try: apply_a11y(load_config())
+    except Exception: pass
+    load_fonts(); qt.setFont(font(14)); qt.setStyleSheet(make_sheet()); qt.setWindowIcon(app_icon())
     if not server:
         QMessageBox.information(None, APP, "An older Arvox is still open.\nRight click its pill, choose Quit, then open Arvox again.")
         return

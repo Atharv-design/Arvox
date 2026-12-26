@@ -56,7 +56,7 @@ class Thing:
     def table(self, place): return ctypes.cast(ctypes.cast(self.p, ctypes.POINTER(P))[0], ctypes.POINTER(P))[place]
 
     def ask(self, name, how, *args):
-        """how: 1 calls, 2 reads, 4 writes."""
+        """how: 1 calls, 2 reads, 4 writes, 8 writes an object."""
         number, text = ctypes.c_long(), ctypes.c_wchar_p(name); nothing = (ctypes.c_byte * 16)()
         find = ctypes.WINFUNCTYPE(HR, P, P, P, w.UINT, w.DWORD, P)(self.table(5))
         if find(self.p, nothing, ctypes.byref(text), 1, 0x400, ctypes.byref(number)): raise OSError(name)
@@ -66,9 +66,9 @@ class Thing:
             elif isinstance(a, str): b = AUT.SysAllocString(a); strings.append(b); slot.kind, slot.value = 8, b
             else: slot.kind, slot.value = 3, int(a) & 0xFFFFFFFF
         put = ctypes.c_long(-3)
-        params = Params(row, ctypes.pointer(put) if how == 4 else None, len(args), 1 if how == 4 else 0); out = Variant()
+        params = Params(row, ctypes.pointer(put) if how in (4, 8) else None, len(args), 1 if how in (4, 8) else 0); out = Variant()
         run = ctypes.WINFUNCTYPE(HR, P, ctypes.c_long, P, w.DWORD, ctypes.c_ushort, P, P, P, P)(self.table(6))
-        bad = run(self.p, number, nothing, 0x400, how, ctypes.byref(params), None if how == 4 else ctypes.byref(out), None, None)
+        bad = run(self.p, number, nothing, 0x400, how, ctypes.byref(params), None if how in (4, 8) else ctypes.byref(out), None, None)
         free = AUT.SysFreeString; free.argtypes = [P]
         for b in strings: free(b)
         if bad: raise OSError(f"{name} {bad & 0xFFFFFFFF:#x}")
@@ -82,6 +82,7 @@ class Thing:
     def read(self, name, *args): return self.ask(name, 2 if not args else 3, *args)
     def call(self, name, *args): return self.ask(name, 1, *args)
     def write(self, name, value): return self.ask(name, 4, value)
+    def write_object(self, name, value): return self.ask(name, 8, value)
 
 
 class Com:

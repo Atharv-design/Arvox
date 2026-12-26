@@ -35,7 +35,7 @@ def load():
     try:
         if os.path.exists(path()):
             data = json.loads(vault.read_sealed(path()).decode("utf-8"))
-            if isinstance(data, dict): return {"flows": data.get("flows", {}), "schedules": data.get("schedules", []), "resume": data.get("resume")}
+            if isinstance(data, dict): return {"flows": data.get("flows", {}), "schedules": data.get("schedules", []), "resume": data.get("resume"), "aliases": data.get("aliases", {}), "trash": data.get("trash", {})}
     except Exception: pass
     return {"flows": {}, "schedules": [], "resume": None}
 
@@ -198,6 +198,31 @@ def history(name):
     lines = [f"{time.strftime('%d %b %H:%M', time.localtime(r['at']))}  {r['result']}  ({r['done']} of {r['of']} steps)" for r in f.get("runs", [])[-10:]]
     v = len(f.get("versions", []))
     return ("\n".join(lines) if lines else "Not run yet") + (f"\n\n{v} older version(s) kept" if v else "")
+
+
+# ---------------------------------------------------------------- aliases: the person's own words for a command
+def alias_put(phrase, command):
+    k = key(phrase)
+    if not k or not command.strip(): raise ValueError("Say both: your words, and what they should do")
+    if PUBLIC.search(command.lower()) and re.search(r"\b(pay|payment|upi)\b", command.lower()): raise ValueError("Arvox never pays")
+    with lock:
+        data = load(); data.setdefault("aliases", {})[k] = command.strip()[:300]; save(data)
+
+
+def alias_for(text):
+    """The command an alias stands for, or None."""
+    data = load(); return (data.get("aliases") or {}).get(key(text))
+
+
+def aliases():
+    return load().get("aliases") or {}
+
+
+def alias_remove(phrase):
+    k = key(phrase)
+    with lock:
+        data = load(); got = (data.get("aliases") or {}).pop(k, None); save(data)
+    return got is not None
 
 
 # ---------------------------------------------------------------- schedules

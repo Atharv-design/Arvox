@@ -530,6 +530,19 @@ class Router:
         if prompt and len(text.split()) > 2 and text.strip() in prompt: text = ""      # Whisper echoed the hint, not speech
         return text, who, model
 
+    def warm(self, providers):
+        """Opens the connection to the provider that will hear the speech, while the person is still speaking, so the answer comes
+        sooner. At most once a minute; never waits."""
+        if time.time() - getattr(self, "warmed", 0) < 60: return
+        self.warmed = time.time()
+        who, _ = self.next_up("speech", providers)
+        url = PROVIDERS.get(who, {}).get("url", "")
+        if not url or "127.0.0.1" in url: return
+        def go():
+            try: HTTP.request("HEAD", url, timeout=3, allow_redirects=False)
+            except Exception: pass
+        threading.Thread(target=go, daemon=True).start()
+
     def second_ear(self, url, key, wav, words, left):
         """Lets the other Whisper listen again and find the language by itself. It has a free limit of its own, and is asked
         only when the first answer looks wrong, because free limits are small."""

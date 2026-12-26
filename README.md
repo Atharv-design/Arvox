@@ -156,6 +156,7 @@ Hinglish and English. Hinglish is always in English letters.
 | **Your memory** | On your PC only, encrypted by Windows where your edition allows, and only your Windows account can open it. Stays through updates. 500 MB limit to start |
 | **Locked** | Deleting it asks Windows Hello or your Arvox PIN. Deleted memory stays 7 days, so "memory wapas lao" brings it back |
 | **Learns from work** | Remembers the way a task worked and does it faster next time. Never learns passwords, or bank, payment and government sites. "Kya kya seekha hai" lists it all |
+| **Learns how you speak** | Short orders Whisper hears your way, like "rom open kar", are kept after they meant the same twice, sealed for your Windows account. Never sentences you dictate |
 
 <details>
 <summary><b>What it learns, and what you can ask</b></summary>
@@ -227,7 +228,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 52 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 53 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -284,6 +285,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.25.0** | Stopped part way? A card shows what got done; No internet: the task waits and goes on by itself |
 | **0.26.0** | Checks the spot with Windows before every click; "Bold karo", "save karo" in Word, Excel, Notepad |
 | **0.29.0** | Reads apps that name nothing, from a picture on your PC; "Workflow banao": save a task of many steps |
+| **0.32.0** | Learns how you speak, works offline for basic commands; PC health and reports; reads pages aloud, high contrast |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -686,6 +688,26 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - History, older versions, and go on from a stop
 - Never repeats a send, post or delete
 - Fixed: cards were cut at the right on some PCs
+
+#### 0.32.0
+- Hinglish words you use often help Whisper spell right
+- Short orders it heard your way, learned after twice
+- Basic commands work offline when the internet drops
+- Another person's voice is left out, and it says so
+- Speaking stops the reading voice at once
+- Connects early when you press the key, less waiting
+- "PC ka health batao": processor, memory and disk
+- Arvox watches its own memory and warns of a leak
+- "Mic test karo" and "internet check karo"
+- "Diagnostic report banao", with private words removed
+- Says so after a crash and offers what was left
+- Error log keeps no keys, mails or numbers
+- "Is page ko padh ke sunao", in the voice you choose
+- Reading speed: slow, normal or fast
+- High contrast and bigger text in Preferences
+- Keyboard only: Ctrl+Tab between pages, Esc to close
+- "Pichle commands dikhao": your recent commands
+- "Jab main office mode bolu to ...": your own words
 
 </details>
 

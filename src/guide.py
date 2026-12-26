@@ -303,23 +303,46 @@ class Follower:
 
 # ---------------------------------------------------------------- reading aloud
 class Voice:
-    """Windows' own voice. It works without internet."""
-    def __init__(self): self.turn = 0
+    """Windows' own voice. It works without internet. The person chooses which installed voice and how fast (-5 slow to 5 fast)."""
+    def __init__(self): self.turn, self.name, self.rate, self.speaking = 0, "", 0, False
 
     def say(self, text, done=lambda: None):
         self.turn += 1; mine = self.turn
         if screen.WIN: threading.Thread(target=self.run, args=(text, mine, done), daemon=True).start()
 
-    def stop(self): self.turn += 1
+    def stop(self): self.turn += 1                                            # also when the person starts to speak: Arvox stops talking
+
+    def voices(self):
+        """The names of the voices installed in Windows."""
+        if not screen.WIN: return []
+        import shell
+        try:
+            with shell.Com():
+                tokens = shell.make("{96749377-3391-11D2-9EE3-00C04F797396}").call("GetVoices")
+                return [tokens.call("Item", i).call("GetDescription") for i in range(tokens.read("Count"))]
+        except OSError: return []
+
+    def setup(self, voice):
+        """The chosen voice and speed, on a new Windows voice object."""
+        if self.rate: voice.write("Rate", max(-10, min(10, int(self.rate) * 2)))
+        if self.name:
+            tokens = voice.call("GetVoices")
+            for i in range(tokens.read("Count")):
+                t = tokens.call("Item", i)
+                if t.call("GetDescription") == self.name: voice.write_object("Voice", t); break
 
     def run(self, text, mine, done):
         import shell
         try:
             with shell.Com():
-                voice = shell.make("{96749377-3391-11D2-9EE3-00C04F797396}"); voice.call("Speak", text, 1)
+                voice = shell.make("{96749377-3391-11D2-9EE3-00C04F797396}")
+                try: self.setup(voice)
+                except OSError: pass                                              # the default voice and speed then
+                self.speaking = True; voice.call("Speak", text, 1)
                 while self.turn == mine and not voice.call("WaitUntilDone", 120): pass
                 if self.turn != mine: voice.call("Speak", "", 3)                # empty and at once: be quiet
         except OSError: pass
+        self.speaking = False
         done()
 
 

@@ -146,10 +146,37 @@ def flow_wish(t, raw):
     return None
 
 
+def care_wish(t, raw):
+    """Health, diagnostics, reading aloud, command history, the person's own words (aliases) and accessibility, by voice."""
+    words = " ".join(romanize(raw).lower().split()).strip(" .!?")
+    m = re.fullmatch(r"(?:alias|shortcut) (?:banao|bana do|bnao|create karo) (?P<x>.+?) (?:matlab|means|ka matlab|=) (?P<y>.+)|jab (?:main|mai|mein|bhi main) (?P<a>.+?) (?:bolu|bolun|bolu to|kahu|kahun|bolunga)(?: to| toh)? (?P<b>.+?)(?: karna| karo| kar do| kar dena)?|when(?:ever)? i say (?P<c>.+?),? (?:do|then do|you should do|then) (?P<d>.+)", words)
+    if m:
+        x = (m.group("x") or m.group("a") or m.group("c")).strip(" ,'\""); y = (m.group("y") or m.group("b") or m.group("d")).strip(" ,'\"")
+        if x and y and len(x.split()) <= 6: return [("care", ("alias", (x, y)), 0)]
+    m = re.fullmatch(r"(?P<x>.+?) (?:alias|shortcut) (?:hatao|hata do|delete karo|remove karo|mita do)", t)
+    if m: return [("care", ("unalias", m.group("x")), 0)]
+    if re.search(r"\b(?:mere|my|saare|list|show)\b.*\b(?:aliases|shortcuts)\b|\baliases? (?:dikhao|batao)\b", t): return [("care", ("aliases", ""), 0)]
+    if re.search(r"\bcommand history\b.*\b(?:saaf|clear|delete|hatao|mita)\b|\b(?:clear|delete) (?:my )?command history\b", t): return [("care", ("forget_history", ""), 0)]
+    if re.search(r"\b(?:pichle|pichhle|last|recent|purane)\b.*\bcommands?\b|\bcommand history\b|\bmaine (?:kya kya|abhi) (?:bola|kaha)\b", t): return [("care", ("history", ""), 0)]
+    if re.search(r"\b(?:padh(?:ke|kar)? sunao|padh ke sunao|zor se padho|read (?:this |the )?(?:page |screen |it )?(?:out )?a?loud|read (?:this|the) page|is page ko padho|ye page padho|screen padh(?:o| ke sunao)|bol ke sunao)\b", t): return [("care", ("read", ""), 0)]
+    if re.fullmatch(r"(?:padhna|bolna|reading) (?:band karo|band kar do|rok do|roko)|stop reading|chup ho jao|chup karo|be quiet", t): return [("care", ("quiet", ""), 0)]
+    if re.search(r"\b(?:diagnostic|diagnostics)\b|\breport banao\b.*\b(?:arvox|problem|error)\b|\b(?:problem|error) report\b", t): return [("care", ("report", ""), 0)]
+    if re.search(r"\b(?:mic|microphone|maaik|maik)\b.*\b(?:test|check|jaanch|jaach|theek hai|kaam kar raha)\b|\b(?:noise|shor|awaaz)\b.*\b(?:test|check|kitna|kitni)\b", t): return [("care", ("mic", ""), 0)]
+    if re.search(r"\b(?:internet|net|connection|providers?|api)\b.*\b(?:check|status|chal raha|theek|working|test)\b", t): return [("care", ("net", ""), 0)]
+    if re.search(r"\b(?:system|pc|computer|laptop)\b.*\b(?:health|status|haal|halat|kaisa chal raha|kitna busy|slow kyu)\b|\bhealth check\b|\b(?:cpu|ram|processor|disk|storage)\b.*\b(?:kitna|kitni|usage|check|batao|status|use)\b|\barvox\b.*\b(?:kitni ram|kitna memory|resource|usage)\b", t): return [("care", ("health", ""), 0)]
+    if re.search(r"\bhigh contrast\b", t):
+        if re.search(r"\b(?:off|band|hatao|disable|nahi)\b", t): return [("care", ("contrast", False), 0)]
+        if re.search(r"\b(?:on|chalu|karo|kar do|enable|laga\w*)\b", t): return [("care", ("contrast", True), 0)]
+    if re.search(r"\b(?:padhne|bolne|reading|speech|awaaz)\b.*\b(?:speed|raftaar)\b|\b(?:dheere|tez|slow|fast|jaldi)\b (?:padho|bolo|read|speak)\b", t):
+        return [("care", ("rate", -3 if re.search(r"\b(?:dheere|slow|kam)\b", t) else 3 if re.search(r"\b(?:tez|fast|jaldi|zyada)\b", t) else 0), 0)]
+    if re.fullmatch(r"(?:arvox (?:ka |ki )?(?:window|settings|setting|preferences)|arvox) (?:kholo|khol do|open karo)|open arvox(?: settings| window| preferences)?", t): return [("care", ("window", ""), 0)]
+    return None
+
+
 def learn_wish(t, raw):
     """Teaching Arvox a task, running a taught task by its name, listing and forgetting learned tasks."""
     import learn
-    c = flow_wish(t, raw)
+    c = care_wish(t, raw) or flow_wish(t, raw)
     if c: return c
     if RESUME_FORGET.search(t): return [("learn", ("resume_forget", ""), 0)]
     if RESUME.search(t) and not re.search(r"\b(mat|nahi|na)\b", t): return [("learn", ("resume", ""), 0)]

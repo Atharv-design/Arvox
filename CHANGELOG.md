@@ -1,5 +1,25 @@
 # What's new in Arvox
 
+## 0.32.0
+- Hinglish words you use often help Whisper spell right
+- Short orders it heard your way, learned after twice
+- Basic commands work offline when the internet drops
+- Another person's voice is left out, and it says so
+- Speaking stops the reading voice at once
+- Connects early when you press the key, less waiting
+- "PC ka health batao": processor, memory and disk
+- Arvox watches its own memory and warns of a leak
+- "Mic test karo" and "internet check karo"
+- "Diagnostic report banao", with private words removed
+- Says so after a crash and offers what was left
+- Error log keeps no keys, mails or numbers
+- "Is page ko padh ke sunao", in the voice you choose
+- Reading speed: slow, normal or fast
+- High contrast and bigger text in Preferences
+- Keyboard only: Ctrl+Tab between pages, Esc to close
+- "Pichle commands dikhao": your recent commands
+- "Jab main office mode bolu to ...": your own words
+
 ## 0.29.0
 - Reads apps that name nothing, from a picture on your PC
 - The picture is deleted at once and never sent
