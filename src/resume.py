@@ -8,9 +8,12 @@ again, so going on can never send or post twice. A job older than a day is not o
 import json
 import os
 import re
+import threading
 import time
 
 import vault
+
+lock = threading.Lock()
 
 KEEP = 24 * 3600
 PUBLIC_DONE = re.compile(r"^(?:pressed|double clicked) (?P<x>.*?(?:\b(?:send|submit|post|publish|share|tweet|reply|delete|remove|discard|empty|buy|place order|pay|book|confirm|apply|register|invite|follow|connect|like|forward)\b).*?)(?: \[|$)", re.I)
@@ -28,7 +31,9 @@ def save(job, why="running"):
                 "found": list(getattr(job, "found", []))[-10:], "apps": list(getattr(job, "apps", []))[-6:], "why": why, "at": time.time(),
                 "count": len(job.steps), "done_public": public_done(job.steps)}
         os.makedirs(vault.HOME, exist_ok=True)
-        vault.write_sealed(path(), json.dumps(data).encode("utf-8"))
+        with lock:
+            if why == "running" and not getattr(job, "on", True): return False        # it was stopped meanwhile: the stop's note stays
+            vault.write_sealed(path(), json.dumps(data).encode("utf-8"))
         return True
     except Exception:
         return False
@@ -55,8 +60,9 @@ def load(now=None):
 
 
 def clear():
-    try: os.remove(path())
-    except OSError: pass
+    with lock:
+        try: os.remove(path())
+        except OSError: pass
 
 
 def describe(data):

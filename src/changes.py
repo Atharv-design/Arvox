@@ -23,7 +23,10 @@ def seen(root):
 
 
 def note(root):
-    with lock: counts[root] = counts.get(root, 0) + 1
+    with lock:
+        counts[root] = counts.get(root, 0) + 1
+        if len(counts) > 4000:                                                     # windows that closed long ago are let go; a fresh read follows
+            for k in list(counts)[:2000]: counts.pop(k, None)
 
 
 def running(): return state["on"]
@@ -77,6 +80,7 @@ class Cache:
         at, mark, old_title, page = got
         if old_title != title or seen(window) != mark or time.time() - at > self.fresh_for or mark <= 0:
             self.rows.pop(window, None); self.misses += 1; return None
+        if len(self.uses) > 200: self.uses.clear()
         self.uses[window] = self.uses.get(window, 0) + 1
         if self.uses[window] % self.check_every == 0: self.misses += 1; return None      # time to check the reading against a fresh one
         self.hits += 1; return page
@@ -91,6 +95,7 @@ class Cache:
 
     def put(self, window, title, page, mark=None):
         self.rows = {k: v for k, v in self.rows.items() if time.time() - v[0] < 30}       # old readings are let go
+        while len(self.rows) >= 8: self.rows.pop(min(self.rows, key=lambda k: self.rows[k][0]))      # and at most a few windows are kept
         self.rows[window] = (time.time(), seen(window) if mark is None else mark, title, page)
 
     def drop(self, window=None):

@@ -37,13 +37,24 @@ def swap(a, b):
     return 1
 
 
+@functools.lru_cache(1)
+def costs():
+    """swap() for every pair of letters, worked out once: the same numbers, read from a table."""
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    return {x: {y: swap(x, y) for y in letters} for x in letters}
+
+
 def distance(a, b, most):
     """How far the heard sounds a are from the order b. A lost first sound and vowels cost little."""
-    row = [0.0]
-    for j, c in enumerate(b): row.append(row[-1] + (.35 if c in VOWELS or j == 0 else .8))
-    for i, x in enumerate(a):
-        new = [row[0] + (.4 if x in VOWELS else .8)]
-        for j, y in enumerate(b): new.append(min(row[j] + swap(x, y), row[j + 1] + (.4 if x in VOWELS else .8), new[j] + (.35 if y in VOWELS or j == 0 else .8)))
+    table = costs(); row = [0.0]
+    add = [(.35 if c in VOWELS or j == 0 else .8) for j, c in enumerate(b)]
+    for j in range(len(b)): row.append(row[-1] + add[j])
+    for x in a:
+        lose = .4 if x in VOWELS else .8; near = table.get(x)
+        new = [row[0] + lose]
+        for j, y in enumerate(b):
+            s = near.get(y, 1) if near else swap(x, y)
+            new.append(min(row[j] + s, row[j + 1] + lose, new[j] + add[j]))
         row = new
         if min(row) > most: return 9.0
     return row[-1]

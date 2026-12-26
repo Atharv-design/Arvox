@@ -1,5 +1,11 @@
 # What's new in Arvox
 
+## 0.23.1
+- Esc during a step no longer says Arvox closed
+- Spoken commands are matched about 3x faster
+- The screen cache stays small, even after days
+- Tested with 800 tasks in a row: nothing grew
+
 ## 0.23.0
 - "Jahan ruka tha wahan se karo": goes on with a task
 - A task cut by Esc, a crash or restart is kept

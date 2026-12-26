@@ -200,8 +200,9 @@ class Worker:
 
     # -- what the user can do at any moment
     def stop(self):
-        if self.on and self.steps: keep(self, "stopped")                       # "jahan ruka tha wahan se karo" can go on from here
-        self.on = False; self.free.set()
+        was = self.on; self.on = False                                          # first: no step note can come after this
+        if was and self.steps: keep(self, "stopped")                           # "jahan ruka tha wahan se karo" can go on from here
+        self.free.set()
     def paused(self): return not self.free.is_set()
     @property
     def asked(self): return self.question                                     # it waits for an answer, not only for "continue"
@@ -309,7 +310,7 @@ class Worker:
                 if self.count >= self.limit: self.limit += MOST; self.hold("more", f"{self.count} steps done. Say continue"); self.gate()
                 how = self.one()
                 if how == "over": return
-                if how == "did": keep(self)
+                if how == "did" and self.on: keep(self)                              # after a stop, the stop's own note stays
                 if how == "did" and self.single: self.single = False; self.hold("single", "Step done. Say next or continue")
         except Ended: pass
         except Problem as p: self.end("bad", str(p))
