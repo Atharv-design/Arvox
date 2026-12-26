@@ -1,5 +1,20 @@
 # What's new in Arvox
 
+## 0.20.0
+- Remembers the way a task worked, does it again faster
+- "Dekh aur seekh": learns a task you show it
+- Runs a shown task by its name, checking every step
+- "Wahi file", "usko rename karo" mean the last file
+- Never learns passwords, bank, payment or gov sites
+- Delete, send and pay steps are always asked again
+
+## 0.19.0
+- Waits only until the screen is ready, not fixed time
+- Notices a busy pointer or a frozen window
+- Learns how fast each app is and gives slow ones time
+- A late reaction to a click is not missed
+- Esc still stops any wait at once
+
 ## 0.18.6
 - Downloads count only when finished and not empty
 - Slow downloads are waited for; stuck ones are told

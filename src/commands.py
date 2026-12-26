@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Spoken commands: open an app, open a website, search Google, play a video on YouTube.
 The AI only fills in a small form. This file decides what may happen. Sending and deleting need a clear yes, and nothing here can pay."""
+import ctypes
 import difflib
 import json
 import os
@@ -19,6 +20,7 @@ import guide
 import hands
 import look
 import screen
+import waits
 import sound
 import wishes
 from ai import Problem, chat
@@ -336,9 +338,34 @@ DO_IT = r"(?: (?:kar|karo|kardo|karde|kr|krdo|kar do|do|de|dena|please|bhai))*"
 OPEN_IT = r"(?: ko)?(?: folder)?(?: ko)? (?:khol\w*|open|dikha\w*|show)" + DO_IT
 
 
+REF = r"(?:wahi|wohi|vahi|usi|same|that|wo|woh|us|is|ye|yeh)? ?(?:file|document|doc|pdf|photo|image|folder)(?: ko| ka| ki| se)?|(?:usko|usse|use|uska|uski|usse|isko|ise|iska|iski|it|that one|wahi wali|wahi wala|wohi wali|wohi wala)"
+
+
+def ref_file(t):
+    """ "wahi file kholo", "usko rename karo X", "use Documents me daal do", "us file ko delete karo": the file Arvox used last, never a guess.
+    Only for words that point back (wahi, usko, use, it); a named file goes the normal way."""
+    if not re.search(r"\b(wahi|wohi|vahi|usi|same|usko|usse|use|uska|uski|isko|ise|iska|iski|it|that one|that file|us file|wo file|woh file)\b", t): return None
+    if re.search(r"\b(page|site|website|tab|video|song|gaana|app|window|message|mail|post)\b", t): return None
+    pre = rf"^(?:{REF})\s+"
+    m = re.fullmatch(rf"(?:{REF})\s+(?:ka |ki )?(?:naam|name)\s+(?P<n>.+?)\s+(?:rakh\w*|kar\w*|kr\w*|badal\w*|change\w*)(?: do| de| dena| please)*|(?:rename\s+)?(?:{REF})\s+(?:rename kar do|rename karo|rename kardo|rename)\s+(?:to\s+|as\s+|karke\s+)?(?P<m>.+?)(?:\s+(?:kar do|karo|rakho))?|rename\s+(?:{REF})\s+(?:to|as)\s+(?P<o>.+)", t)
+    if m:
+        new = next(g for g in m.groups() if g).strip()
+        if new: return files.Job("rename", new=new, ref=True)
+    m = re.fullmatch(rf"(?:{REF})\s+(?P<p>\w+(?: \w+)?)\s+(?:me|mein|main|pe|par|to|into|in)\s+(?P<v>daal\w*|dal\w*|rakh\w*|move\w*|bhej\w*|copy\w*|le jao)(?: do| de| dena| karo| kar do| please)*|(?P<w>move|copy)\s+(?:{REF})\s+(?:to|into|in)\s+(?P<q>\w+(?: \w+)?)", t)
+    if m:
+        where = (m.group("p") or m.group("q") or "").strip(); act = "copy" if re.search(r"copy", m.group("v") or m.group("w") or "") else "move"
+        if where: return files.Job(act, to=where, ref=True)
+    if re.fullmatch(rf"(?:{REF})\s+(?:ko\s+)?(?:delete|hata\w*|mita\w*|trash|bin me daal\w*)(?: do| de| dena| karo| kar do| please)*|delete\s+(?:{REF})", t): return files.Job("delete", ref=True)
+    if re.fullmatch(rf"(?:{REF})\s+(?:ko\s+)?(?:phir se |dobara |fir se )?(?:khol\w*|open|dikha\w*|show)(?: do| de| dena| karo| kar do| please)*|(?:open|show)\s+(?:{REF})(?: again)?", t): return files.Job("open", ref=True)
+    if re.fullmatch(rf"(?:{REF})\s+(?:ka |ki )?(?:folder|location|jagah)\s+(?:khol\w*|open|dikha\w*)(?: do| de| karo| kar do| please)*|(?:{REF})\s+kahan hai", t): return files.Job("show", ref=True)
+    return None
+
+
 def quick_file(t):
     """File commands that are always said in the same few words."""
     if re.fullmatch(r"(undo|wapas (pehle jaisa|waisa hi)|pehle jaisa)( (karo|kar|kar do|kardo|the last one|last|that))*", t): return files.Job("undo")
+    ref = ref_file(t)
+    if ref: return ref
     m = re.fullmatch(r"(?:open |show |kholo )(?:the |my |mera )?(\w+)(?: folder)?|(?:mera |my )?(\w+)" + OPEN_IT, t)
     if m:
         name = files.SAME.get(m.group(1) or m.group(2), m.group(1) or m.group(2))
@@ -534,6 +561,7 @@ def prepare(router, order, raw, where="", fast=True, app="", page=False, form=No
     for do, what, n in form:
         if do == "check": continue
         if do == "index": ready.append((do, what, n)); notes.append("Looking in memory"); continue
+        if do == "learn": ready.append((do, what, n)); notes.append("Learned tasks"); continue
         if do in ("event", "cal_view"): ready.append((do, raw, 0)); notes.append("Calendar"); continue
         if do == "notes": ready.append((do, "revision" if "revision" in what.lower() else "notes", 0)); notes.append("Making notes"); continue
         if do in ("work", "take"): ready.append((do, raw if do == "take" else (what or raw, raw), 0)); notes.append("Working"); continue
@@ -716,6 +744,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             waiting.update(steps=[("save_entry", where, 0)], until=time.time() + 120, note="Saved in the calendar")
             raise guide.Show(card=e.text() + "\n\nCheck it in the calendar. Say yes to save it.", title="New calendar entry")
         elif do == "index": index_step(what, notes, ai)
+        elif do == "learn": learn_step(what, notes)
         elif do == "save_entry":
             end = time.time() + 10
             while True:
@@ -809,16 +838,25 @@ def settle(step, then, before, stopped):
             place = screen.focus()
             if place in ("box", "address") or (not place and look.last.get("box") and time.time() > end - 1): return
         raise Problem("Could not find where to write", "bad")
-    if did not in ("app", "url"): time.sleep(.9 if did == "tap" else .15); return
+    if did not in ("app", "url"):                                              # wait only until the screen has settled, not a fixed time
+        if did == "tap":
+            try: key = screen.program_of(screen.front()) if screen.WIN and screen.front() else ""
+            except Exception: key = ""
+            waits.ready(stopped, base=.9, key=key, least=.1)
+        else: time.sleep(.15)
+        return
     if then in ("url", "app", "check") and did in ("url", "app"): time.sleep(.3); return          # one after another: the check at the end looks at all of them together
     here = lambda x: bool(x) and did == "app" and screen.fits(what, screen.program_of(x), screen.title(x)) > 0
-    start, limit = time.time(), 6 if then == "write" else 2.5
+    key = f"open {did}:{str(what).lower()[:40]}"
+    start, limit = time.time(), waits.budget(key, 6 if then == "write" else 2.5)          # an app that was slow before gets more time
     already = here(before)                                                    # its window was in front before, so look a little longer
     while time.time() - start < limit and not stopped():
         time.sleep(.06)
         now, waited = screen.front(), time.time() - start
         arrived = (now != before and (did == "url" or here(now) or waited > 1.5)) or (waited > (1.0 if already or did == "url" else 2.0) and (already or did == "url"))
-        if arrived and (then != "write" or screen.focus() == "box"): time.sleep(.2); return
+        if arrived and (then != "write" or screen.focus() == "box"):
+            waits.note(key, time.time() - start); waits.until(lambda: not screen.busy(), .6, stopped); return
+    waits.note(key, limit)
     if then == "write": raise Problem("Could not find where to write", "bad")
 
 
@@ -940,6 +978,51 @@ def ai_filters(ai, words):
     return out if isinstance(out, str) else ""
 
 
+WATCH = {"w": None}
+
+
+def learn_step(what, notes):
+    """Tasks Arvox learned: watch the user do one, save it under a name, do it again by name, list them, forget them."""
+    import learn
+    act, words = what
+    if act == "watch":
+        if not WIN: raise Problem("This works on Windows only", "bad")
+        if WATCH["w"]: WATCH["w"].stop()
+        import auto
+        user = ctypes.windll.user32
+        w = learn.Watch(read=lambda: guide.read_page(.5), point=auto.place, down=lambda: bool(user.GetAsyncKeyState(1) & 0x8000), front_program=lambda: screen.program_of(screen.current()))
+        WATCH["w"] = w; w.start()
+        notes is None or notes.append("Watching. Do the task, then say: bas, iska naam ... rakho"); return
+    if act in ("save", "cancel"):
+        w = WATCH["w"]; WATCH["w"] = None
+        if not w: raise Problem("Say 'dekh aur seekh' first, then do the task", "bad")
+        steps = w.stop()
+        if act == "cancel": notes is None or notes.append("Stopped watching. Nothing was kept"); return
+        if w.skipped and not [x for x in steps if x[0] in ("press", "type")]: raise Problem("Bank, payment and government sites are never learned", "bad")
+        if not [x for x in steps if x[0] in ("press", "type")]: raise Problem("I saw no clicks to learn. Say 'dekh aur seekh' and do the task again", "bad")
+        name = re.sub(r"\s+", " ", words).strip(" .")[:60]
+        if not name: raise Problem("Give it a name: bas, iska naam ... rakho", "bad")
+        if not learn.remember(w.place, name, steps, by="you", name=name): raise Problem("This could not be kept", "bad")
+        shown = [f"- {'open' if d in ('open', 'site') else d} {n or wd}"[:70] for d, _, n, wd in learn.clean_steps(steps)]
+        raise guide.Show(card="\n".join(shown) + f"\n\nSay \u201c{name} chalao\u201d and Arvox does it the same way, checking every step. Typed passwords are never kept.", title=f"Learned: {name}")
+    if act == "list":
+        rows = learn.listing()
+        if not rows: raise Problem("Nothing learned yet. Say 'dekh aur seekh' to show me a task", "bad")
+        raise guide.Show(card="\n".join(f"- {n} ({p}, {k} steps, {'shown by you' if by == 'you' else 'learned'}{f', used {u} times' if u else ''})" for n, p, k, by, u in rows), title="Learned tasks")
+    if act == "forget":
+        if not words:
+            waiting.update(steps=[("learn", ("forget_all", ""), 0)], until=time.time() + 60, note="Learned tasks forgotten")
+            raise guide.Show(card=f"This forgets all {len(learn.listing())} learned tasks. Arvox will go the normal way again.\n\nSay yes to forget them.", title="Forget learned tasks")
+        n = learn.forget(words)
+        if not n: raise Problem(f"No learned task like \u201c{words[:30]}\u201d", "bad")
+        notes is None or notes.append(f"Forgot {n} learned task{'s' if n > 1 else ''}"); return
+    if act == "forget_all": n = learn.forget(""); notes is None or notes.append(f"Forgot {n} learned tasks"); return
+    if act == "run":
+        place, name, steps = words
+        raise guide.Show(work=(name, name), recipe=(place, name, steps))
+    raise Problem("Not a command", "bad")
+
+
 def index_step(what, notes, ai=(None, [])):
     """Apps, files and downloads that Arvox knows, the size of its memory, and the two changes to it that need a yes."""
     import index
@@ -955,6 +1038,8 @@ def index_step(what, notes, ai=(None, [])):
             if better: found = [(c * .9, "file", n, p) for c, n, p in index.find_context(m, better)[1]] or index.find(m, better)
         if not found: raise Problem(f"{words[:30]} is not on this PC as far as Arvox knows", "bad")
         sure = lambda c: "sure" if c >= 1 else "likely" if c >= .8 else "maybe"
+        top = [p for c, k, n, p in found if k == "file" and os.path.isfile(p)][:1]
+        if top: files.last.update(path=top[0], paths=top)                               # "use kholo" next means this file
         raise guide.Show(card="\n".join(f"- {n} ({k}, {sure(c)}): {p}" for c, k, n, p in found) + "\n\nEvery place was checked on disk just now.", title=f"Where {words[:30]} is")
     if act == "context":
         understood, found = index.find_context(m, words)

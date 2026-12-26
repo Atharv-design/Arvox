@@ -51,6 +51,34 @@ if WIN:
 def front(): return (USER.GetForegroundWindow() or 0) if WIN else 0
 
 
+def busy():
+    """True while Windows shows that the window in front is still working: the spinning or arrow-with-spinner mouse pointer (a page
+    or an app still loading), or a window that has stopped answering. Cheap: two Windows questions, nothing is read from the app."""
+    if not WIN: return False
+    try:
+        class Cursor(ctypes.Structure): _fields_ = [("size", w.DWORD), ("flags", w.DWORD), ("cursor", ctypes.c_void_p), ("x", ctypes.c_long), ("y", ctypes.c_long)]
+        info = Cursor(); info.size = ctypes.sizeof(Cursor)
+        if USER.GetCursorInfo(ctypes.byref(info)) and info.cursor:
+            if not BUSY_CURSORS:
+                USER.LoadCursorW.restype = ctypes.c_void_p; USER.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+                BUSY_CURSORS.update(c for c in (USER.LoadCursorW(None, ctypes.c_void_p(32514)), USER.LoadCursorW(None, ctypes.c_void_p(32650))) if c)   # wait, app starting
+            if info.cursor in BUSY_CURSORS: return True
+        window = front()
+        return bool(window and USER.IsHungAppWindow(window))
+    except Exception: return False                                            # a question Windows cannot answer never stops a job
+
+
+BUSY_CURSORS = set()
+
+
+def look_now():
+    """A cheap picture of where the user is: the window in front and its title. When it stops changing, the screen has settled."""
+    try:
+        window = front()
+        return (window, title(window) if window else "")
+    except Exception: return (0, "")
+
+
 def title(window):
     size = USER.GetWindowTextLengthW(window) + 1
     text = ctypes.create_unicode_buffer(size); USER.GetWindowTextW(window, text, size)

@@ -38,8 +38,9 @@ last = {"path": "", "paths": []}            # what "this file" means when nothin
 
 class Job:
     """One thing to do with files, as the AI understood it."""
-    def __init__(self, act, what="", kind="", place="", to="", all_=False, days=0, by="", new=""):
+    def __init__(self, act, what="", kind="", place="", to="", all_=False, days=0, by="", new="", ref=False):
         self.act, self.what, self.kind, self.place, self.to, self.all, self.days, self.by, self.new = act, what, kind, place, to, all_, days, by, new
+        if ref: self.ref = True                    # "wahi file", "usko": the file Arvox used last
         self.items = None                    # filled in when the user picked them
 
     def __repr__(self): return "Job(" + ", ".join(f"{k}={v!r}" for k, v in self.__dict__.items() if v) + ")"
@@ -276,6 +277,11 @@ def item_of(path):
 def targets(job):
     """The files a job is about. Several possible ones are shown for the user to pick from."""
     if job.items: return [p for p in job.items]
+    if getattr(job, "ref", False):                                            # "wahi file", "usko": only the file Arvox used last, never a guess
+        chosen = [p for p in last["paths"] if os.path.exists(p)]
+        if not chosen and last.get("path") and not os.path.exists(last["path"]): raise bad("That file is not there any more")
+        if not chosen: raise bad("Which file? Say its name first")
+        return chosen
     if not job.what and not job.kind and not job.all:                         # "this file"
         chosen = shell.selected() or [p for p in last["paths"] if os.path.exists(p)]
         if not chosen: raise bad("Select a file, or say its name")

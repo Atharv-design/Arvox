@@ -259,3 +259,19 @@ To publish a version: raise the number in `VERSION`, write what is new in `CHANG
 - The installer is not signed yet, so Windows may show a warning.
 - Accuracy depends on the model, the microphone and the language.
 - Arvox needs the internet.
+
+
+## Smart waiting
+
+After every step Arvox waits only until the screen is ready, never a fixed time (`waits.py`). The screen counts as ready when the window in front and its title have stopped changing for a quarter of a second and Windows shows no busy pointer (the spinning or arrow-with-spinner cursor) and no frozen window. A screen that has not changed at all gets a little longer, because the app may simply not have reacted yet. Each wait has a limit: the step's usual time, more for an app that has been slow before (its speed is learned per program in `speed.json`), and never more than 15 seconds. Esc stops a wait at once. Opening an app or a site learns its speed the same way.
+
+
+## Learning from work
+
+`learn.py` keeps ways that worked, in `learned.json` on the PC. When the worker finishes a job with proof, the steps it took are kept for that site (the host in the address bar) or app, and that goal (lower case, filler words removed). Detours are cut out: a step that returns to a screen seen before removes the steps in between. Steps that need a yes (delete, send, post, follow, buy, pay) are never kept, so they are always asked again; a job that typed into a password field is never kept; bank, payment, wallet, UPI, trading and government sites are never kept.
+
+Next time the same goal at the same place starts, each kept step is tried before the AI and before searching menus, but only when the same button (kind and name) is on the screen now, and through the same safety checks as any other step. If a step does not fit, Arvox goes the normal way and the new way replaces the old one; a way that misses twice is forgotten. If the user says something new during the job, the kept way is dropped.
+
+"Dekh aur seekh" watches the user: a few times a second it reads what Windows says is on the screen, and on each mouse click it notes the named control under the pointer; what was written into a box is noted when the user moves on (never a password box). "Bas, iska naam X rakho" keeps it under that name, and "X chalao" does it again step by step; a shown task never guesses with the AI, it stops and asks to be shown again when the screen is different. "Kya kya seekha hai" lists everything, and "seekha hua X bhool jao" forgets it.
+
+"Wahi file", "usko rename karo", "use Documents me daal do" act on the file Arvox used last (or the file it just found), never on a guess or the Explorer selection.

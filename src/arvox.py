@@ -65,7 +65,8 @@ SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also scroll, back, refresh"),
        ("\u201cSkip ad\u201d", "Also pause, mute, volume"), ("\u201cDelete last word\u201d", "Also line, all, undo"),
        ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, organize"),
-       ("\u201cWhere is dark mode?\u201d", "Shows it, or explains a page"), ("\u201cTurn on dark mode\u201d", "Does the steps. Esc stops it")]
+       ("\u201cWhere is dark mode?\u201d", "Shows it, or explains a page"), ("\u201cTurn on dark mode\u201d", "Does the steps. Esc stops it"),
+       ("\u201cDekh aur seekh\u201d", "Learns a task you show it")]
 
 
 # ---------------------------------------------------------------- settings
@@ -1876,11 +1877,13 @@ class Arvox:
         w.tell("Today's free limit is used up. Add a second free key and Arvox goes on by itself.", CORAL)
 
     # -- work that Arvox does on its own
-    def begin_job(self, goal, said):
+    def begin_job(self, goal, said, recipe=None):
         self.end_job(); self.clear_stage(); mine = [None]
 
         def tell(kind, words): self.events.put(("call", lambda: self.job is mine[0] and self.job_news(kind, words)))
-        self.job = mine[0] = auto.Worker(goal, said, (self.router, providers(self.cfg)), tell); self.job.start()
+        self.job = mine[0] = auto.Worker(goal, said, (self.router, providers(self.cfg)), tell)
+        if recipe: self.job.follow(*recipe)                                    # a task the user showed: done the same way, every step checked
+        self.job.start()
 
     def job_news(self, kind, words):
         if kind in ("done", "bad", "broke", "gone", "unsure"):
@@ -1958,7 +1961,7 @@ class Arvox:
         """Puts an answer, marks or a lesson on the screen."""
         self.show("idle")
         if what.get("work") and self.job: self.job.add(what["work"][1]); return             # a switch that is not visible belongs to the work that is going on
-        if what.get("work"): self.begin_job(*what["work"]); return
+        if what.get("work"): self.begin_job(*what["work"], recipe=what.get("recipe")); return
         if what.get("copy"):
             self.kept = None; self.qt.clipboard().setText(what["copy"])
             if not what.get("card"): self.said = "Link copied"; self.show("done", "", 2.4); return

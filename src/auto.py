@@ -12,6 +12,7 @@ import time
 
 import files
 import guide
+import waits
 import look
 import screen
 from ai import Problem
@@ -139,6 +140,60 @@ class Worker:
         self.dead, self.last_act, self.misses, self.pressed, self.pages, self.flipped, self.everything, self.oks, self.here, self.found, self.reached, self.left, self.named, self.asked_any, self.explored, self.unsure, self.tabs_seen, self.public, self.typed, self.fixes, self.signin_seen = set(), None, 0, set(), 0, set(), {}, 0, "", [], set(), [], set(), False, 0, set(), [], 0, {}, {}, set()                            # what changed nothing, the last thing done, and how often a step was refused                  # what the user said since, with the step it came after; what may not be pressed; when it ended
 
     verify_next, verify_tries, recovered = None, 0, 0
+    recipe, recipe_at, place, memory_used, memory_missed, secret_typed, preset = None, 0, "", False, False, False, False     # a way learned before (learn.py)
+
+    def remembered(self, rows):
+        """The next step of a way that worked before, when the same button is on the screen now. None when there is no such way or it does not fit."""
+        if not self.recipe or self.recipe_at >= len(self.recipe): return None
+        if self.news and not self.preset: self.recipe = None; return None                # the user changed the wish: the old way no longer applies
+        do, kind, name, words = self.recipe[self.recipe_at]
+        if do in ("key", "scroll", "open", "site"):
+            self.recipe_at += 1; self.memory_used = True; return (do, 0, words, f"From memory: {do} {words[:20]}")
+        hit = next((n for n, t in rows.items() if label(t) == (kind, name) and not t.off and (self.here, label(t)) not in self.pressed), None)
+        if hit is None:
+            hit = next((n for n, t in rows.items() if not t.off and clean(t.name or t.hint) == clean(name) and t.kind in PRESSABLE and (self.here, label(t)) not in self.pressed), None)
+        if hit is None:                                                             # the screen is different now: the normal way, and the new way is learned
+            self.steps.append(f"the way learned before does not fit here [{name[:40]} is not on the screen]"); self.memory_missed = True; self.recipe = None
+            try:
+                import learn
+                learn.failed(*((self.recipe_place, self.preset_name) if self.preset else (self.place, self.goal)))       # counted now: a job may still end in a pause
+            except Exception: pass
+            return None
+        self.recipe_at += 1; self.memory_used = True
+        return (do, hit, words, f"From memory: {(name or do)[:24]}")
+
+    def follow(self, place, name, steps):
+        """Does a task the user showed before, by its name. What the user typed or opened while showing it counts as said by the user."""
+        self.recipe, self.preset, self.preset_name, self.recipe_place = [list(x) for x in steps], True, name, place
+        extra = [w for do, _, _, w in steps if do in ("type", "enter", "site", "open") and w]
+        if extra: self.said = (self.said + " (shown by the user: " + "; ".join(extra) + ")")[-1500:]; self.answers += extra
+        return self
+
+    def remember_act(self, do, thing, words):
+        """Keeps a step for learning, as the shortest way: a step that came back to a screen seen before cuts out the detour in between.
+        A step that needs a yes (delete, send, post, buy, follow) is never kept: the way is learned up to it, and that step is always asked again."""
+        acts, where = getattr(self, "acts", []), getattr(self, "acts_at", [])
+        name = (thing.name or thing.hint) if thing else ""
+        if do in ("press", "double", "switch") and name and (proof_kind(name) in ("delete", "send", "post", "follow", "connect", "cart", "save", "like") or re.search(look.NEVER, clean(name)) or re.search(look.ASK, clean(name))):
+            self.risky_seen = True; return
+        here = self.seen
+        if here in where: i = where.index(here); del acts[i:]; del where[i:]                  # a detour: from this screen the way starts again
+        acts.append([do, thing.kind if thing else "", (thing.name or thing.hint)[:100] if thing else "", "" if do in ("press", "double", "right", "download") else (words or "")])
+        where.append(here); self.acts, self.acts_at = acts, where
+
+    def learned(self, kind):
+        """At the end: a job that was proven done teaches its way; a learned way that failed is counted against it."""
+        try:
+            import learn
+            place, goal = (self.recipe_place, self.preset_name) if self.preset else (self.place, self.goal)
+            if not place: return
+            acts = getattr(self, "acts", [])
+            if kind == "done":
+                planned = len(learn.recall(place, goal) or [])
+                if self.memory_used and not self.memory_missed and len(acts) <= planned: learn.worked(place, goal)
+                elif acts and not self.secret_typed and not self.preset: learn.remember(place, goal, acts)
+            elif kind in ("bad", "unsure") and self.memory_used and not self.memory_missed: learn.failed(place, goal)
+        except Exception: pass
 
     def start(self): self.began = time.time(); threading.Thread(target=self.run, daemon=True).start(); return self
 
@@ -201,6 +256,15 @@ class Worker:
         while time.time() < end: self.gate(); time.sleep(.03)
         self.gate()
 
+    def settle(self, base, least=.12):
+        """Waits after a step only as long as the screen needs: until the window in front and its title stop changing and Windows shows no busy
+        pointer. A fast app goes on at once; a slow one gets more time, up to a limit learned from how slow that app has been before."""
+        try: key = screen.program_of(screen.front()) if screen.WIN and screen.front() else ""
+        except Exception: key = ""
+        took, _ = waits.ready(base=base, key=key, least=least, gate=self.gate)
+        self.waited = getattr(self, "waited", 0.0) + took; self.saved = getattr(self, "saved", 0.0) + max(0.0, base - took)
+        self.gate()
+
     def aside(self, work, limit=45):
         """Runs something slow, such as a question to the AI, while the user can still stop or take over.
         A step that takes longer than limit seconds is stopped and reported, never waited for without end."""
@@ -237,7 +301,8 @@ class Worker:
 
     def end(self, kind, words):
         if kind != "done" and any(s.startswith("pressed") and re.search(r"\b(upload|choose|browse|attach)", s.lower()) for s in self.steps[-3:]) and open_window(): screen.press(0x1B)          # the Open window it opened is closed again
-        self.on, self.ended = False, time.time(); self.kind, self.say = kind, words; self.tell(kind, words)
+        self.on, self.ended = False, time.time(); self.kind, self.say = kind, words
+        self.learned(kind); self.tell(kind, words)
         import engine
         engine.note("work", seconds=time.time() - getattr(self, "began", time.time()), steps=len(self.steps), reads=getattr(self, "reads", 0), ai=getattr(self, "ai_calls", 0), result=kind)
 
@@ -545,12 +610,12 @@ class Worker:
         words = " ".join(n for _, n, _ in seen); head = clean(page.title) + " " + " ".join(n for k, n, _ in seen if k == "heading")
         if re.search(BROKEN, head):
             if not self.fixes.get("reload"):
-                self.fixes["reload"] = 1; screen.press(0x74); self.steps.append("reloaded the page [it showed an error]"); self.rest(2.0); return "did"
+                self.fixes["reload"] = 1; screen.press(0x74); self.steps.append("reloaded the page [it showed an error]"); self.settle(2.0, .5); return "did"
             if not self.fixes.get("back") and self.pages:
-                self.fixes["back"] = 1; screen.press(0x25, screen.ALT); self.steps.append("went back [the page still showed an error]"); self.rest(1.5); return "did"
+                self.fixes["back"] = 1; screen.press(0x25, screen.ALT); self.steps.append("went back [the page still showed an error]"); self.settle(1.5, .4); return "did"
             self.end("bad", f"This page does not work: {page.title[:40]}"); return "over"
         if page.program in screen.BROWSERS and (re.search(r"\b(loading|please wait)\b", clean(page.title)) or len(seen) < 3) and self.fixes.get("wait", 0) < 3:
-            self.fixes["wait"] = self.fixes.get("wait", 0) + 1; self.rest(1.2); return ""          # the page is not ready yet
+            self.fixes["wait"] = self.fixes.get("wait", 0) + 1; self.settle(1.2, .4); return ""          # the page is not ready yet
         signin = any(t.secret for _, _, t in seen) and re.search(r"\b(sign in|log in|login|signin|password)\b", head)
         if re.search(EXPIRED, words) or signin:
             if self.here in self.signin_seen: self.end("bad", "This site still needs a sign-in. Please sign in first"); return "over"
@@ -561,7 +626,7 @@ class Worker:
                     try: self.act("press", t, "", rows)
                     except Problem: continue
                     finally: self.acting = False
-                    self.steps.append(f"pressed {t.name[:30]} [the cookie banner, without accepting]"); self.rest(.6); return "did"
+                    self.steps.append(f"pressed {t.name[:30]} [the cookie banner, without accepting]"); self.settle(.6); return "did"
         return None
 
     def recover(self, rows):
@@ -573,7 +638,7 @@ class Worker:
             try: self.act("press", t, "", rows)
             except Problem: return None
             finally: self.acting = False
-            self.steps.append(f"pressed {(t.name or t.hint)[:30]} [{why}]"); self.mouse = place() if screen.WIN else None; self.rest(.8); return "did"
+            self.steps.append(f"pressed {(t.name or t.hint)[:30]} [{why}]"); self.mouse = place() if screen.WIN else None; self.settle(.8); return "did"
         if re.search(POPUP, words):
             for t in rows.values():
                 if t.kind in ("button", "link") and not t.off and re.fullmatch(CLOSERS, clean(t.name) or (t.name or "").strip().lower()) and (self.here, label(t)) not in self.pressed:
@@ -587,7 +652,7 @@ class Worker:
                         done = press(t, "it means the same as what was asked")
                         if done: return done
         if not self.fixes.get("scrolled"):
-            self.fixes["scrolled"] = 1; screen.scroll(-5); self.steps.append("scrolled down [to look further]"); self.rest(.6); return "did"
+            self.fixes["scrolled"] = 1; screen.scroll(-5); self.steps.append("scrolled down [to look further]"); self.settle(.6); return "did"
         self.hold("question", "I cannot find how to go on. Show me, or say stop"); return ""
 
     def fill(self, rows):
@@ -695,6 +760,12 @@ class Worker:
         if page is None: return ""
         page = self.inside(page)
         if page is None: return "over"
+        if not self.place:
+            try:
+                import learn
+                self.place = learn.place_of(page)
+                if self.recipe is None: self.recipe = learn.recall(self.place, self.goal) or []
+            except Exception: self.recipe = self.recipe or []
         if page.program in screen.BROWSERS and not open_window() and any(t.kind == "document" for t in page.rows) and graded(page, self.said): self.end("bad", "I help only with practice quizzes, not graded tests"); return "over"
         if self.seen and page.title != self.seen[0] and self.last_act: self.pages += 1                 # a step of this job went to another page, so "back" may return
         text, rows = lines(page); seen = (page.title, text); self.here = page.title; self.everything = dict(enumerate(page.rows))           # the safety rules read the text around a button too
@@ -721,9 +792,14 @@ class Worker:
             if self.found: self.tell("card", "\n".join("- " + f for f in self.found))
             self.end("done", "Done"); return "over"
         self.left, self.named = left, {k[1] for k in goals if k[0] == "switch"}
+        if self.preset and self.recipe and self.recipe_at >= len(self.recipe) and self.memory_used:       # a task the user showed: every step was found and done
+            self.end("done", f"Did {self.preset_name[:30]} the way you showed"); return "over"
         direct = self.shortcut(rows)
         fill = None if direct else self.fill(rows)
         if fill: direct = fill                                                                       # a field the user gave a value for is filled first, without the AI
+        if not direct and self.recipe: direct = self.remembered(rows)                                # a way that worked before: no AI and no searching while it fits
+        if self.preset and self.memory_missed:                                                       # a shown task is done only as shown, never guessed by the AI
+            self.end("bad", f"The screen looks different now, so {self.preset_name[:24]} stopped. Show me again: dekh aur seekh"); return "over"
         file = wanted_file(" ".join(self.wishes()))
         if not direct and re.search(r"\b(compare|tulna|muqabla|farak)\b", clean(" ".join(self.wishes()))) and re.search(r"\btabs?\b", clean(" ".join(self.wishes()))) and page.program in screen.BROWSERS:
             direct = self.compare(page)                                                              # prices on the tabs that are open, read by Arvox itself
@@ -743,7 +819,7 @@ class Worker:
                 try: self.act("press", other, "", rows)
                 except Problem as q:
                     if q.kind not in ("again", "ask", "fine"): raise
-                else: self.steps.append(f"pressed {(other.name or other.hint)[:60]} [Arvox chose it, to look for what is left]"); self.mouse = place() if screen.WIN else None; self.rest(.6); return "did"
+                else: self.steps.append(f"pressed {(other.name or other.hint)[:60]} [Arvox chose it, to look for what is left]"); self.mouse = place() if screen.WIN else None; self.settle(.6); return "did"
                 finally: self.acting = False
             if do == "done": self.end("bad", f"I could not finish: {', '.join(self.left)[:60]}"); return "over"
         if do == "done":
@@ -781,15 +857,17 @@ class Worker:
                     except Problem as q:
                         if q.kind not in ("again", "ask"): raise
                     else:
-                        self.misses = 0; self.mouse = place() if screen.WIN else None; self.steps.append(f"pressed {(other.name or other.hint)[:60]} [Arvox chose it, because the steps before went nowhere]"); self.rest(.6); return "did"
+                        self.misses = 0; self.mouse = place() if screen.WIN else None; self.steps.append(f"pressed {(other.name or other.hint)[:60]} [Arvox chose it, because the steps before went nowhere]"); self.settle(.6); return "did"
                     finally: self.acting = False
                 if self.misses >= 5: self.end("bad", "I cannot find the way here. Please do this step yourself"); return "over"
                 return ""
             raise
         finally: self.acting = False; self.mouse = place() if screen.WIN else None
+        if thing is not None and getattr(thing, "secret", False) and do in ("type", "enter"): self.secret_typed = True        # a job that typed a password is never learned
+        self.remember_act(do, thing, words)
         if self.public > before or self.verify_next:                                               # an important press: the next look checks that it worked
-            self.steps.append(note); self.rest(.6); return "did"
-        self.misses = max(0, self.misses - 1); self.steps.append(note); self.rest({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6)); return "did"
+            self.steps.append(note); self.settle(.6); return "did"
+        self.misses = max(0, self.misses - 1); self.steps.append(note); self.settle({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6), .8 if do == "wait" else .12); return "did"
 
     def act(self, do, thing, words, rows):
         again = lambda text: Problem(text, "again")

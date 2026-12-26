@@ -92,6 +92,26 @@ CAL_SEE = r"\b(?:calendar|calender)\b.*\b(?:dikha\w*|khol\w*|open|show|pe jao|pa
 SOCIAL_SITE = r"\b(linkedin|instagram|insta|facebook|fb|twitter|threads)\b"
 
 
+def learn_wish(t, raw):
+    """Teaching Arvox a task, running a taught task by its name, listing and forgetting learned tasks."""
+    import learn
+    if re.search(r"\b(dekh|dekho|dekhte raho|dekhte rehna)\b.*\b(seekh\w*|sikh\w*|learn)\b|\bwatch (?:and|&) learn\b|\bmujhse seekh\w*\b|\bmain (?:dikhata|dikhati|sikhata|sikhati) (?:hu|hoon|hun)\b|\bseekhne ka mode\b", t) and not re.search(r"\b(mat|band|nahi|cancel)\b", t):
+        return [("learn", ("watch", ""), 0)]
+    m = re.search(r"\b(?:iska|is kaam ka|is task ka|isko|iske|is ka)\s+naam\s+(?P<n>.+?)\s+(?:rakho|rakh do|rakhna|rakh de|save karo|hai|kar do)\b|\b(?:yaad rakho|seekh lo|save kar lo|save karo)\s+(?:naam se|is naam se|naam)\s+(?P<m>.+)$|\bnaam\s+(?P<o>.+?)\s+(?:se save karo|se yaad rakho)\b", t)
+    if m and not re.search(r"\b(click|menu|button|tab|press|dabao)\b", t): return [("learn", ("save", next(g for g in m.groups() if g).strip()), 0)]
+    if re.search(r"\b(seekhna|sikhna|learning|dekhna)\b.*\b(band|cancel|stop|ruk\w*|chhod\w*)\b|\bmat seekh\w*\b", t) and not re.search(r"\b(pc|computer|laptop|scan|index|history|bookmarks?)\b", t):
+        return [("learn", ("cancel", ""), 0)]
+    if re.search(r"\b(kya kya|kaunse|konse|kon se|kaun se|which|what)\b.*\b(seekha|sikha|seekhe|sikhe|learned|learnt)\b|\b(seekhe|sikhe) hue (?:kaam|tasks?)\b|\blearned tasks\b", t):
+        return [("learn", ("list", ""), 0)]
+    if re.search(r"\b(seekha hua|sikhaya hua|seekhe hue|sikhe hue|learned|learnt)\b", t) and re.search(r"\b(bhool jao|bhul jao|bhoolo|forget|delete|hata do|mita do)\b", t):
+        name = re.sub(r"\b(sab|saare|sare|all|seekha hua|sikhaya hua|seekhe hue|sikhe hue|learned|learnt|tasks?|kaam|bhool jao|bhul jao|bhoolo|forget|delete|hata do|mita do|wala|wali|ko|karo|kar do)\b", " ", t)
+        return [("learn", ("forget", " ".join(name.split())), 0)]
+    got = learn.taught(t)
+    if got and learn.goal_key(re.sub(r"\b(sikha hua|sikhaya hua|seekha hua|learned|wala kaam|wala task|chalao|chala do|run|karo|kar do)\b", " ", t)) == learn.goal_key(got[1]):
+        return [("learn", ("run", got), 0)]
+    return None
+
+
 def index_wish(t, raw):
     """What Arvox knows about this PC: learning on or off, where something is, apps, downloads, the memory and its size."""
     pc = r"(?:computer|pc|laptop|system|mere pc|mera pc|is pc)"
@@ -172,7 +192,7 @@ def by_hand(t, raw, writing=False):
     """The steps for a right click, a selection, a switch, a level, a menu, or something to copy. None when it is none of these."""
     t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
     if not writing:
-        c = index_wish(t, raw)
+        c = learn_wish(t, raw) or index_wish(t, raw)
         if c: return c
     if not writing and len(t.split()) <= 40:
         c = social_wish(t, raw) or shop_wish(t, raw)

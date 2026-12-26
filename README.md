@@ -100,6 +100,8 @@ Same key: hold **Ctrl + Space**, talk, let go. Text box in front? It writes. No 
 | *"Post likho: ..."* | Writes it, posts after your yes |
 | *"Resume kahan hai"*, *"kaunse apps install hain"* | Answers from what it knows about your PC |
 | *"Delete last word"*, *"undo"* | Fixes what it wrote |
+| *"Dekh aur seekh"*, then *"bas, iska naam invoice rakho"* | Learns a task you show it. Later say *"invoice chalao"* |
+| *"Usko rename karo final"*, *"wahi file kholo"* | Works on the file it used last |
 
 **Esc** stops everything. It asks before it sends, posts or deletes. It never pays and never touches passwords.
 
@@ -152,6 +154,7 @@ Hinglish and English. Hinglish is always in English letters.
 | **Always up to date** | Knows a new, moved or deleted file within seconds |
 | **Checks downloads** | Warns about hidden programs and unsigned files, asks Windows Security. Never deletes |
 | **Your memory** | One file on your PC. Stays through updates. Deleted only when you say "memory delete karo". 500 MB limit to start |
+| **Learns from work** | Remembers the way a task worked and does it faster next time. Never learns passwords, or bank, payment and government sites. "Kya kya seekha hai" lists it all |
 
 <details>
 <summary><b>What it learns, and what you can ask</b></summary>
@@ -222,7 +225,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 40 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 42 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -267,6 +270,8 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.18.4** | Memory cards no longer say they read the screen; A new README with every feature and version |
 | **0.18.5** | Long answers come in pages, with Next and Previous; Cards always fit on the screen, never below it |
 | **0.18.6** | Downloads count only when finished and not empty; Slow downloads are waited for; stuck ones are told |
+| **0.19.0** | Waits only until the screen is ready, not fixed time; Notices a busy pointer or a frozen window |
+| **0.20.0** | Remembers the way a task worked, does it again faster; "Dekh aur seekh": learns a task you show it |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -575,6 +580,21 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - Copies checked by size; a half copy is removed
 - A move that left the original behind is told
 - Renames are checked on disk
+
+#### 0.19.0
+- Waits only until the screen is ready, not fixed time
+- Notices a busy pointer or a frozen window
+- Learns how fast each app is and gives slow ones time
+- A late reaction to a click is not missed
+- Esc still stops any wait at once
+
+#### 0.20.0
+- Remembers the way a task worked, does it again faster
+- "Dekh aur seekh": learns a task you show it
+- Runs a shown task by its name, checking every step
+- "Wahi file", "usko rename karo" mean the last file
+- Never learns passwords, bank, payment or gov sites
+- Delete, send and pay steps are always asked again
 
 </details>
 
