@@ -696,7 +696,7 @@ def open_url(url, new=False):
 def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
     """Does the steps one after another. notes gets the words to show. Returns text that still has to be typed, because typing needs the clipboard."""
     new_tab = bool(re.search(r"\b(new|naya|naye|nayi|dusre|doosre) tab\b", simple(raw)))
-    text, sure = None, False
+    text, sure, carried = None, False, ""
     if ready[0][0] == "no": waiting.clear(); return None
     if ready[0][0] == "yes": ready, sure = waiting.get("steps") or [], True
     shown, rows, rest = waiting.get("things") or [], waiting.get("rows") or [], waiting.get("rest"); waiting.clear()
@@ -722,7 +722,12 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             if missing: raise Problem("Opened, not seen yet: " + ", ".join(name(k, w) for k, w in missing)[:60], "unsure")          # tried, but not confirmed: never shown as done
             notes is None or notes.append(f"All {len(what)} open and checked")
         elif do == "app": open_app(what, n, fresh=any(s[0] == "write" for s in ready[i:]))
-        elif do == "write": text = what
+        elif do == "write":
+            text = what or carried
+            if not text: raise Problem("Nothing to write", "bad")
+        elif do == "fact":                                                    # "is page se heading copy karke Notepad me likho": the words on the page, then the app
+            carried = hands.fact(what, ai)[0]
+            notes is None or notes.append("Copied: " + " ".join(carried.split())[:40])
         elif do == "scroll": scroll(what)
         elif do == "find": find_in(what, raw, stopped)
         elif do == "erase": do_erase(what, n)

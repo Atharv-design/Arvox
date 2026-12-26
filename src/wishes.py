@@ -201,9 +201,28 @@ def calendar_wish(t, raw):
 NOTE_IT = rf"(?:(?:is|iss|ye|yeh|this|the|current) )?(?:page|website|site|article|chapter|pdf|lecture|video|screen|topic|lesson)?(?: (?:ka|ke|ki|se|from|of))? ?(?P<kind>short notes|notes|note|revision (?:notes|sheet|document|doc)|revision)(?: (?:bana\w*|likh\w*|tayyar kar\w*|nikaal\w*|create|make|karo|kar do|do))+{KAR}|(?:make|create|write)(?: me)? (?:a )?(?P<kind2>notes|revision (?:notes|sheet|document)|revision document)(?: (?:of|from|for|on) (?:this|the) (?:page|website|site|article|chapter|pdf|lecture|topic|lesson))?"
 
 
+CARRY_TO = re.compile(r"(?P<src>.+?) (?:ko )?copy(?: (?:karke|kar ke|karo|kar|kar do|kardo|karkr))?(?: (?:aur|and|phir|then|fir))? (?:(?:usko|use|ise|isko|it|wo|woh|that) )?(?:(?:in|into|to) )?(?P<app>[a-z0-9][a-z0-9 ]{1,28}?) ?(?:me|mein|main|mai|pe|par|in|into|to)? (?:paste|likh\w*|daal\w*|dal do|dal de|chipka\w*|write|type|put)(?: (?:it|karo|kar do|kardo|karde|do|de|dena|please|there|wahan))*")
+CARRY_EN = re.compile(r"copy (?P<src>.+?) and (?:paste|write|type|put) (?:it )?(?:in|into|to) (?P<app>[a-z0-9][a-z0-9 ]{1,28})")
+NOT_APPS = r"\b(folder|desktop|downloads?|documents?|drive|pendrive|usb|pictures|music|videos|file|files|pdf|photos?|this|is|yahan|here|box|search|address bar|chat|message|whatsapp|email|mail|gmail)\b"
+
+
+def carry_wish(t):
+    """A fact from the page that is open, written into another app: [("fact", what), ("app", name), ("write", "")]."""
+    m = CARRY_TO.fullmatch(t) or CARRY_EN.fullmatch(t)
+    if not m: return None
+    app = re.sub(r"^(?:the|my|a|new|naya|nayi|ek)\s+|\s+(?:app|me|mein|main|file)$", "", m.group("app").strip()).strip()
+    src = re.sub(r"^(?:(?:is|iss|ye|yeh|this|the|current|yahan|here) )?(?:page|website|site|screen|tab|window)?\s*(?:se|ka|ki|ke|par se|pe se|from)?\s+", "", m.group("src").strip()).strip()
+    src = re.sub(r"\s+(?:from|on) (?:this|the) (?:page|website|site|screen)$", "", src).strip()
+    if not src or not app or len(app.split()) > 3 or re.search(NOT_APPS, app) or re.search(r"\b(file|files|folder|pdf|photo|photos|image)\b", src): return None          # files go to the file steps
+    return [("fact", src, 0), ("app", app, 0), ("write", "", 0)]
+
+
 def by_hand(t, raw, writing=False):
     """The steps for a right click, a selection, a switch, a level, a menu, or something to copy. None when it is none of these."""
     t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
+    if not writing:
+        c = carry_wish(t)
+        if c: return c
     if not writing:
         c = learn_wish(t, raw) or index_wish(t, raw)
         if c: return c

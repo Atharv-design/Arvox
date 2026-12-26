@@ -289,7 +289,7 @@ Accuracy is checked as it runs: every third reuse is a fresh read instead, compa
 
 ## Tasks across apps
 
-A job keeps the list of programs it has worked in, and the AI sees it. "open" first looks for a window of that app (or one whose title names it) that is already open and brings it to the front, and only opens a new one when there is none. A fact noted on one page ("note", which must be written on that page) may be typed into a text box in another app, but only when the user's words ask to copy, paste, write or put something somewhere, never into a password box, and never a code, an OTP, a password or a card number. Everything else that is typed must still come from the user's own words.
+A job keeps the list of programs it has worked in, and the AI sees it. "open" first looks for a window of that app (or one whose title names it) that is already open and brings it to the front, and only opens a new one when there is none. A fact noted on one page ("note", which must be written on that page) may be typed into a text box in another app, but only when the user's words ask to copy, paste, write or put something somewhere, never into a password box, and never a code, an OTP, a password or a card number. Everything else that is typed must still come from the user's own words. A plain "X copy karke Notepad me likho" needs no worker: `wishes.carry_wish` makes three steps, `fact` (the words read from the window, which must stand there word for word, never a code, password or card number), `app` and `write` with those words, so the spoken sentence itself is never what gets written.
 
 ## Keeping the memory safe
 

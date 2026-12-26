@@ -226,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 46 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 47 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -277,6 +277,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.22.0** | Reads a screen again only when it really changed; An app that changes silently is always read fresh |
 | **0.23.0** | "Jahan ruka tha wahan se karo": goes on with a task; Copies a fact from one app and writes it in another |
 | **0.23.1** | Esc during a step no longer says Arvox closed; Spoken commands are matched about 3x faster |
+| **0.23.2** | "Heading copy karke Notepad me likho" writes it; The window scrolls at 125% and 150% scale |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -628,6 +629,11 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - Spoken commands are matched about 3x faster
 - The screen cache stays small, even after days
 - Tested with 800 tasks in a row: nothing grew
+
+#### 0.23.2
+- "Heading copy karke Notepad me likho" writes it
+- The window scrolls at 125% and 150% scale
+- The pill stays on screen when the scale changes
 
 </details>
 

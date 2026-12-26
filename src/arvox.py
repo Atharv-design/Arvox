@@ -20,7 +20,7 @@ from pynput import keyboard
 from PySide6.QtCore import (Property, QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRectF, Qt, QTimer)
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QFontMetrics, QLinearGradient, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+                               QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 import auto
 import commands
@@ -387,13 +387,21 @@ class Pill(QWidget):
         self.big = QFontMetrics(font(14, 600))
         self.calm = calm()
         self.place()
+        for sc in QApplication.screens():                                       # Windows scale or resolution changed: the pill stays on the screen
+            sc.logicalDotsPerInchChanged.connect(lambda *_: QTimer.singleShot(300, self.keep_inside)); sc.availableGeometryChanged.connect(lambda *_: QTimer.singleShot(300, self.keep_inside))
+
+    def keep_inside(self):
+        area = (self.screen() or QApplication.primaryScreen()).availableGeometry()
+        if area.contains(self.geometry()): return
+        x = min(max(self.x(), area.left()), area.right() - self.width()); y = min(max(self.y(), area.top()), area.bottom() - self.height() - 8)
+        self.move(x, y)
 
     def place(self):
         x, y = self.app.cfg["x"], self.app.cfg["y"]
         area = QApplication.primaryScreen().availableGeometry()
         if isinstance(x, int) and isinstance(y, int):
             for s in QApplication.screens():
-                if s.geometry().contains(x + self.width() // 2, y + self.height() // 2): self.move(x, y); return
+                if s.geometry().contains(x + self.width() // 2, y + self.height() // 2): self.move(x, y); self.keep_inside(); return
         self.move(area.center().x() - self.width() // 2, area.bottom() - self.height() - 8)
 
     # -- mouse
@@ -685,7 +693,12 @@ class Window(QWidget):
         top.addLayout(names); top.addStretch()
         self.tabs = Chips(TABS, "Set up", self.show_tab, 12); self.tabs.setFixedWidth(288)
         top.addWidget(self.tabs); out.addLayout(top)
-        self.pages = QStackedWidget(); out.addWidget(self.pages)
+        self.pages = QStackedWidget()
+        self.scroll = QScrollArea(); self.scroll.setWidget(self.pages); self.scroll.setWidgetResizable(True); self.scroll.setFrameShape(QFrame.NoFrame)        # a small screen, or Windows set to 125% or 150%: the page scrolls instead of being cut
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }"
+                                  f"QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 0 4px 2px; }} QScrollBar::handle:vertical {{ background: {LINE}; border-radius: 3px; min-height: 30px; }}"
+                                  f"QScrollBar::handle:vertical:hover {{ background: {SOFT}; }} QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: none; }}")
+        out.addWidget(self.scroll)
         self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.do_page()); self.pages.addWidget(self.prefs_page()); self.pages.addWidget(self.about_page()); self.pages.addWidget(self.voice_page()); self.show_voice()
         self.pages.currentChanged.connect(lambda _: QTimer.singleShot(0, self.fit))
         self.main = MainButton("Done", self.main_clicked); out.addWidget(self.main)
@@ -697,6 +710,8 @@ class Window(QWidget):
 
         self.typing = QTimer(self, singleShot=True, interval=700); self.typing.timeout.connect(self.check_key)
         self.load_provider(); self.refresh(); self.show_update(); self.fit()
+        for sc in QApplication.screens():                                       # Windows scale or resolution changed: measured again, never left cut or too big
+            sc.logicalDotsPerInchChanged.connect(lambda *_: QTimer.singleShot(250, self.fit)); sc.availableGeometryChanged.connect(lambda *_: QTimer.singleShot(250, self.fit))
 
     def fit(self):
         """The window is as tall as the page on show, not as tall as the longest page, and never taller than the screen."""
@@ -715,12 +730,15 @@ class Window(QWidget):
                 hw = w.layout().totalHeightForWidth(inner) if w.layout() else -1
                 parts.append(max(hw, w.minimumSizeHint().height()) if hw > 0 else w.sizeHint().height())
             ph = sum(parts) + L.spacing() * max(len(parts) - 1, 0)
-        if ph > 0: self.pages.setFixedHeight(ph)
+        if ph <= 0: ph = self.pages.sizeHint().height()
+        self.pages.setFixedHeight(ph); self.scroll.setFixedHeight(ph)
         self.layout().activate()
         h = self.layout().totalSizeHint().height()
         if h <= 0: h = self.sizeHint().height()
         room = self.screen().availableGeometry().height() - 60 if self.screen() else 0
-        self.setFixedHeight(min(h, room) if room else h)
+        if room and h > room:                                                   # the page scrolls; the buttons below it stay in sight
+            self.scroll.setFixedHeight(max(140, ph - (h - room))); self.layout().activate(); h = min(h, room)
+        self.setFixedHeight(h)
 
     # -- page 1
     def setup_page(self):

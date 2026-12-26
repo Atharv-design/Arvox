@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.23.2
+- "Heading copy karke Notepad me likho" writes it
+- The window scrolls at 125% and 150% scale
+- The pill stays on screen when the scale changes
+
 ## 0.23.1
 - Esc during a step no longer says Arvox closed
 - Spoken commands are matched about 3x faster
