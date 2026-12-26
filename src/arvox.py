@@ -1766,8 +1766,11 @@ class Arvox:
                 while (more := cutter.next(s.box)): data, loud = data + more[0], loud + more[1]          # the AI was slow, so what came in the meantime goes along
                 if s.drop: break
                 if self.owner and cfg["only_me"]:
-                    out = who.Guard(self.owner).judge(data, loud)
-                    if out is None: continue                                                              # somebody else. Nothing is sent
+                    g = who.Guard(self.owner); out = g.judge(data, loud)
+                    if out is None:                                                                       # somebody else. Nothing is sent
+                        if g.best >= .25 and time.time() - getattr(self, "told_voice", 0) > 8:           # but it was close: maybe the user in a noisy room, so it is said instead of silence
+                            self.told_voice = time.time(); self.events.put(("call", lambda: self.show("label", "Did not sound like you. Say it again", 2.2)))
+                        continue
                     data = [b for i, b in enumerate(data) if not any(a <= i < z for a, z in out)]
                 began, pcm = time.time(), louder(b"".join(data))
                 try: raw, who_, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", ("Hey Arvox. " if s.named else "") + cfg["words"])
@@ -2223,9 +2226,10 @@ class Arvox:
             try:
                 with open(path, encoding="utf-8") as f: rows = json.load(f)
             except (OSError, ValueError): rows = []
+            if not isinstance(rows, list): rows = []                         # 0.19 to 0.24 kept app speeds in this file too; they are in waits.json now
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(rows[-29:] + [{k: v if isinstance(v, str) else round(v, 2) for k, v in numbers.items()}], f)
-        except (OSError, TypeError): pass
+                json.dump(rows[-29:] + [{k: v if isinstance(v, (str, bool)) or v is None else round(v, 2) for k, v in numbers.items()}], f)
+        except Exception: pass                                                # timing notes never stop a command
 
     def paste(self, text, why, window, took):
         self.last, self.said, self.took = text, text, took

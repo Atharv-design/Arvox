@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from urllib.parse import quote_plus
@@ -241,6 +242,8 @@ def decide(router, order, raw, spot):
         elif re.fullmatch(YES, t): return [("yes", "", 0)], waiting["note"]
         if re.fullmatch(NO, t): return [("no", "", 0)], "Cancelled"
     raw = last_word(raw); t = simple(raw)
+    bare = re.sub(r"^(?:(?:and|aur|then|phir|fir|now|ab|ok|okay|achha|acha|accha|so|to|bas|please|bhai|bro|arvox)\s+)+", "", t)
+    if bare != t and len(bare.split()) >= 2: raw = t = bare                       # "and now open YouTube": the order is "open YouTube", and needs no AI
     spot.ready.wait(.35)
     writing, count = spot.box == "box", len(t.split())
     if writing and not told and re.search(REPORTED, t): return None                       # "Mummy bol rahi thi volume kam karo" is a story, not an order
@@ -268,7 +271,7 @@ def decide(router, order, raw, spot):
         if not re.search(ACTS, t) and not about_files(t) and not (quick(raw) or [("",)])[0][0] in ("file", "key") and not here and not nowhere and (writing or not quick(raw)): return None
     talk = writing and not told
     app, page = getattr(spot, "app", ""), getattr(spot, "page", False)
-    if (app or page) and not talk and len(t.split()) < 12 and not about_files(t) and not re.search(WEB, t):
+    if (app or page or spot.site in ("YouTube", "Google")) and not talk and len(t.split()) < 12 and not about_files(t) and not re.search(WEB, t):          # "search for X" on YouTube or Google: its own search box
         m = re.fullmatch(r"(?:please )?(?:search|find|look for|dhoondh?o|khojo?)(?: for| karo| kar)? (?P<w>.+)|(?P<x>.+?)(?: ko| naam se)? (?:search|find|dhoondh?\w*|dhundh?\w*|khoj\w*)" + ON_IT, t)
         if m and not re.search(r"\b(aur|and|phir|then|box|bar)\b", t):
             words_ = re.sub(r"(?i)^\W*(please\s+)?(search|find|look for|dhoondh?o|khojo?)(\s+(for|karo|kar))?\s+|(\s+(ko|naam se))?\s+(search|find|dhoondh?\w*|dhundh?\w*|khoj\w*)(\s+(kar|karo|kardo|karde|kr|kro|do|de|dena|please|bhai|na))*\W*$", "", romanize(raw)).strip(" .,?!")
@@ -311,7 +314,7 @@ def label(t):
         if not m: continue
         words_, n = m.group("what").split(), 0
         if len(words_) > 1 and words_[0] in ORDER: n = ORDER[words_.pop(0)]
-        words_ = [x for x in words_ if x not in ("the", "ye", "is", "wala", "wale", "wali", "zara", "please", "bhai", "arvox", "ko")]
+        words_ = [x for x in words_ if x not in ("the", "ye", "is", "wala", "wale", "wali", "zara", "please", "bhai", "arvox", "ko", "his", "her", "their", "its", "uska", "uski", "uske", "iska", "iski", "iske", "unka", "unki", "unke")]          # "his channel": the channel
         if re.search(r"\b(kab|kya|kyu\w*|kaise|kahan|kaun|hai|hain|he|tha|thi|hoga|hogi|raha|rahi|rahe|gaya|gayi|main|mera|meri|tera|tumne|maine|kal)\b", " ".join(words_)): return None         # "press conference kab hai"
         if words_ and words_ not in (["yahan"], ["here"], ["button"], ["enter"]): return ("tap", " ".join(words_), n)
     return None
@@ -737,7 +740,10 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             carried = hands.fact(what, ai)[0]
             notes is None or notes.append("Copied: " + " ".join(carried.split())[:40])
         elif do == "scroll": scroll(what)
-        elif do == "find": find_in(what, raw, stopped)
+        elif do == "find":
+            find_in(what, raw, stopped)
+            if WIN and screen.showing() in ("YouTube", "Google"):                    # a misheard name ("Carrie Minati"): the site's own fix is taken, without making the user wait
+                here = screen.current(); threading.Thread(target=look.fix_spelling, args=(here, 2.5, lambda: screen.current() != here), daemon=True).start()
         elif do == "erase": do_erase(what, n)
         elif do == "media": screen.media(what)
         elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])

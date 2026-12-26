@@ -432,6 +432,34 @@ def open_result(want="", n=1, stopped=lambda: False):
     return name
 
 
+def suggestion(things):
+    """The site's own spelling fix after a search: the link right after "Did you mean". None when there is none."""
+    rows = sorted((t for t in things if not t.off), key=lambda t: ((t.box[1] + t.box[3]) // 2 // 14, t.box[0]))
+    for i, t in enumerate(rows):
+        name = clean(t.name)
+        if not re.match(r"(did you mean|kya aapka matlab|search instead for)\b", name): continue
+        if t.kind == "link" and len(name.split()) > 3: return t                     # the whole line is the link
+        mid = (t.box[1] + t.box[3]) // 2
+        for o in rows[i + 1:i + 6]:
+            if o.kind == "link" and abs((o.box[1] + o.box[3]) // 2 - mid) < 18 and o.box[0] >= t.box[0] and clean(o.name): return o
+    return None
+
+
+def fix_spelling(window, wait=1.5, stopped=lambda: False):
+    """After a search on YouTube or Google: when the site asks "Did you mean ...", its fix is pressed. Returns the words, or ""."""
+    end = time.time() + wait
+    with Eyes() as eyes:
+        while time.time() < end and not stopped():
+            got = suggestion([t for x in surfaces(window) for t in eyes.things(x, full=True)])
+            if got:
+                words = re.sub(r"(?i)^(did you mean|search instead for)\W*", "", got.name).strip()
+                try: click(got, eyes)
+                except Problem: return ""
+                return words
+            eyes.clear(); time.sleep(.3)
+    return ""
+
+
 def numbers(things, most=120):
     """The controls that get a number, in reading order. Things in the same place count once."""
     out = []

@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.24.1
+- Fixed: a crash that made some commands vanish
+- "And now open YouTube" works at once, without AI
+- "Search for X" on YouTube types in its own search
+- "Click on his channel" finds the channel button
+- Takes the site's fix for a misheard name
+- Says so when it was not sure the voice was yours
+
 ## 0.24.0
 - Long tasks are split into steps, not typed
 - "Pehla link kholo" opens the first search result

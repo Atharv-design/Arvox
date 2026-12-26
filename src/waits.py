@@ -2,7 +2,7 @@
 
 After a step, Arvox waits until the window in front and its title have stopped changing and Windows no longer shows a busy pointer,
 for a short quiet moment. A fast app is ready in a fraction of a second, so nothing waits for nothing; a slow app or a slow page gets
-more time, up to a limit that grows with how slow that app has been before. The speeds are kept per program in speed.json."""
+more time, up to a limit that grows with how slow that app has been before. The speeds are kept per program in waits.json (speed.json holds dictation timings)."""
 import json
 import os
 import threading
@@ -23,16 +23,16 @@ def _load():
     if loaded[0]: return
     loaded[0] = True
     try:
-        with open(os.path.join(FOLDER, "speed.json"), encoding="utf-8") as f: data = json.load(f)
+        with open(os.path.join(FOLDER, "waits.json"), encoding="utf-8") as f: data = json.load(f)
         speeds.update({str(k): float(v) for k, v in data.items() if isinstance(v, (int, float)) and 0 < v < 120})
     except (OSError, ValueError, AttributeError): pass
 
 
 def _save():
     try:
-        os.makedirs(FOLDER, exist_ok=True); tmp = os.path.join(FOLDER, "speed.json.tmp")
+        os.makedirs(FOLDER, exist_ok=True); tmp = os.path.join(FOLDER, "waits.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f: json.dump(dict(list(speeds.items())[-200:]), f)
-        os.replace(tmp, os.path.join(FOLDER, "speed.json"))
+        os.replace(tmp, os.path.join(FOLDER, "waits.json"))
     except OSError: pass
 
 

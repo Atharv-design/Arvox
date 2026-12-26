@@ -226,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 48 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 49 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -279,6 +279,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.23.1** | Esc during a step no longer says Arvox closed; Spoken commands are matched about 3x faster |
 | **0.23.2** | "Heading copy karke Notepad me likho" writes it; The window scrolls at 125% and 150% scale |
 | **0.24.0** | Long tasks are split into steps, not typed; "Pehla link kholo" opens the first search result; English speech is written in English |
+| **0.24.1** | Fixed: a crash that made some commands vanish; "And now open YouTube" works at once, without AI |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -642,6 +643,14 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - "Wikipedia wala link kholo" opens that result
 - English speech is written in English
 - Asked in English, Arvox answers in English
+
+#### 0.24.1
+- Fixed: a crash that made some commands vanish
+- "And now open YouTube" works at once, without AI
+- "Search for X" on YouTube types in its own search
+- "Click on his channel" finds the channel button
+- Takes the site's fix for a misheard name
+- Says so when it was not sure the voice was yours
 
 </details>
 
