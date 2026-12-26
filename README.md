@@ -204,8 +204,9 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) or w
 - **Listen only to my voice:** you read ten short lines once, and Arvox keeps your voice as a list of numbers in one file on your PC. The recordings are not kept, and **Forget my voice** deletes the file. From then on, speech is compared with it before anything is sent. It keeps other people out, but it is not a lock: a good recording of you can still fool it, and a close relative may sound too similar.
 - Arvox does not save your voice on your PC or send it to me. It goes to the AI providers whose keys you add, and their terms apply.
 - Your keys stay on your PC, in Windows Credential Manager.
-- To press a button, Arvox reads the names of the buttons in front of you. This happens on your PC, and no picture of your screen is ever made or sent. If your words do not match a button, the names go to your AI provider, which picks one.
-- **Your screen:** when you ask about it, or ask for a guide, the text and button names of the window in front go to your AI provider. Card numbers and what is in password boxes are left out. No picture is made. Do not ask about a window with text you want to keep private.
+- To press a button, Arvox reads the names of the buttons in front of you. This happens on your PC. If your words do not match a button, the names go to your AI provider, which picks one.
+- **Pictures of the screen:** when an app does not tell Windows the names of its buttons, Arvox takes a picture of that window and reads its words with Windows' own offline text reader, to find what to press. The picture stays on your PC and is deleted at once. Neither the picture nor the words read from it are sent to your AI provider or anywhere else. To see whether a step changed something, Arvox also compares small grey copies of the window, kept only in memory.
+- **Your screen:** when you ask about it, or ask for a guide, the text and button names of the window in front go to your AI provider. Card numbers and what is in password boxes are left out. No picture is sent. Do not ask about a window with text you want to keep private.
 - **Files:** Arvox looks up file names on your PC. It never reads or sends what is inside them. Only when you sort a folder *by subject*, the file names in it go to your AI provider.
 - A suggestion you send from **About** opens in your own email app, so you see it before it goes.
 
@@ -226,7 +227,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 51 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 52 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -282,6 +283,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.24.1** | Fixed: a crash that made some commands vanish; "And now open YouTube" works at once, without AI |
 | **0.25.0** | Stopped part way? A card shows what got done; No internet: the task waits and goes on by itself |
 | **0.26.0** | Checks the spot with Windows before every click; "Bold karo", "save karo" in Word, Excel, Notepad |
+| **0.29.0** | Reads apps that name nothing, from a picture on your PC; "Workflow banao": save a task of many steps |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -671,6 +673,19 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - "Bold karo", "save karo" in Word, Excel, Notepad
 - "Tab dabao", "enter dabao" for apps with no buttons
 - The window fits even at 200% on a small screen
+
+#### 0.29.0
+- Reads apps that name nothing, from a picture on your PC
+- The picture is deleted at once and never sent
+- Icons with no name get numbers to press
+- Sees when a step changed the screen, words or not
+- "Workflow banao": save a task of many steps
+- Workflows with if, else, repeat and wait
+- Values from one app used in the next step
+- Run a workflow every day, every week or once
+- History, older versions, and go on from a stop
+- Never repeats a send, post or delete
+- Fixed: cards were cut at the right on some PCs
 
 </details>
 

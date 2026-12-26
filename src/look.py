@@ -305,7 +305,8 @@ def click(thing, eyes=None, button="left"):
         try: own = eyes = Eyes().__enter__()
         except Exception: own = eyes = None
     try:
-        got = aim(thing, eyes) if eyes else (thing.middle() + (thing,))
+        seen = str(getattr(thing, "kind", "")).startswith("seen")                 # found in a picture: Windows has no name for it to check
+        got = aim(thing, eyes) if eyes and not seen else (thing.middle() + (thing,))
         if got is None:                                                           # something else is at that spot, and the control was not found again
             if button == "left" and eyes and thing.press and eyes.invoke(thing): return
             raise Problem("Something is covering it", "bad")
@@ -421,8 +422,20 @@ def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False, but
         if not thing: thing = eyes.further(window, want, n)
         if not thing: thing = choose(*ai, want, raw, things)
         if stopped(): raise Problem("Stopped", "bad")
+        if not thing and not skip and want:                                       # Windows names nothing like it: the words are looked for in a picture of the window
+            try:
+                import vision
+                seen = vision.find(window, want)
+            except Exception: seen = None
+            if seen:
+                careful(seen.name, sure or button == "right"); click(seen, eyes, button); last.update(tap=1, seen_by="picture"); return seen.name
         if not thing:
             shown = numbers(things)
+            if not shown:
+                try:
+                    import vision
+                    shown = numbers(vision.clickables(window))
+                except Exception: shown = []
             if not shown: raise Problem(BLIND, "bad")
             missing = Problem("Say the number", "numbers"); missing.things = shown; raise missing
         careful(thing.name, sure or button == "right")                          # a right click only opens a menu
@@ -562,7 +575,12 @@ def all_numbers():
         with Eyes() as eyes: things = [t for x in surfaces(window) for t in eyes.things(x)]
         for t in things: t.press = None
     shown = numbers(things)
-    if not shown: raise Problem("This app does not show its buttons", "bad")
+    if not shown:                                                                 # nothing named to Windows: words and icons seen in a picture, on this PC only
+        try:
+            import vision
+            shown = numbers(vision.clickables(window))
+        except Exception: shown = []
+    if not shown: raise Problem(BLIND, "bad")
     return shown
 
 

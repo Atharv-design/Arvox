@@ -811,6 +811,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
             raise guide.Show(card=e.text() + "\n\nCheck it in the calendar. Say yes to save it.", title="New calendar entry")
         elif do == "index": index_step(what, notes, ai)
         elif do == "learn": learn_step(what, notes)
+        elif do == "flow": flow_step(what, notes)
         elif do == "save_entry":
             end = time.time() + 10
             while True:
@@ -1059,6 +1060,50 @@ def unlock(what):
     if not ok: raise Problem(f"Nothing was deleted: {why}"[:120], "bad")
 
 
+def flow_step(what, notes):
+    """Workflows: make, list, run, history, older version, remove, schedule."""
+    import flows
+    act, data = what
+    say = lambda words: notes is None or notes.append(words)
+    if act == "make":
+        name, text = data; steps = flows.parse(text)
+        try: f = flows.put(name, steps)
+        except ValueError as e: raise Problem(str(e), "bad")
+        need, made = flows.variables(steps)
+        raise guide.Show(card=flows.describe(f) + (f"\n\nIt asks for: {', '.join(need)}" if need else "") + f"\n\nSay '{f['name']} workflow chalao' to run it.", title=f"Workflow saved: {f['name']}")
+    if act == "list":
+        data_ = flows.load(); mine = [f["name"] for f in data_["flows"].values()]
+        sched = [f"{s['flow']}: {flows.when_words(s['when'])}" for s in data_["schedules"]]
+        text = ("Yours:\n" + "\n".join(f"- {n}" for n in mine) if mine else "No workflows yet. Say: workflow banao subah ka kaam: chrome kholo, phir gmail kholo")
+        text += "\n\nTemplates:\n" + "\n".join(f"- {n} ({', '.join(flows.variables(t['steps'])[0])})" for n, t in flows.TEMPLATES.items())
+        if sched: text += "\n\nScheduled:\n" + "\n".join(f"- {x}" for x in sched)
+        raise guide.Show(card=text, title="Workflows")
+    if act == "run":
+        name, values = data; flow = flows.get(name)
+        if not flow: raise Problem(f"There is no workflow called {name}", "bad")
+        need, _ = flows.variables(flow["steps"]); missing = [x for x in need if x not in values]
+        if missing: raise Problem(f"Say it with {missing[0]}, like: {flow['name']} chalao {missing[0]} ...", "bad")
+        raise guide.Show(flow=(flow["name"], values, 0))
+    if act == "history": raise guide.Show(card=flows.history(data) or "Not run yet", title=f"History: {data}")
+    if act == "older":
+        if not flows.older(data): raise Problem("There is no older version of it", "bad")
+        raise guide.Show(card=flows.describe(flows.get(data)), title=f"Back to the older version: {data}")
+    if act == "remove":
+        waiting.update(steps=[("flow", ("remove_now", data), 0)], until=time.time() + 60, note=f"Workflow {data} removed")
+        raise Problem(f"Remove the workflow {data[:30]}? Say yes", "ask")
+    if act == "remove_now":
+        if not flows.remove(data): raise Problem(f"There is no workflow called {data}", "bad")
+        say(f"Workflow {data} removed"); return
+    if act == "schedule":
+        name, when = data
+        try: flows.schedule(name, when)
+        except ValueError as e: raise Problem(str(e), "bad")
+        say(f"{name}: {flows.when_words(when)}. It runs while Arvox is open"); return
+    if act == "unschedule":
+        say(f"{data}: schedule removed" if flows.unschedule(data) else f"{data} had no schedule"); return
+    raise Problem("Not a command", "bad")
+
+
 def learn_step(what, notes):
     """Tasks Arvox learned: watch the user do one, save it under a name, do it again by name, list them, forget them."""
     import learn
@@ -1111,8 +1156,12 @@ def learn_step(what, notes):
         place, name, steps = words
         raise guide.Show(work=(name, name), recipe=(place, name, steps))
     if act in ("resume", "resume_forget"):
-        import resume
-        data = resume.load()
+        import resume, flows
+        data = resume.load(); point = flows.resume_point()
+        if act == "resume" and point and (not data or point["at"] >= data.get("at", 0)):            # a workflow stopped more recently than a task
+            flow = flows.get(point["flow"])
+            if flow: raise guide.Show(flow=(flow["name"], point.get("vars", {}), point.get("index", 0)))
+        if act == "resume_forget" and point: flows.keep_resume(point["flow"], None, {})
         if act == "resume_forget":
             resume.clear(); notes is None or notes.append("Forgot the stopped task" if data else "There was no stopped task"); return
         if not data: raise Problem("There is no stopped task to go on with", "bad")

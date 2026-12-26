@@ -16,6 +16,7 @@ python3 mkruntime.py
 x86_64-w64-mingw32-windres "-DVER_NUM=${VERSION//./,},0" "-DVER_TEXT=\\\"$VERSION\\\"" launcher.rc -O coff -o work/launcher.res
 x86_64-w64-mingw32-gcc -O2 -municode -mwindows -static launcher.c work/launcher.res -o work/stage/Arvox.exe -lshell32
 x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -ffast-math -shared -static -DEAR_BIN='"../src/ear/ear.bin"' ../src/ear/ear.c -o work/stage/app/ear.dll
+x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -shared -static ../src/vision/sight.c -o work/stage/app/sight.dll
 if [ ! -f work/ort/lib/onnxruntime.dll ]; then
   [ -f work/ort.zip ] || curl -sSfLo work/ort.zip https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-win-x64-1.20.1.zip
   echo "78d447051e48bd2e1e778bba378bec4ece11191c9e538cf7b2c4a4565e8f5581  work/ort.zip" | sha256sum -c --quiet

@@ -96,9 +96,61 @@ RESUME = re.compile(r"\b(?:jahan|jaha|jidhar) (?:ruka|ruki|ruke|chhoda|choda) (?
 RESUME_FORGET = re.compile(r"\b(?:pichhla|pichla|adhura|adhoora|ruka hua) (?:kaam|task)\b.*\b(?:bhool jao|bhul jao|cancel|chhod do|hata do|mat karo|rehne do)\b")
 
 
+FLOW = r"(?:workflow|work flow|routine|flow)"
+FLOW_RUN = r"(?:chalao|chala do|chalana|run karo|run kar do|start karo|shuru karo|karo)"
+
+
+def flow_values(rest, flow):
+    """ "topic python" or "python" for a workflow that needs {topic}. """
+    import flows
+    need, _ = flows.variables(flow["steps"]); rest = (rest or "").strip(); out = {}
+    rest = re.sub(r"^(?:with|ke saath|ke sath|jisme|where|ke liye)\s+", "", rest)
+    if not need or not rest: return out
+    names = "|".join(map(re.escape, need))
+    for m in re.finditer(rf"\b({names})\b\s*(?:=|is|hai|:)?\s*(.+?)(?=\s+\b(?:{names})\b|$)", rest): out[m.group(1)] = m.group(2).strip()
+    if not out and len(need) == 1: out[need[0]] = rest
+    return out
+
+
+def flow_wish(t, raw):
+    """Workflows: make one, run it, list, history, older version, remove, schedule."""
+    import flows
+    words = " ".join(romanize(raw).lower().split())
+    m = re.match(rf"(?:ek |a |new |naya )?{FLOW} (?:banao|bana do|create karo|save karo|bnao)\s+(?P<n>.+?)\s*(?::|-|\bjisme\b|\bwhich\b|\bthat\b)\s*(?P<s>.+)$", words) \
+        or re.match(rf"(?P<n>.+?) naam se (?:ek )?{FLOW} (?:banao|bana do|save karo)\s*(?::|-|\bjisme\b)?\s*(?P<s>.+)$", words) \
+        or re.match(rf"(?:create|make|save) (?:a |the )?(?:new )?{FLOW} (?:called|named) (?P<n>.+?)\s*(?::|,|-|\bthat\b|\bwhich\b)\s*(?P<s>.+)$", words)
+    if m: return [("flow", ("make", (m.group("n").strip(" ."), m.group("s"))), 0)]
+    if re.search(rf"\b(?:mere|my|saare|sab|kaunse|konse|list|show)\b.*\b{FLOW}s?\b|\b{FLOW}s? (?:dikhao|batao|list)\b", t) and not re.search(r"\b(chalao|run|banao|hatao|delete)\b", t):
+        return [("flow", ("list", ""), 0)]
+    mine = [flows.key(n) for n in flows.names()]
+    known = sorted(set(mine) | set(flows.TEMPLATES), key=len, reverse=True)
+    name = next((n for n in known if re.search(rf"\b{re.escape(n)}\b", t)), None)
+    if not name: return None
+    k = re.escape(name); said_flow = re.search(rf"\b({FLOW}|template)\b", t)
+    if name not in mine:                                                         # a template only when the word is said: "youtube chalao" still opens YouTube
+        m = re.search(rf"\b{k} (?:{FLOW}|template) {FLOW_RUN}\b(?P<v>.*)$|^(?:run|start|use)(?: the)? {k} (?:{FLOW}|template)(?P<w>.*)$", t)
+        if not m: return None
+        return [("flow", ("run", (name, flow_values(m.group("v") or m.group("w") or "", flows.get(name)))), 0)]
+    import commands
+    app_like = name in commands.APPS or name in ("youtube", "google", "gmail", "whatsapp", "music", "video", "news")
+    if re.search(r"\b(history|itihaas|kab kab|runs)\b", t): return [("flow", ("history", name), 0)]
+    if re.search(r"\b(pichla|purana|previous|old|older|last) version\b", t): return [("flow", ("older", name), 0)]
+    if re.search(r"\bschedule\b.*\b(hatao|band|cancel|remove|delete)\b|\b(stop|cancel) (?:the )?schedule\b", t): return [("flow", ("unschedule", name), 0)]
+    if re.search(rf"\b{FLOW}\b.*\b(hatao|delete|mita do|remove|hata do)\b|\b(delete|remove) (?:the )?{k}\b", t): return [("flow", ("remove", name), 0)]
+    if re.search(r"\b(roz|rozana|har|every|daily|kal|tomorrow|baje|o'?clock|ghante|hourly)\b", t) and re.search(r"\b(chalao|chala do|run|karo|kar do|start)\b", t):
+        when = flows.when_of(words)
+        if when: return [("flow", ("schedule", (name, when)), 0)]
+    m = re.search(rf"\b{k}\b(?: {FLOW})?(?: (?:ko|wala|wali))? {FLOW_RUN}\b(?P<v>.*)$|^(?:run|start|do)(?: the| my)? {k}(?: {FLOW})?(?P<w>.*)$", t)
+    if m and (said_flow or not app_like):                                         # "chrome chalao" stays Chrome unless "workflow" is said
+        flow = flows.get(name); return [("flow", ("run", (flows.get(name)["name"], flow_values(m.group("v") or m.group("w") or "", flow))), 0)]
+    return None
+
+
 def learn_wish(t, raw):
     """Teaching Arvox a task, running a taught task by its name, listing and forgetting learned tasks."""
     import learn
+    c = flow_wish(t, raw)
+    if c: return c
     if RESUME_FORGET.search(t): return [("learn", ("resume_forget", ""), 0)]
     if RESUME.search(t) and not re.search(r"\b(mat|nahi|na)\b", t): return [("learn", ("resume", ""), 0)]
     if re.search(r"\b(dekh|dekho|dekhte raho|dekhte rehna)\b.*\b(seekh\w*|sikh\w*|learn)\b|\bwatch (?:and|&) learn\b|\bmujhse seekh\w*\b|\bmain (?:dikhata|dikhati|sikhata|sikhati) (?:hu|hoon|hun)\b|\bseekhne ka mode\b", t) and not re.search(r"\b(mat|band|nahi|cancel)\b", t):

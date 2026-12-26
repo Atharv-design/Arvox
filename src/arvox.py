@@ -68,7 +68,8 @@ SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, organize"),
        ("\u201cWhere is dark mode?\u201d", "Shows it, or explains a page"), ("\u201cTurn on dark mode\u201d", "Does the steps. Esc stops it"),
        ("\u201cDekh aur seekh\u201d", "Learns a task you show it"), ("\u201cJahan ruka tha wahan se karo\u201d", "Goes on with a stopped task"),
-       ("\u201cBold karo\u201d, \u201cSave karo\u201d", "In Word, Excel, PowerPoint, Notepad")]
+       ("\u201cBold karo\u201d, \u201cSave karo\u201d", "In Word, Excel, PowerPoint, Notepad"),
+       ("\u201cWorkflow banao subah: chrome kholo, phir ...\u201d", "Then \u201csubah workflow chalao\u201d")]
 
 
 # ---------------------------------------------------------------- settings
@@ -733,12 +734,13 @@ class Window(QWidget):
                 parts.append(max(hw, w.minimumSizeHint().height()) if hw > 0 else w.sizeHint().height())
             ph = sum(parts) + L.spacing() * max(len(parts) - 1, 0)
         if ph <= 0: ph = self.pages.sizeHint().height()
-        self.pages.setFixedHeight(ph); self.scroll.setFixedHeight(ph)
+        self.pages.setFixedWidth(inner); self.pages.setFixedHeight(ph); self.scroll.setFixedHeight(ph)          # as wide as the window, never wider: nothing is cut at the right
         self.layout().activate()
         h = self.layout().totalSizeHint().height()
         if h <= 0: h = self.sizeHint().height()
         room = self.screen().availableGeometry().height() - 60 if self.screen() else 0
         if room and h > room:                                                   # the page scrolls; the buttons below it stay in sight
+            self.pages.setFixedWidth(inner - 10)                                 # room for the slim scroll bar
             self.scroll.setFixedHeight(max(90, ph - (h - room))); self.layout().activate(); h = min(self.layout().totalSizeHint().height(), room)
         self.setFixedHeight(h)
 
@@ -1482,6 +1484,7 @@ class Arvox:
         elif not self.cfg.get("index_asked"): QTimer.singleShot(90000, self.ask_index)           # well after start, so it never covers the update popup
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
         QTimer.singleShot(8000, self.offer_resume)                                      # a task that Arvox was doing when it closed
+        self.flow_clock = QTimer(); self.flow_clock.setInterval(30000); self.flow_clock.timeout.connect(self.flow_due); self.flow_clock.start()          # scheduled workflows
         threading.Thread(target=lambda: (time.sleep(8), commands.store_apps(), files.shelf.warm()), daemon=True).start()
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
         if self.cfg["hey"]: self.set_hey(True)
@@ -1983,6 +1986,84 @@ class Arvox:
         self.show("label", "Going on: " + data["said"][:50], 1.6)
         self.job.start()
 
+    def flow_due(self):
+        """Every half minute: a scheduled workflow that is due runs, when Arvox is not busy. It never says yes to anything by itself."""
+        busy = self.state in ("held", "work", "live") or self.job or getattr(self, "flowing", None) or self.updating
+        if busy: return
+        try:
+            import flows
+            for s in flows.due()[:1]:
+                f = flows.get(s["flow"])
+                if f: self.show("label", f"Scheduled: {f['name'][:30]}", 2); self.run_flow(f["name"], s.get("vars", {}), 0)
+        except Exception: log_error(sys.exc_info())
+
+    def run_flow(self, name, values, start=0):
+        """Runs a workflow on its own thread, one step after another, each the way a spoken command is done. Esc stops it."""
+        import flows
+        flow = flows.get(name)
+        if not flow or getattr(self, "flowing", None): return
+        state = self.flowing = {"stop": False}; order = providers(self.cfg)
+
+        def stopped(): return state["stop"]
+
+        def tell(words): self.events.put(("call", lambda: self.show("label", words, 1.6)))
+
+        def wait_job():
+            end = time.time() + 5
+            while self.job is None and time.time() < end and not stopped(): time.sleep(.1)
+            job = self.job
+            while self.job is job and job is not None and not stopped(): time.sleep(.2)
+            if stopped() and self.job: self.events.put(("call", lambda: self.end_job("Stopped")))
+            return getattr(job, "kind", "") if job else ""
+
+        def do(text):
+            spot = self.spot = screen.Spot(); spot.ready.wait(.5)
+            try:
+                plan = commands.decide(self.router, order, "Arvox " + text, spot)
+                if not plan: return "failed: I did not understand it"
+                typed = commands.run(plan[0], text, stopped, (self.router, order), [])
+                if typed:
+                    time.sleep(.3); screen.send(*[(0, ord(c), up) for c in typed for up in (0, 1)])
+                return "done"
+            except Problem as p:
+                if p.kind == "show":
+                    w = p.what
+                    if w.get("work"):
+                        self.events.put(("call", lambda: self.begin_job(*w["work"], recipe=w.get("recipe"))))
+                        kind = wait_job()
+                        return "done" if kind == "done" else "unsure" if kind == "unsure" else f"failed: the task ended ({kind or 'stopped'})"
+                    self.events.put(("show", w)); return "done"
+                if p.kind == "unsure": return "unsure"
+                return "failed: " + str(p)
+
+        def see(words):
+            try:
+                page = guide.read_page(1.2, fresh=True)
+                flat = lambda x: " ".join(re.sub(r"[^a-z0-9 ]+", " ", (x or "").lower()).split())
+                want = flat(words)
+                if any(want and want in flat(f"{t.name} {t.value}") for t in page.rows): return True
+            except Problem: pass
+            try:
+                import vision
+                return vision.find(screen.current(), words) is not None          # read on this PC only
+            except Exception: return False
+
+        def fact(what):
+            try:
+                import hands
+                return hands.fact(what, (self.router, order))[0]
+            except Problem: return ""
+
+        ways = {"do": do, "see": see, "app": lambda: screen.app_now() or screen.program_of(screen.current()), "fact": fact, "stopped": stopped, "tell": tell}
+
+        def work():
+            try: kind, words = flows.FlowRun(flow, values, ways, start).run()
+            except Exception: log_error(sys.exc_info()); kind, words = "stopped", "Something broke in the workflow"
+            finally: self.flowing = None
+            self.events.put(("call", lambda: (setattr(self.talk, "plain", True), setattr(self.talk, "avoid", None), self.talk.answer(("Workflow done" if kind == "done" else "Workflow stopped"), words))))
+        self.show("label", f"Workflow: {flow['name'][:30]}", 1.6)
+        threading.Thread(target=work, daemon=True).start()
+
     def job_news(self, kind, words):
         if kind in ("done", "bad", "broke", "gone", "unsure"):
             if self.brain and self.job:
@@ -2065,6 +2146,7 @@ class Arvox:
         if what.get("work") and self.job: self.job.add(what["work"][1]); return             # a switch that is not visible belongs to the work that is going on
         if what.get("work"): self.begin_job(*what["work"], recipe=what.get("recipe")); return
         if what.get("resume"): self.resume_job(what["resume"]); return
+        if what.get("flow"): self.run_flow(*what["flow"]); return
         if what.get("copy"):
             self.kept = None; self.qt.clipboard().setText(what["copy"])
             if not what.get("card"): self.said = "Link copied"; self.show("done", "", 2.4); return
@@ -2212,7 +2294,7 @@ class Arvox:
                     if p.kind == "ask": self.events.put(("ask", str(p))); return
                     if p.kind == "pick": self.events.put(("pick", str(p))); return
                     if p.kind == "numbers": self.events.put(("numbers", str(p))); return
-                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "erase", "media", "work", "take", "set", "select", "click", "link", "yes", "no", "file", "picked", "key", "press", "result", "fact", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
+                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "erase", "media", "work", "take", "set", "select", "click", "link", "yes", "no", "file", "picked", "key", "press", "result", "fact", "flow", "learn", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t
@@ -2294,6 +2376,7 @@ class Arvox:
                 elif name == "show": self.display(value)
                 elif name == "stop" and self.typing.isVisible(): self.typing.finish()
                 elif name == "stop" and self.job: self.end_job("Stopped"); self.state == "held" and self.up(None, keep=False)
+                elif name == "stop" and getattr(self, "flowing", None): self.flowing["stop"] = True; self.show("label", "Stopping the workflow", 1.4)
                 elif name == "stop" and self.live: self.stop_live(True)
                 elif name == "stop" and self.state in ("idle", "label", "done", "error", "unsure") and (self.talk.isVisible() or self.stage.isVisible()): self.clear_stage(); self.show("idle")
                 elif name == "stop" and self.state == "held" and self.hands: self.up(None, keep=False)

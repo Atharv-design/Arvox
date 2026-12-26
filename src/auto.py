@@ -802,6 +802,7 @@ class Worker:
         if self.seen and page.title != self.seen[0] and self.last_act: self.pages += 1                 # a step of this job went to another page, so "back" may return
         text, rows = lines(page); seen = (page.title, text); self.here = page.title; self.everything = dict(enumerate(page.rows))           # the safety rules read the text around a button too
         self.trail.looked(trail.key(page.title, text))
+        if self.steps and self.seen == seen and not self.steps[-1].endswith("]") and self.saw_change(): self.steps[-1] += " [the words stayed, but the screen changed]"; self.trail.saw("the screen changed")
         if self.steps and self.seen == seen and not self.steps[-1].endswith("]"): self.steps[-1] += " [nothing changed]"; self.same += 1; self.last_act and self.dead.add((self.here,) + self.last_act)
         elif self.seen != seen: self.same = 0
         self.last_act = None
@@ -874,6 +875,7 @@ class Worker:
         name = (thing.name or thing.hint)[:60] if thing else ""; self.show("step", say[:40] or do.capitalize())
         note = {"upload": f"chose the file for \"{words}\"", "download": f"downloaded with {name}", "note": f"noted: {words}", "switch": f"switched {name} {words}", "press": f"pressed {name}", "right": f"right clicked {name}", "double": f"double clicked {name}", "type": f"typed \"{words}\" into {name}", "enter": f"searched \"{words}\" in {name}", "scroll": f"scrolled {words}", "key": f"pressed the {words} key", "open": f"opened the app {words}", "site": f"opened {words}", "wait": "waited"}[do]
         before = self.public
+        self.pix = self.picture()                                                # a small grey copy, to see afterwards whether the screen changed
         try: self.act(do, thing, words, rows)
         except Problem as p:
             if p.kind == "ask":
@@ -1018,6 +1020,25 @@ class Worker:
                 if there and screen.bring(there): self.switched = words; return
                 commands.open_app(words)
             else: commands.open_url("https://" + re.sub(r"^https?://", "", words.lower()))
+
+    def picture(self):
+        """A small grey copy of the window in front, in memory only. None where pictures cannot be taken."""
+        if not screen.WIN: return None
+        try:
+            import vision
+            return vision.snapshot(screen.current())
+        except Exception: return None
+
+    def saw_change(self):
+        """True when the window looks different from just before the last step, though its words are the same: a picture changed,
+        a canvas was drawn on, a colour or a check mark appeared. Only pixels are compared, nothing is read or sent."""
+        before = getattr(self, "pix", None)
+        if before is None: return False
+        try:
+            import vision
+            part, _ = vision.changed(before, vision.snapshot(screen.current()))
+            return part > 0
+        except Exception: return False
 
     def record(self, note):
         """The step that was just done goes into the history, with the screen it was done on."""

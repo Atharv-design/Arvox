@@ -38,6 +38,10 @@ class Trail:
                 row["after"] = after; row["result"] = "done" if after != row["before"] else "no change"
             break
 
+    def saw(self, proof):
+        """The words stayed the same, but the picture of the window changed: the step did something."""
+        if self.rows and self.rows[-1]["result"] in ("no change", "waiting"): self.rows[-1]["result"], self.rows[-1]["proof"] = "done", proof[:120]
+
     def proved(self, name, proof):
         """An important press was checked: with proof it is verified, without it stays unverified."""
         for row in reversed(self.rows):

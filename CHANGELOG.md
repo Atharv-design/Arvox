@@ -1,5 +1,18 @@
 # What's new in Arvox
 
+## 0.29.0
+- Reads apps that name nothing, from a picture on your PC
+- The picture is deleted at once and never sent
+- Icons with no name get numbers to press
+- Sees when a step changed the screen, words or not
+- "Workflow banao": save a task of many steps
+- Workflows with if, else, repeat and wait
+- Values from one app used in the next step
+- Run a workflow every day, every week or once
+- History, older versions, and go on from a stop
+- Never repeats a send, post or delete
+- Fixed: cards were cut at the right on some PCs
+
 ## 0.26.0
 - Checks the spot with Windows before every click
 - Finds a button again if its window moved or resized
