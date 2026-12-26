@@ -335,7 +335,7 @@ class Worker:
     def inside(self, page):
         """In a browser, only the web page itself: never Chrome's own bars, menus, extensions or settings."""
         if page.program not in screen.BROWSERS: return page
-        where = next((t.value for t in page.rows if clean(t.name) == "address and search bar" and t.value), "")
+        where = look.address_of(page.rows)
         own = re.match(r"(?i)(chrome|edge|brave|opera|vivaldi|about|chrome-extension|extension)[:/]", where)
         if own and not re.search(r"\b(chrome|browser|edge|brave|extension\w*|history|downloads)\b", clean(self.said)):
             self.end("bad", "That is the browser's own page. I stop here"); return None
@@ -694,7 +694,7 @@ class Worker:
 
     def compare(self, page):
         """One step of comparing the tabs: note this tab's price, then the next tab, and done when the first tab comes back."""
-        name = re.sub(r"\s+[-\u2013]\s+(Google Chrome|Microsoft\W*Edge|Mozilla Firefox|Brave).*$", "", page.title)
+        name = re.sub(r"\s+[-\u2013\u2014]\s+(Google Chrome|Microsoft\W*Edge|Mozilla Firefox|Brave|Opera|Vivaldi).*$", "", page.title)
         if name in self.tabs_seen: return ("done", 0, "", "Compared") if len(self.tabs_seen) > 1 else None
         self.tabs_seen.append(name)
         price = next((t.name for t in page.rows if not t.off and re.search(r"(?:rs\.?|inr|\u20b9|\$|usd|price)\s*:?\s*\d[\d,]*", t.name.lower())), "")
@@ -1587,7 +1587,7 @@ def label(t): return (t.kind, (t.name or t.hint)[:100])
 def browser_bar(thing):
     """The browser's own address bar, Reload and tabs. Pressing them never helps with a page."""
     t = clean(thing.name)
-    return t in ("address and search bar", "reload", "refresh", "new tab", "search tabs", "tab search") or thing.kind == "tab" and omnibox_area(thing) or omnibox(thing)
+    return look.is_address(thing) or t in ("reload", "refresh", "new tab", "search tabs", "tab search") or thing.kind == "tab" and omnibox_area(thing) or omnibox(thing)
 
 
 def omnibox_area(thing):

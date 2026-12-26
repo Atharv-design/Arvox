@@ -198,6 +198,22 @@ def shape(window, how): USER.ShowWindow(window, {"min": 6, "max": 3, "restore": 
 def close(window): USER.PostMessageW(window, 0x10, 0, 0)               # like pressing X, so the app can still ask to save
 
 
+WEB_VIEWS = re.compile(r"^(Chrome_WidgetWin_\d+|FLUTTER_RUNNER_WIN32_WINDOW|FLUTTERVIEW|Intermediate D3D Window|CefBrowserWindow|WebView2.*)$")
+
+
+def class_of(window):
+    try:
+        name = ctypes.create_unicode_buffer(64); USER.GetClassNameW(window, name, 64); return name.value
+    except Exception: return ""
+
+
+def slow_to_show(window):
+    """A window that describes its buttons to Windows only when asked, and needs a moment: browsers, and apps built on Chrome (Electron:
+    WhatsApp, VS Code, Discord, Teams), on WebView2, or on Flutter. Arvox waits a little longer for them and reads again."""
+    try: return program_of(window) in BROWSERS or bool(WEB_VIEWS.match(class_of(window)))
+    except Exception: return False
+
+
 # ---------------------------------------------------------------- the current tab
 def tab(text):
     """What the current tab shows, judged by the window title: youtube, google, new or other."""

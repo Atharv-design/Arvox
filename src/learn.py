@@ -54,7 +54,8 @@ def goal_key(goal):
 def place_of(page):
     """Where a task happens: the website's host in a browser, otherwise the program."""
     try:
-        addr = next((t.value for t in page.rows if (t.name or "").strip().lower() == "address and search bar" and t.value), "")
+        import look
+        addr = look.address_of(page.rows)
     except Exception: addr = ""
     if addr:
         host = re.sub(r"^[a-z]+://", "", addr.strip().lower()).split("/")[0].split("?")[0]

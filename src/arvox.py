@@ -67,7 +67,8 @@ SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cSkip ad\u201d", "Also pause, mute, volume"), ("\u201cDelete last word\u201d", "Also line, all, undo"),
        ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, organize"),
        ("\u201cWhere is dark mode?\u201d", "Shows it, or explains a page"), ("\u201cTurn on dark mode\u201d", "Does the steps. Esc stops it"),
-       ("\u201cDekh aur seekh\u201d", "Learns a task you show it"), ("\u201cJahan ruka tha wahan se karo\u201d", "Goes on with a stopped task")]
+       ("\u201cDekh aur seekh\u201d", "Learns a task you show it"), ("\u201cJahan ruka tha wahan se karo\u201d", "Goes on with a stopped task"),
+       ("\u201cBold karo\u201d, \u201cSave karo\u201d", "In Word, Excel, PowerPoint, Notepad")]
 
 
 # ---------------------------------------------------------------- settings
@@ -738,7 +739,7 @@ class Window(QWidget):
         if h <= 0: h = self.sizeHint().height()
         room = self.screen().availableGeometry().height() - 60 if self.screen() else 0
         if room and h > room:                                                   # the page scrolls; the buttons below it stay in sight
-            self.scroll.setFixedHeight(max(140, ph - (h - room))); self.layout().activate(); h = min(h, room)
+            self.scroll.setFixedHeight(max(90, ph - (h - room))); self.layout().activate(); h = min(self.layout().totalSizeHint().height(), room)
         self.setFixedHeight(h)
 
     # -- page 1
@@ -2211,7 +2212,7 @@ class Arvox:
                     if p.kind == "ask": self.events.put(("ask", str(p))); return
                     if p.kind == "pick": self.events.put(("pick", str(p))); return
                     if p.kind == "numbers": self.events.put(("numbers", str(p))); return
-                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "erase", "media", "work", "take", "set", "select", "click", "link", "yes", "no", "file", "picked", "key", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
+                    if self.spot.box != "box" or len(plan[0]) > 1 or plan[0][0][0] in ("tap", "find", "erase", "media", "work", "take", "set", "select", "click", "link", "yes", "no", "file", "picked", "key", "press", "result", "fact", "ask", "show", "guide", "mark", "clear", "step"): raise                 # in a text box, the words are written instead
             if made and job.text: text, why, clean = job.text, job.why, job.clean
             else:
                 text, why = cleanup(self.router, order, commands.words(raw), cfg["style"], cfg["words"]); clean = time.time() - t

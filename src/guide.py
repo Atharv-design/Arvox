@@ -69,6 +69,8 @@ def read_page(wait=2.0, fresh=False):
     window = screen.current()
     if not window: raise Problem("No window is open", "bad")
     program, end = screen.program_of(window), time.time() + wait
+    slow = screen.slow_to_show(window)                                            # Electron, WebView2 and Flutter apps answer like a browser: only when asked
+    if slow and program not in screen.BROWSERS: end += .8
     import changes
     changes.start(); title_now = screen.title(window)
     if not fresh:
@@ -79,7 +81,7 @@ def read_page(wait=2.0, fresh=False):
     with look.Eyes() as eyes:
         while True:
             things = [t for x in look.surfaces(window) for t in eyes.things(x, full=True)]; settled = len(things) == before and len(things) > 12; before = len(things)      # a short page is complete too
-            enough = sum(len(t.name) for t in things if t.kind in ("text", "link", "heading", "row")) > (250 if program in screen.BROWSERS else 40)
+            enough = sum(len(t.name) for t in things if t.kind in ("text", "link", "heading", "row")) > (250 if program in screen.BROWSERS else 40 if not slow else 80)
             if enough or settled or time.time() > end: break
             time.sleep(.3)
         for t in sorted((t for t in things if t.kind in ("document", "text box") and not t.secret and not t.off), key=lambda t: -(t.box[2] - t.box[0]) * (t.box[3] - t.box[1]))[:2]:
@@ -89,7 +91,7 @@ def read_page(wait=2.0, fresh=False):
         under = pointed(things)
         for t in things: t.press = None
     rows = tidy(things)
-    if not rows: raise Problem("This app does not show its text", "bad")
+    if not rows: raise Problem(look.BLIND.replace("buttons", "text and buttons"), "bad")
     look.last.update(tap=0, seen=len(things), hunt=wait - max(0, end - time.time()))
     page = Page(screen.title(window), program, rows, under)
     changes.cache.checked(window, program, rows)
@@ -180,7 +182,7 @@ def visible():
     if not window: raise Problem("No window is open", "bad")
     things = look.live.fresh(window)
     if things: return things
-    end = time.time() + (1.6 if screen.program_of(window) in screen.BROWSERS else .4)
+    end = time.time() + (1.6 if screen.slow_to_show(window) else .4)
     with look.Eyes() as eyes:
         while True:
             things = [t for x in look.surfaces(window) for t in eyes.things(x)]

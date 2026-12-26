@@ -217,7 +217,7 @@ def find(want, things, n=0):
     address = re.search(r"\b(address|url|link likhne)\b", want)
     want = re.sub(r"\b(button|btn|link|icon|option|wala|wali|(text )?(box|field)|checkbox|tab|the|pe|par|ko)\b", " ", clean(want)); want = " ".join(want.split()) or clean(want)
     rows = [(score(want, t) + (.03 if t.kind == kind or (kind == "text box" and t.kind == "list") else 0) + (.01 if t.kind == "button" else 0), t) for t in things]
-    if not address: rows = [(s, t) for s, t in rows if clean(t.name) != "address and search bar"]        # the browser's own bar is not the search box of a page
+    if not address: rows = [(s, t) for s, t in rows if not is_address(t)]        # the browser's own bar is not the search box of a page
     if want == "skip": rows = [(s, t) for s, t in rows if re.fullmatch(r"skip( (this )?ads?)?|vigyapan chhode?n?|vigyapan chhoden", clean(t.name))]      # never "Skip navigation"
     top = max((s for s, _ in rows), default=0)
     if top < .74: return None
@@ -244,16 +244,84 @@ def careful(name, sure):
 hand = {"at": None}                    # where Arvox last put the mouse, to notice when the user moves it
 
 
+def verdict(eyes, thing, x, y):
+    """What Windows says is at (x, y): "ok" when it is this control or a part of it, "other" when it is clearly something else,
+    "unknown" when Windows cannot tell (then the click goes ahead as before)."""
+    try:
+        item = eyes.get(eyes.auto, 7, w.POINT(int(x), int(y)))                   # ElementFromPoint
+        if not item: return "unknown"
+        if thing.press:
+            same = ctypes.c_int(0)
+            if not eyes.call(eyes.auto, 3, item, thing.press, ctypes.byref(same)) and same.value: return "ok"          # CompareElements
+        box = w.RECT()
+        if eyes.call(item, 43, ctypes.byref(box)): return "unknown"
+        found = (box.left, box.top, box.right, box.bottom)
+        if found[2] - found[0] <= 0 or found[3] - found[1] <= 0: return "unknown"
+        name = clean(eyes.text(item, 23)); mine = clean(thing.name)
+        if mine and name and (name == mine or (len(name) > 3 and (name in mine or mine in name))): return "ok"
+        b, pad = thing.box, 4
+        if found[0] >= b[0] - pad and found[1] >= b[1] - pad and found[2] <= b[2] + pad and found[3] <= b[3] + pad: return "ok"          # a part of it: a button's text or icon
+        if found[0] <= b[0] + pad and found[1] <= b[1] + pad and found[2] >= b[2] - pad and found[3] >= b[3] - pad: return "unknown"      # around it: a row, a page or a window says nothing
+        return "other"                                                            # another control is at that spot
+    except Exception:
+        return "unknown"
+
+
+def scale_of(window):
+    try: return max(1.0, USER.GetDpiForWindow(w.HWND(window)) / 96)
+    except Exception: return 1.0
+
+
+def aim(thing, eyes):
+    """Where to click so that the press lands on this control, checked with Windows first. Returns (x, y, thing) or None.
+    The window may have moved or changed size since it was read, and Windows set to 125% or more may count pixels another way:
+    the control is found again by its name, or the spot is tried at the other scale."""
+    x, y = thing.middle()
+    if eyes is None: return x, y, thing
+    if thing.press:
+        now = eyes.place(thing.press)                                             # where it is right now
+        if now and now != thing.box: thing.box = now; x, y = thing.middle()
+    first = verdict(eyes, thing, x, y)
+    if first != "other": return x, y, thing
+    again = None
+    try:
+        same = [t for t in eyes.things(thing.window, full=False) if t.kind == thing.kind and clean(t.name) == clean(thing.name) and clean(t.name)]
+        again = min(same, key=lambda t: abs(t.box[0] - thing.box[0]) + abs(t.box[1] - thing.box[1])) if same else None
+    except Exception: pass
+    if again:
+        ax, ay = again.middle()
+        if verdict(eyes, again, ax, ay) != "other": return ax, ay, again
+    k = scale_of(thing.window)
+    if k > 1.01:
+        for fx, fy in ((x / k, y / k), (x * k, y * k)):
+            if verdict(eyes, thing, fx, fy) == "ok": return int(fx), int(fy), thing
+    return None
+
+
 def click(thing, eyes=None, button="left"):
-    """A real mouse click in the middle of the control: "left", "right" or "double"."""
-    x, y = thing.middle(); spot = w.POINT(x, y)
-    pid = lambda h: (USER.GetWindowThreadProcessId(h, ctypes.byref(out := w.DWORD())), out.value)[1]
-    under = USER.GetAncestor(USER.WindowFromPoint(spot), 2)
-    if under != thing.window and pid(under) != pid(thing.window):
-        if button == "left" and eyes and thing.press and eyes.invoke(thing): return
-        raise Problem("Something is covering it", "bad")
-    USER.SetCursorPos(x, y); hand["at"] = (x, y); time.sleep(.05)
-    tapping(button)
+    """A real mouse click in the middle of the control: "left", "right" or "double". The spot is checked with Windows first."""
+    own = None
+    if eyes is None and screen.WIN:
+        try: own = eyes = Eyes().__enter__()
+        except Exception: own = eyes = None
+    try:
+        got = aim(thing, eyes) if eyes else (thing.middle() + (thing,))
+        if got is None:                                                           # something else is at that spot, and the control was not found again
+            if button == "left" and eyes and thing.press and eyes.invoke(thing): return
+            raise Problem("Something is covering it", "bad")
+        x, y, thing = got
+        spot = w.POINT(x, y)
+        pid = lambda h: (USER.GetWindowThreadProcessId(h, ctypes.byref(out := w.DWORD())), out.value)[1]
+        under = USER.GetAncestor(USER.WindowFromPoint(spot), 2)
+        if under != thing.window and pid(under) != pid(thing.window):
+            if button == "left" and eyes and thing.press and eyes.invoke(thing): return
+            raise Problem("Something is covering it", "bad")
+        USER.SetCursorPos(x, y); hand["at"] = (x, y); time.sleep(.05)
+        tapping(button)
+    finally:
+        if own is not None:
+            try: own.__exit__(None, None, None)
+            except Exception: pass
 
 
 def tapping(button="left"):
@@ -339,7 +407,7 @@ def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False, but
         if thing.secret: raise Problem("I never use password boxes", "bad")
         try: click(thing, None, button); last.update(tap=1, box=int(thing.kind == "text box")); return thing.name or thing.hint
         except Problem: pass                                                # covered, so it is pressed through Windows below
-    end = begin + (9 if skip else 1.6 if screen.program_of(window) in screen.BROWSERS else .5)      # a skip button comes after some seconds, and Chrome starts to answer only when asked
+    end = begin + (9 if skip else 1.6 if screen.slow_to_show(window) else .5)      # a skip button comes after some seconds, and Chrome starts to answer only when asked
     with Eyes() as eyes:
         def look(): return [t for x in surfaces(window) for t in eyes.things(x)]
         while True:
@@ -355,7 +423,7 @@ def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False, but
         if stopped(): raise Problem("Stopped", "bad")
         if not thing:
             shown = numbers(things)
-            if not shown: raise Problem("This app does not show its buttons", "bad")
+            if not shown: raise Problem(BLIND, "bad")
             missing = Problem("Say the number", "numbers"); missing.things = shown; raise missing
         careful(thing.name, sure or button == "right")                          # a right click only opens a menu
         if thing.secret: raise Problem("I never use password boxes", "bad")
@@ -458,6 +526,22 @@ def fix_spelling(window, wait=1.5, stopped=lambda: False):
                 return words
             eyes.clear(); time.sleep(.3)
     return ""
+
+
+ADDRESS = re.compile(r"(address and search bar|search (?:with \S+ )?or enter (?:an )?address|address field|address bar|location bar|search or type (?:a )?(?:url|web address)|search or enter web address)")
+
+
+BLIND = "This app does not show its buttons to Windows. Say tab, enter or an arrow key, or use the mouse"         # some Flutter, game and older apps
+
+
+def is_address(thing):
+    """The browser's own address bar, in Chrome, Edge, Brave, Firefox, Opera or Vivaldi, whatever each calls it."""
+    return bool(ADDRESS.fullmatch(clean(thing.name)))
+
+
+def address_of(rows):
+    """The web address in the browser's bar, or ""."""
+    return next((t.value for t in rows if is_address(t) and t.value), "")
 
 
 def numbers(things, most=120):

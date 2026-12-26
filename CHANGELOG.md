@@ -1,5 +1,15 @@
 # What's new in Arvox
 
+## 0.26.0
+- Checks the spot with Windows before every click
+- Finds a button again if its window moved or resized
+- Clicks land right at 125%, 150%, 175% and 200%
+- Firefox, Opera and Vivaldi address bars understood
+- Waits for Electron, WebView2 and Flutter apps
+- "Bold karo", "save karo" in Word, Excel, Notepad
+- "Tab dabao", "enter dabao" for apps with no buttons
+- The window fits even at 200% on a small screen
+
 ## 0.25.0
 - Every step is kept with its time, result and proof
 - Stopped part way? A card shows what got done

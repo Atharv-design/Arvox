@@ -226,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 50 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 51 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -281,6 +281,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.24.0** | Long tasks are split into steps, not typed; "Pehla link kholo" opens the first search result; English speech is written in English |
 | **0.24.1** | Fixed: a crash that made some commands vanish; "And now open YouTube" works at once, without AI |
 | **0.25.0** | Stopped part way? A card shows what got done; No internet: the task waits and goes on by itself |
+| **0.26.0** | Checks the spot with Windows before every click; "Bold karo", "save karo" in Word, Excel, Notepad |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -660,6 +661,16 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - An app that crashes is opened again, once
 - No internet: the task waits and goes on by itself
 - Going on starts from the last checked step
+
+#### 0.26.0
+- Checks the spot with Windows before every click
+- Finds a button again if its window moved or resized
+- Clicks land right at 125%, 150%, 175% and 200%
+- Firefox, Opera and Vivaldi address bars understood
+- Waits for Electron, WebView2 and Flutter apps
+- "Bold karo", "save karo" in Word, Excel, Notepad
+- "Tab dabao", "enter dabao" for apps with no buttons
+- The window fits even at 200% on a small screen
 
 </details>
 

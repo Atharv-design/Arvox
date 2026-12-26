@@ -116,7 +116,7 @@ def address():
     if screen.program_of(window) not in screen.BROWSERS: raise bad("Open a web page first")
     with look.Eyes() as eyes:
         for t in eyes.things(window, True):
-            if clean(t.name) == "address and search bar" and t.value:
+            if look.is_address(t) and t.value:
                 link = t.value if re.match(r"\w+://", t.value) else "https://" + t.value
                 if " " in link: break
                 return link

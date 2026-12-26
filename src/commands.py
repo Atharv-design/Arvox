@@ -247,6 +247,8 @@ def decide(router, order, raw, spot):
     spot.ready.wait(.35)
     writing, count = spot.box == "box", len(t.split())
     if writing and not told and re.search(REPORTED, t): return None                       # "Mummy bol rahi thi volume kam karo" is a story, not an order
+    k = app_key(t, getattr(spot, "app", ""))                               # Word's bold, Notepad's save, Tab for apps that show no buttons to Windows
+    if k: return [k], SAID_KEY[k[1]]
     if (writing or (not spot.box and getattr(spot, "app", "") != "File Explorer")) and erase(t): return [erase(t)], "Deleted" if erase(t)[1] not in ("undo", "redo", "newline") else {"undo": "Undone", "redo": "Done again", "newline": "New line"}[erase(t)[1]]
     m = re.fullmatch(wishes.THAT, t) if shown_last["what"] and time.time() - shown_last["at"] < 180 else None
     if m:
@@ -387,6 +389,50 @@ def quick_file(t):
 
 KEYS = [(r"(ise |isko |ye |this |selected )?(ko )?(copy)" + DO_IT, "copy"), (r"(yahan |yaha |here |ise |isko )?(ko )?(paste)( here)?" + DO_IT, "paste"), (r"(ise |isko |ye )?(ko )?(cut)" + DO_IT, "cut"),
         (r"(select all|sab select|sabko select|sab kuch select|saari files select|saare files select)" + DO_IT, "all"), (r"(ek )?(folder )?(upar|oopar) (wale |ke )?(folder )(me |mein |pe )?(jao|chalo)|(go )?up one folder|parent folder( kholo)?", "up")]
+
+
+CTRL_, SHIFT_ = 0x11, 0x10
+EDITORS = {"Word", "Excel", "PowerPoint", "Outlook", "Notepad", "VS Code", "Cursor", "WordPad", "OneNote"}
+OFFICE = {"Word", "Excel", "PowerPoint", "Outlook", "OneNote", "WordPad"}
+KAR_ = r"(?: (?:kar|karo|kardo|kar do|karde|kr|kro|do|de|dena|please|bhai|na))*"
+IT_ = r"(?:(?:ise|isko|ye|yeh|this|it|text|selected|is text ko|ye text) )?(?:ko )?"
+APP_KEYS = [  # (where: "editors" / "office" / app name / "all", pattern, key name)
+    ("office", rf"{IT_}bold{KAR_}|make (?:it|this|the text) bold", "bold"), ("office", rf"{IT_}italic{KAR_}|make (?:it|this) italic", "italic"),
+    ("office", rf"{IT_}underline{KAR_}|underline (?:it|this)", "underline"),
+    ("editors", rf"(?:(?:file|document|doc|ise|isko|ye|presentation|sheet) )?(?:ko )?save{KAR_}|save (?:it|this|the file|the document|my work)", "save"),
+    ("office", rf"(?:naya|nayi|new|ek naya|ek nayi) (?:document|file|doc|workbook|presentation){KAR_}(?: (?:kholo|banao|bana do|open))?|create a new (?:document|file)", "new"),
+    ("office", rf"(?:print{KAR_}|print (?:it|this|the document))", "print"),
+    ("office", rf"{IT_}(?:center|centre|beech me|bich me)(?: align)?{KAR_}|(?:center|centre) (?:it|this|the text)", "center"),
+    ("office", rf"{IT_}(?:left|baayein|left side)(?: align)?{KAR_}|align (?:it )?left", "left"), ("office", rf"{IT_}(?:right|daayein|right side)(?: align)?{KAR_}|align (?:it )?right", "right"),
+    ("office", rf"(?:font|text|akshar)(?: size)? (?:bada|badha\w*|bigger|increase|large)(?: karo| kar do| kardo)?|make (?:the )?(?:text|font) bigger", "bigger"),
+    ("office", rf"(?:font|text|akshar)(?: size)? (?:chhota|chota|smaller|decrease|small|kam)(?: karo| kar do| kardo)?|make (?:the )?(?:text|font) smaller", "smaller"),
+    ("PowerPoint", rf"(?:new|naya|nayi|ek naya|ek nayi) slide(?: (?:add|ad|daalo|dalo|banao|bana do|jodo))?{KAR_}|(?:add|ad) (?:a )?(?:new )?slide", "slide"),
+    ("PowerPoint", rf"(?:slide ?show|presentation)(?: (?:start|shuru|chalu|chalao))+{KAR_}|start (?:the )?(?:slide ?show|presentation)|present karo", "show"),
+    ("all", rf"(?:tab|next field|agla field|agle field|agla box|agle box)(?: (?:dabao|daba do|press|pe jao|me jao))?{KAR_}|press tab|go to the next field", "tab"),
+    ("all", rf"(?:shift tab|previous field|pichla field|pichle field|pichla box|pichle box)(?: (?:dabao|daba do|press|pe jao|me jao))?{KAR_}|press shift tab|go to the previous field", "backtab"),
+    ("all", rf"enter(?: (?:dabao|daba do|press|maaro|maro))+{KAR_}|press enter|hit enter", "enter"),
+    ("all", rf"(?:escape|esc)(?: (?:dabao|daba do|press|maaro|maro))+{KAR_}|press (?:escape|esc)", "escape"),
+    ("all", rf"space(?: ?bar)?(?: (?:dabao|daba do|press|maaro|maro))+{KAR_}|press (?:the )?space(?: ?bar)?", "space"),
+    ("all", rf"(?P<d>up|down|left|right|upar|neeche|niche|baayein|daayein) (?:wala )?arrow(?: (?:key|dabao|daba do|press))*{KAR_}|(?:press )?(?:the )?(?P<e>up|down|left|right) arrow(?: key)?", "arrow")]
+KEY_COMBOS = {"bold": (0x42, CTRL_), "italic": (0x49, CTRL_), "underline": (0x55, CTRL_), "save": (0x53, CTRL_), "new": (0x4E, CTRL_), "print": (0x50, CTRL_), "center": (0x45, CTRL_),
+              "left": (0x4C, CTRL_), "right": (0x52, CTRL_), "bigger": (0xDD, CTRL_), "smaller": (0xDB, CTRL_), "slide": (0x4D, CTRL_), "show": (0x74,), "tab": (0x09,),
+              "backtab": (0x09, SHIFT_), "enter": (0x0D,), "escape": (0x1B,), "space": (0x20,), "up": (0x26,), "down": (0x28,), "arrowleft": (0x25,), "arrowright": (0x27,)}
+SAID_KEY = {"bold": "Bold", "italic": "Italic", "underline": "Underlined", "save": "Saved", "new": "New document", "print": "Print window", "center": "Centered", "left": "Left aligned",
+            "right": "Right aligned", "bigger": "Bigger text", "smaller": "Smaller text", "slide": "New slide", "show": "Slide show", "tab": "Next field", "backtab": "Previous field",
+            "enter": "Enter", "escape": "Escape", "space": "Space", "up": "Up", "down": "Down", "arrowleft": "Left", "arrowright": "Right"}
+
+
+def app_key(t, app):
+    """A key the app itself has for this: Ctrl + B for bold in Word, Ctrl + S to save, Tab to the next field. Only where it means that."""
+    for where, pattern, name in APP_KEYS:
+        if where == "office" and app not in OFFICE or where == "editors" and app not in EDITORS or where not in ("office", "editors", "all") and app != where: continue
+        m = re.fullmatch(pattern, t)
+        if not m: continue
+        if name == "arrow":
+            d = (m.group("d") or m.group("e") or "").replace("upar", "up").replace("neeche", "down").replace("niche", "down").replace("baayein", "left").replace("daayein", "right")
+            name = {"left": "arrowleft", "right": "arrowright"}.get(d, d)
+        return ("press", name, 0)
+    return None
 
 
 THEN = r"(?:\b(?:aur (?:phir|fir|uske baad|haan)|and then|and also|uske baad|uske bad|iske baad|iske bad|aur|and|then|phir se(?! )|phir|fir|also|(?<=karo )or(?= )|(?<=kar )or(?= )|(?<=kro )or(?= )|(?<=do )or(?= ))\b|\|)"
@@ -746,6 +792,7 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
                 here = screen.current(); threading.Thread(target=look.fix_spelling, args=(here, 2.5, lambda: screen.current() != here), daemon=True).start()
         elif do == "erase": do_erase(what, n)
         elif do == "media": screen.media(what)
+        elif do == "press": screen.press(*KEY_COMBOS[what])
         elif do == "key": screen.press(*{"copy": (0x43, screen.CTRL), "paste": (0x56, screen.CTRL), "cut": (0x58, screen.CTRL), "all": (0x41, screen.CTRL), "up": (0x26, screen.ALT)}[what])
         elif do == "ask": guide.answer(what, ai, tongue["is"])
         elif do == "show": shown_last.update(what=what, at=time.time()); guide.where(what, n, raw, ai, tongue["is"])
