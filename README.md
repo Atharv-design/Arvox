@@ -153,7 +153,8 @@ Hinglish and English. Hinglish is always in English letters.
 | **Read only** | Never opens, moves or deletes anything. Never reads passwords, cookies or what is inside files |
 | **Always up to date** | Knows a new, moved or deleted file within seconds |
 | **Checks downloads** | Warns about hidden programs and unsigned files, asks Windows Security. Never deletes |
-| **Your memory** | One file on your PC. Stays through updates. Deleted only when you say "memory delete karo". 500 MB limit to start |
+| **Your memory** | On your PC only, encrypted by Windows where your edition allows, and only your Windows account can open it. Stays through updates. 500 MB limit to start |
+| **Locked** | Deleting it asks Windows Hello or your Arvox PIN. Deleted memory stays 7 days, so "memory wapas lao" brings it back |
 | **Learns from work** | Remembers the way a task worked and does it faster next time. Never learns passwords, or bank, payment and government sites. "Kya kya seekha hai" lists it all |
 
 <details>
@@ -225,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 42 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 43 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -272,6 +273,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.18.6** | Downloads count only when finished and not empty; Slow downloads are waited for; stuck ones are told |
 | **0.19.0** | Waits only until the screen is ready, not fixed time; Notices a busy pointer or a frozen window |
 | **0.20.0** | Remembers the way a task worked, does it again faster; "Dekh aur seekh": learns a task you show it |
+| **0.21.0** | Memory encrypted by Windows where the edition allows; Deleting asks Windows Hello or your Arvox PIN |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -595,6 +597,14 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - "Wahi file", "usko rename karo" mean the last file
 - Never learns passwords, bank, payment or gov sites
 - Delete, send and pay steps are always asked again
+
+#### 0.21.0
+- Memory encrypted by Windows where the edition allows
+- Only your Windows account can open the memory
+- Learned tasks and backups sealed for your account
+- Deleting asks Windows Hello or your Arvox PIN
+- Deleted memory can come back for 7 days
+- "Meri memory safe hai?" shows how it is protected
 
 </details>
 

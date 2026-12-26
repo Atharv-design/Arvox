@@ -19,7 +19,7 @@ import keyring
 from pynput import keyboard
 from PySide6.QtCore import (Property, QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRectF, Qt, QTimer)
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QFontMetrics, QLinearGradient, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 import auto
@@ -792,7 +792,11 @@ class Window(QWidget):
         row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Memory limit", 12, 400)); row.addStretch()
         self.limit = QComboBox(); self.limit.addItems(["250 MB", "500 MB", "1000 MB", "2000 MB"]); self.limit.setCurrentText(f"{int(self.app.cfg.get('memory_mb') or 500)} MB")
         self.limit.currentTextChanged.connect(lambda t: (self.app.put(memory_mb=int(t.split()[0])), self.app.brain and setattr(self.app.brain, "limit_mb", int(t.split()[0]))))
-        self.limit.setFixedHeight(28); row.addWidget(self.limit); c.box.addLayout(row); col.addWidget(c)
+        self.limit.setFixedHeight(28); row.addWidget(self.limit); c.box.addLayout(row)
+        row = QHBoxLayout(); row.setSpacing(10); row.addWidget(label("Lock: Windows Hello or PIN to delete", 12, 400)); row.addStretch()
+        pin = button("Set PIN", "soft", self.app.choose_pin, 12); pin.setFixedHeight(26); row.addWidget(pin)
+        import vault
+        self.lock_switch = Switch(bool(vault.lock_settings().get("on", True)), "Memory lock", self.app.set_lock); row.addWidget(self.lock_switch); c.box.addLayout(row); col.addWidget(c)
         col.addStretch()
         return page
 
@@ -1441,6 +1445,7 @@ class Arvox:
             if old: self.show("label", f"Updated to Arvox {VERSION}", 5)
         if self.cfg.pop("moved", False): self.put(); self.show("label", f"Your shortcut is now {self.cfg['hotkey']}", 8)
         self.brain = None; commands.ON_INDEX = lambda on: self.events.put(("call", lambda: self.set_index(on)))
+        import vault; vault.ASK_PIN = self.ask_pin
         decided = os.path.join(FOLDER, "learn-decided")                                            # the installer asks until this exists
         if (self.cfg.get("index") or self.cfg.get("index_asked")) and not os.path.exists(decided):
             try: open(decided, "w").close()
@@ -1875,6 +1880,51 @@ class Arvox:
         self.asked = time.time(); self.open(); w = self.window
         w.tabs.choose("Set up"); w.prov.choose("Google" if have != ["Google"] else "Groq")
         w.tell("Today's free limit is used up. Add a second free key and Arvox goes on by itself.", CORAL)
+
+    # -- the memory lock
+    def ask_pin(self, prompt):
+        """Shows a PIN box from any thread and waits for it: what was typed, or None."""
+        done, out = threading.Event(), [None]
+
+        def show():
+            text, ok = QInputDialog.getText(None, "Arvox", prompt, QLineEdit.Password)
+            out[0] = text.strip() if ok else None; done.set()
+        self.events.put(("call", show)); done.wait(180); return out[0]
+
+    def lock_card(self, text):
+        self.talk.plain = False; self.talk.answer("Memory lock", text)
+
+    def choose_pin(self):
+        import vault
+        def work():
+            s = vault.lock_settings()
+            if s.get("pin"):                                                          # changing a PIN needs the old one, or Windows Hello
+                ok, why = vault.allowed("Arvox: change the PIN")
+                if not ok: self.events.put(("call", lambda: self.lock_card(f"PIN not changed: {why}"))); return
+            new = self.ask_pin("New Arvox PIN, 4 to 8 digits")
+            if not new: return
+            again = self.ask_pin("The same PIN again")
+            try:
+                if new != again: raise ValueError("The two PINs were not the same")
+                vault.set_pin(new); msg, color = "PIN saved. Deleting memory now asks for it when Windows Hello is not set up", INK
+            except ValueError as e: msg, color = str(e), CORAL
+            self.events.put(("call", lambda: self.lock_card(msg)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def set_lock(self, on):
+        import vault
+        def work():
+            if not on:                                                                # turning the lock off is itself locked
+                ok, why = vault.allowed("Arvox: turn off the memory lock")
+                if not ok:
+                    def back():
+                        sw = getattr(self.window, "lock_switch", None)
+                        if sw: sw.blockSignals(True); sw.setChecked(True); sw._at = 1.0; sw.blockSignals(False); sw.update()
+                        self.lock_card(f"The lock stays on: {why}")
+                    self.events.put(("call", back)); return
+            st = vault.lock_settings(); st["on"] = bool(on); vault.save_lock(st)
+            self.events.put(("call", lambda: self.lock_card("Memory lock on: deleting needs Windows Hello or your PIN" if on else "Memory lock off: deleting needs only a yes")))
+        threading.Thread(target=work, daemon=True).start()
 
     # -- work that Arvox does on its own
     def begin_job(self, goal, said, recipe=None):

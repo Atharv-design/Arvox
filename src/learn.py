@@ -31,16 +31,16 @@ def _load():
     if loaded[0]: return
     loaded[0] = True
     try:
-        with open(_file(), encoding="utf-8") as f: data = json.load(f)
+        import vault
+        data = json.loads(vault.read_sealed(_file()).decode("utf-8"))                   # sealed with Windows DPAPI; an old plain file also opens
         if isinstance(data, dict): book.update({k: v for k, v in data.items() if isinstance(v, dict) and isinstance(v.get("steps"), list)})
     except (OSError, ValueError): pass
 
 
 def _save():
     try:
-        os.makedirs(FOLDER, exist_ok=True); tmp = _file() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f: json.dump(book, f, ensure_ascii=False)
-        os.replace(tmp, _file())
+        import vault
+        os.makedirs(FOLDER, exist_ok=True); vault.write_sealed(_file(), json.dumps(book, ensure_ascii=False).encode("utf-8"))    # only this Windows account on this PC can open it
     except OSError: pass
 
 
@@ -141,12 +141,33 @@ def listing():
 
 
 def forget(text=""):
-    """Forgets the ways whose name, goal or place has these words; all of them when text is empty. Returns how many."""
+    """Forgets the ways whose name, goal or place has these words; all of them when text is empty. Returns how many.
+    The file as it was goes to the trash for 7 days first, so "seekhe hue kaam wapas lao" can bring it back."""
     with lock:
         _load(); t = goal_key(text)
         gone = [k for k, r in book.items() if not t or t in goal_key(r.get("name") or r["goal"]) or t in r["place"]]
+        if gone and os.path.exists(_file()):
+            import shutil, vault
+            box = os.path.join(vault.trash_root(FOLDER), str(int(time.time()))); os.makedirs(box, exist_ok=True)
+            shutil.copy2(_file(), os.path.join(box, "learned.json"))
         for k in gone: book.pop(k, None)
         _save(); return len(gone)
+
+
+def restore():
+    """Brings back the learned tasks as they were before the last forget, within 7 days. Returns how many there are then, or -1 when none."""
+    import vault
+    root = vault.trash_root(FOLDER); now = time.time()
+    try: boxes = sorted((int(b), b) for b in os.listdir(root) if b.isdigit() and os.path.exists(os.path.join(root, b, "learned.json")))
+    except OSError: return -1
+    boxes = [b for t, b in boxes if now - t < vault.KEEP_DAYS * 86400]
+    if not boxes: return -1
+    box = os.path.join(root, boxes[-1])
+    with lock:
+        import shutil
+        if os.path.exists(_file()): os.replace(_file(), _file() + f".replaced-{int(now)}")
+        shutil.move(os.path.join(box, "learned.json"), _file()); shutil.rmtree(box, ignore_errors=True)
+        book.clear(); loaded[0] = False; _load(); return len(book)
 
 
 # ------------------------------------------------------------------ watching the user ("dekh aur seekh")

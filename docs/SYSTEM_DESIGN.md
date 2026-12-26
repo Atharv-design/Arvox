@@ -275,3 +275,12 @@ Next time the same goal at the same place starts, each kept step is tried before
 "Dekh aur seekh" watches the user: a few times a second it reads what Windows says is on the screen, and on each mouse click it notes the named control under the pointer; what was written into a box is noted when the user moves on (never a password box). "Bas, iska naam X rakho" keeps it under that name, and "X chalao" does it again step by step; a shown task never guesses with the AI, it stops and asks to be shown again when the screen is different. "Kya kya seekha hai" lists everything, and "seekha hua X bhool jao" forgets it.
 
 "Wahi file", "usko rename karo", "use Documents me daal do" act on the file Arvox used last (or the file it just found), never on a guess or the Explorer selection.
+
+
+## Keeping the memory safe
+
+`vault.py`. The memory folder is encrypted with Windows' own Encrypting File System (EFS) where the Windows edition has it (Pro, Education, Enterprise), and in every edition its access list is cut down to the user's account and Windows itself, so a copy taken to another account or PC cannot be read (`protected.json` records what was done). Learned tasks, the daily backup and the lock settings are sealed with DPAPI (`CryptProtectData`), which only this Windows account on this PC can open; old plain files still open and are sealed on the next save.
+
+Deleting the memory or learned tasks, and turning the lock off, needs Windows Hello (face, fingerprint or the Windows PIN, asked through `UserConsentVerifier`) or, where Windows Hello is not set up or was cancelled, an Arvox PIN (4 to 8 digits, kept only as a salted PBKDF2 hash). The lock is on from the start. A delete moves the files into `trash/<time>/` in the same protected folder; "memory wapas lao" brings the newest back within 7 days, and trash older than 7 days is removed for good when the memory starts.
+
+What this cannot do: a program running as the same Windows account can read what that account can read, and the PC's owner can always delete the folder by hand or uninstall Arvox.

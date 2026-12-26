@@ -981,6 +981,18 @@ def ai_filters(ai, words):
 WATCH = {"w": None}
 
 
+def locked():
+    import vault
+    return bool(vault.lock_settings().get("on", True))
+
+
+def unlock(what):
+    """With the memory lock on, Windows Hello or the Arvox PIN must agree before anything is deleted."""
+    import vault
+    ok, why = vault.allowed(f"Arvox: {what}")
+    if not ok: raise Problem(f"Nothing was deleted: {why}"[:120], "bad")
+
+
 def learn_step(what, notes):
     """Tasks Arvox learned: watch the user do one, save it under a name, do it again by name, list them, forget them."""
     import learn
@@ -1013,10 +1025,22 @@ def learn_step(what, notes):
         if not words:
             waiting.update(steps=[("learn", ("forget_all", ""), 0)], until=time.time() + 60, note="Learned tasks forgotten")
             raise guide.Show(card=f"This forgets all {len(learn.listing())} learned tasks. Arvox will go the normal way again.\n\nSay yes to forget them.", title="Forget learned tasks")
+        if not any(words.lower() in (x[0] + " " + x[1]).lower() for x in learn.listing()): raise Problem(f"No learned task like \u201c{words[:30]}\u201d", "bad")
+        unlock(f"forget the learned task {words[:30]}")
         n = learn.forget(words)
-        if not n: raise Problem(f"No learned task like \u201c{words[:30]}\u201d", "bad")
-        notes is None or notes.append(f"Forgot {n} learned task{'s' if n > 1 else ''}"); return
-    if act == "forget_all": n = learn.forget(""); notes is None or notes.append(f"Forgot {n} learned tasks"); return
+        notes is None or notes.append(f"Forgot {n} learned task{'s' if n > 1 else ''}. 'Seekhe hue kaam wapas lao' brings it back within 7 days"); return
+    if act == "forget_all":
+        unlock("forget all learned tasks")
+        n = learn.forget(""); notes is None or notes.append(f"Forgot {n} learned tasks. 'Seekhe hue kaam wapas lao' brings them back within 7 days"); return
+    if act == "restore":
+        n = learn.restore()
+        if n < 0: raise Problem("No learned tasks were forgotten in the last 7 days", "bad")
+        notes is None or notes.append(f"{n} learned tasks are back"); return
+    if act in ("lock_on", "lock_off"):
+        import vault
+        if act == "lock_off": unlock("turn off the memory lock")
+        st = vault.lock_settings(); st["on"] = act == "lock_on"; vault.save_lock(st)
+        notes is None or notes.append("Memory lock on: deleting needs Windows Hello or your PIN" if act == "lock_on" else "Memory lock off: deleting needs only a yes"); return
     if act == "run":
         place, name, steps = words
         raise guide.Show(work=(name, name), recipe=(place, name, steps))
@@ -1107,8 +1131,23 @@ def index_step(what, notes, ai=(None, [])):
         notes is None or notes.append(f"Memory {r['before_mb']} MB to {r['after_mb']} MB, all checked"); return
     if act == "forget":
         waiting.update(steps=[("index", ("forget_now", ""), 0)], until=time.time() + 60, note="Memory deleted")
-        raise guide.Show(card="This deletes everything Arvox learned about your apps, files and downloads, and its backups. It cannot be undone.\n\nSay yes to delete it.", title="Delete Arvox memory")
-    if act == "forget_now": m.forget(); notes is None or notes.append("Memory deleted"); return
+        raise guide.Show(card="This deletes everything Arvox learned about your apps, files and downloads, and its backups. It stays in the trash for 7 days, "
+                         "so \u201cmemory wapas lao\u201d can bring it back; after that it is gone for good.\n\nSay yes to delete it." + (" Windows Hello or your PIN is asked first." if locked() else ""), title="Delete Arvox memory")
+    if act == "forget_now":
+        unlock("delete Arvox memory")
+        m.forget(); notes is None or notes.append("Memory deleted. Say 'memory wapas lao' within 7 days to bring it back"); return
+    if act == "restore":
+        n = m.restore()
+        if not n: raise Problem("There is no deleted memory from the last 7 days", "bad")
+        notes is None or notes.append("Memory brought back"); return
+    if act == "protection":
+        p = m.protection(); import vault
+        lines = [("- Encrypted by Windows (EFS)" if p.get("efs") else "- Windows encryption (EFS) is not part of this Windows edition"),
+                 ("- Only your Windows account can open the memory folder" if p.get("owner_only") else "- The folder's access could not be limited"),
+                 "- Learned tasks and the backup are sealed for this Windows account on this PC",
+                 ("- Deleting needs Windows Hello or your PIN" if locked() else "- Deleting needs only a yes (the lock is off)"),
+                 "- Deleted memory stays 7 days in the trash"]
+        raise guide.Show(card="\n".join(lines), title="How your memory is kept safe")
     raise Problem("Not a command", "bad")
 
 

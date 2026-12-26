@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.21.0
+- Memory encrypted by Windows where the edition allows
+- Only your Windows account can open the memory
+- Learned tasks and backups sealed for your account
+- Deleting asks Windows Hello or your Arvox PIN
+- Deleted memory can come back for 7 days
+- "Meri memory safe hai?" shows how it is protected
+
 ## 0.20.0
 - Remembers the way a task worked, does it again faster
 - "Dekh aur seekh": learns a task you show it

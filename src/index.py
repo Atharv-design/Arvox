@@ -40,7 +40,23 @@ class Memory:
     def __init__(self, folder=FOLDER):
         self.folder = folder; self.path = os.path.join(folder, "arvox.db"); self.lock = threading.RLock()
         os.makedirs(folder, exist_ok=True)
+        self.guard()
         self.db = self.open()
+
+    def guard(self):
+        """Once per folder: Windows encryption (EFS) where the edition has it, and only this Windows account may open the folder."""
+        mark = os.path.join(self.folder, "protected.json")
+        if os.path.exists(mark): return
+        import vault
+        done = vault.protect_folder(self.folder)
+        try:
+            with open(mark, "w", encoding="utf-8") as f: json.dump({**done, "at": time.time()}, f)
+        except OSError: pass
+
+    def protection(self):
+        try:
+            with open(os.path.join(self.folder, "protected.json"), encoding="utf-8") as f: return json.load(f)
+        except (OSError, ValueError): return {}
 
     def open(self):
         try:
@@ -56,7 +72,11 @@ class Memory:
         try: os.replace(self.path, self.path + f".damaged-{int(time.time())}")
         except OSError: pass
         backup = os.path.join(self.folder, "arvox.backup.db")
-        if os.path.exists(backup): shutil.copy2(backup, self.path)
+        if os.path.exists(backup):
+            import vault
+            try:
+                with open(self.path, "wb") as f: f.write(vault.read_sealed(backup))              # the backup is sealed; an old plain one also works
+            except OSError: shutil.copy2(backup, self.path)
         return sqlite3.connect(self.path, check_same_thread=False)
 
     def migrate(self, db):
@@ -102,8 +122,11 @@ class Memory:
         """A copy of the memory, at most once a day, made with SQLite's own backup so it is never half written."""
         target = os.path.join(self.folder, "arvox.backup.db")
         if os.path.exists(target) and time.time() - os.path.getmtime(target) < 86400: return False
+        import vault
         with self.lock:
-            tmp = target + ".new"; out = sqlite3.connect(tmp); self.db.backup(out); out.close(); os.replace(tmp, target)
+            tmp = target + ".new"; out = sqlite3.connect(tmp); self.db.backup(out); out.close()
+            with open(tmp, "rb") as f: data = f.read()
+            os.remove(tmp); vault.write_sealed(target, data)                                   # only this Windows account on this PC can open the backup
         return True
 
     def size_mb(self):
@@ -144,12 +167,29 @@ class Memory:
         self.do("INSERT OR REPLACE INTO meta VALUES ('preferences', ?)", (json.dumps(keep, ensure_ascii=False)[:20000],))
 
     def forget(self):
-        """Deletes the memory and its backups. Only ever called after the user said yes."""
+        """Deletes the memory and its backups: they go to the trash for 7 days, then they are gone for good. Only ever called after the user said yes
+        (and, with the lock on, after Windows Hello or the PIN). Returns the trash folder."""
+        import vault
+        with self.lock:
+            self.db.close()
+            box = vault.to_trash(self.folder, [f for f in os.listdir(self.folder) if f.startswith("arvox.")])
+            self.db = self.open()
+        return box
+
+    def restore(self):
+        """Brings back the memory deleted in the last 7 days. Returns how many files came back (0 when there is none)."""
+        import vault
+        box = vault.latest_trash(self.folder)
+        if not box: return 0
         with self.lock:
             self.db.close()
             for f in os.listdir(self.folder):
-                if f.startswith("arvox."): os.remove(os.path.join(self.folder, f))
+                if f.startswith("arvox.") and not os.path.isdir(os.path.join(self.folder, f)): os.replace(os.path.join(self.folder, f), os.path.join(self.folder, f + ".new-unused"))
+            n = vault.from_trash(self.folder, box)
+            for f in os.listdir(self.folder):
+                if f.endswith(".new-unused"): os.remove(os.path.join(self.folder, f))          # the empty memory made after the delete
             self.db = self.open()
+        return n
 
 
 # ---------------------------------------------------------------- discovery (read only)
@@ -722,6 +762,10 @@ class Brain:
 
     def loop(self):
         last_full, last_apps, last_hist, warned, first = 0, 0, 0, False, True
+        try:
+            import vault
+            vault.empty_old_trash(self.memory.folder); vault.empty_old_trash(vault.HOME)             # deleted more than 7 days ago: gone for good now
+        except Exception: pass
         try:
             self.memory.do("INSERT OR REPLACE INTO volumes VALUES (?,?,?,?,?,?,?)", volumes(), many=True)
             self.watcher = Watcher(self.discovery.roots + [f for f in download_folders() if f not in self.discovery.roots], self.touched); self.watcher.start()

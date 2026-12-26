@@ -101,11 +101,15 @@ def learn_wish(t, raw):
     if m and not re.search(r"\b(click|menu|button|tab|press|dabao)\b", t): return [("learn", ("save", next(g for g in m.groups() if g).strip()), 0)]
     if re.search(r"\b(seekhna|sikhna|learning|dekhna)\b.*\b(band|cancel|stop|ruk\w*|chhod\w*)\b|\bmat seekh\w*\b", t) and not re.search(r"\b(pc|computer|laptop|scan|index|history|bookmarks?)\b", t):
         return [("learn", ("cancel", ""), 0)]
+    if re.search(r"\b(seekhe hue|sikhe hue|seekha hua|learned)\b.*\b(wapas|vapas|restore|back)\b", t): return [("learn", ("restore", ""), 0)]
     if re.search(r"\b(kya kya|kaunse|konse|kon se|kaun se|which|what)\b.*\b(seekha|sikha|seekhe|sikhe|learned|learnt)\b|\b(seekhe|sikhe) hue (?:kaam|tasks?)\b|\blearned tasks\b", t):
         return [("learn", ("list", ""), 0)]
     if re.search(r"\b(seekha hua|sikhaya hua|seekhe hue|sikhe hue|learned|learnt)\b", t) and re.search(r"\b(bhool jao|bhul jao|bhoolo|forget|delete|hata do|mita do)\b", t):
         name = re.sub(r"\b(sab|saare|sare|all|seekha hua|sikhaya hua|seekhe hue|sikhe hue|learned|learnt|tasks?|kaam|bhool jao|bhul jao|bhoolo|forget|delete|hata do|mita do|wala|wali|ko|karo|kar do)\b", " ", t)
         return [("learn", ("forget", " ".join(name.split())), 0)]
+    if re.search(r"\bmemory\b.*\block\b|\block\b.*\bmemory\b", t):
+        if re.search(r"\b(band|off|hata\w*|disable|nikal\w*)\b", t): return [("learn", ("lock_off", ""), 0)]
+        if re.search(r"\b(on|laga\w*|chalu|enable|kar do|karo)\b", t): return [("learn", ("lock_on", ""), 0)]
     got = learn.taught(t)
     if got and learn.goal_key(re.sub(r"\b(sikha hua|sikhaya hua|seekha hua|learned|wala kaam|wala task|chalao|chala do|run|karo|kar do)\b", " ", t)) == learn.goal_key(got[1]):
         return [("learn", ("run", got), 0)]
@@ -142,6 +146,9 @@ def index_wish(t, raw):
     if re.search(r"\b(kaunse|konse|kon se|kaun se|which|list|sare|saare|installed)\b.*\bapps?\b|\bapps?\b.*\b(install hai|installed|list)\b", t) and not re.search(r"\b(kholo|band|delete|hatao)\b", t): return [("index", ("apps", ""), 0)]
     if re.search(r"\b(naye|nayi|new|latest|recent|last|pichle)\b.*\bdownloads?\b|\bdownloads?\b.*\b(dikhao|batao|list|check)\b", t) and not re.search(r"\b(kholo|open|folder)\b", t): return [("index", ("downloads", ""), 0)]
     if re.search(r"\b(arvox )?memory\b", t):
+        if re.search(r"\b(wapas|vapas|restore|undo|back)\b", t): return [("index", ("restore", ""), 0)]
+        if re.search(r"\b(safe|surakshit|secure|protected|encrypt\w*|suraksha)\b", t): return [("index", ("protection", ""), 0)]
+        if re.search(r"\block\b", t): return None
         if re.search(r"\b(compress|chhota|choti|kam karo|compact)\b", t): return [("index", ("compress", ""), 0)]
         if re.search(r"\b(delete|mita\w*|hata\w*|reset|clear|saaf)\b", t): return [("index", ("forget", ""), 0)]
         if re.search(r"\b(kitni|size|kitna|status|dikhao|batao)\b", t): return [("index", ("size", ""), 0)]
