@@ -1221,6 +1221,9 @@ def care_step(what, notes, ai=(None, [])):
         if len(text) < 20: raise Problem("I find nothing to read here", "bad")
         guide.voice.say(text[:4000]); say("Reading aloud. Say: padhna band karo"); return
     if act == "quiet": guide.voice.stop(); say("Stopped reading"); return
+    if act == "speed":
+        import instant
+        raise guide.Show(card=instant.summary(), title="How fast Arvox is")
     if act == "health": raise guide.Show(card=health.summary(*ai), title="PC and Arvox")
     if act == "net":
         lines = ["Internet: " + ("connected" if health.online() else "not connected")]

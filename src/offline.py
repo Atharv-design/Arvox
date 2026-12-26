@@ -23,7 +23,8 @@ NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine
 
 def phrases():
     """Every phrase the offline recognizer listens for."""
-    return FIXED + [f"open {a}" for a in APPS] + [f"close {a}" for a in APPS] + [f"number {n}" for n in NUMBERS] + [f"press {n}" for n in NUMBERS]
+    import instant
+    return FIXED + [p for p in instant.HOT if p not in FIXED] + [f"open {a}" for a in APPS] + [f"close {a}" for a in APPS] + [f"number {n}" for n in NUMBERS] + [f"press {n}" for n in NUMBERS]
 
 
 HEARER = r"""
@@ -31,6 +32,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $culture = New-Object System.Globalization.CultureInfo('en-US')
 try { $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($culture) } catch { $engine = $null }
+if ($engine -eq $null) { foreach ($i in [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()) { if ($i.Culture.TwoLetterISOLanguageName -eq 'en') { try { $culture = $i.Culture; $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($i); break } catch { } } } }
 if ($engine -eq $null) { [Console]::Out.WriteLine('{"ok":0,"why":"no recognizer"}'); [Console]::Out.Flush(); exit }
 $choices = New-Object System.Speech.Recognition.Choices
 foreach ($p in (PHRASES)) { $choices.Add($p) }
@@ -106,6 +108,20 @@ def command(pcm, least=.6):
         except OSError: pass
     if not got or not got.get("text"): return ""
     return got["text"] if float(got.get("sure", 0)) >= least else ""
+
+
+def heard(pcm):
+    """(phrase, how sure 0-1) for the fast lane, or None. Same ear as command(), with its confidence."""
+    if not pcm: return None
+    path = os.path.join(tempfile.gettempdir(), f"arvox-fast-{os.getpid()}-{int(time.time() * 1000) % 100000}.wav")
+    try:
+        with open(path, "wb") as f: f.write(wav(pcm))
+        got = hearer.hear(path, wait=3)
+    finally:
+        try: os.remove(path)
+        except OSError: pass
+    if not got or not got.get("text"): return None
+    return got["text"], float(got.get("sure", 0))
 
 
 def as_order(text):

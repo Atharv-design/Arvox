@@ -160,6 +160,7 @@ def care_wish(t, raw):
     if re.search(r"\b(?:pichle|pichhle|last|recent|purane)\b.*\bcommands?\b|\bcommand history\b|\bmaine (?:kya kya|abhi) (?:bola|kaha)\b", t): return [("care", ("history", ""), 0)]
     if re.search(r"\b(?:padh(?:ke|kar)? sunao|padh ke sunao|zor se padho|read (?:this |the )?(?:page |screen |it )?(?:out )?a?loud|read (?:this|the) page|is page ko padho|ye page padho|screen padh(?:o| ke sunao)|bol ke sunao)\b", t): return [("care", ("read", ""), 0)]
     if re.fullmatch(r"(?:padhna|bolna|reading) (?:band karo|band kar do|rok do|roko)|stop reading|chup ho jao|chup karo|be quiet", t): return [("care", ("quiet", ""), 0)]
+    if re.search(r"\b(?:arvox )?(?:speed|kitna fast|kitni fast|kitna tez|latency|response time)\b.*\b(?:batao|dikhao|kya hai|check|kitni|kitna|hai)\b|\bkitna fast (?:hai|chal raha)\b|\bhow fast\b", t): return [("care", ("speed", ""), 0)]
     if re.search(r"\b(?:diagnostic|diagnostics)\b|\breport banao\b.*\b(?:arvox|problem|error)\b|\b(?:problem|error) report\b", t): return [("care", ("report", ""), 0)]
     if re.search(r"\b(?:mic|microphone|maaik|maik)\b.*\b(?:test|check|jaanch|jaach|theek hai|kaam kar raha)\b|\b(?:noise|shor|awaaz)\b.*\b(?:test|check|kitna|kitni)\b", t): return [("care", ("mic", ""), 0)]
     if re.search(r"\b(?:internet|net|connection|providers?|api)\b.*\b(?:check|status|chal raha|theek|working|test)\b", t): return [("care", ("net", ""), 0)]

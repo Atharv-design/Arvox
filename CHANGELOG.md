@@ -1,5 +1,16 @@
 # What's new in Arvox
 
+## 0.35.0
+- Short commands heard on this PC, no internet wait
+- "Save karo", "band karo", "copy karo" start at once
+- The provider still checks what the PC heard
+- A phrase heard wrong twice leaves the fast lane
+- The same command heard twice is done once
+- Commands run one after another, in order
+- "Speed batao": how fast each stage was
+- Save button found again by name, not a full read
+- Switch in Preferences: Instant commands
+
 ## 0.34.0
 - Works in any app without knowing its name
 - "Is file ko save karo" in every app, with proof

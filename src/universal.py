@@ -154,6 +154,31 @@ def fill(label, text, ctx=None, stopped=lambda: False):
         return f"{(pick.name or 'Box')[:30]}: {text[:40]}"
 
 
+# ---------------------------------------------------------------- what Arvox learned about each program, this run
+profiles = {}                                                                   # program -> {"blind": bool, "save": "button"|"none", "ref": name}
+
+
+def profile(program):
+    p = profiles.setdefault(program or "?", {"blind": False, "save": "", "ref": "", "at": time.time()})
+    while len(profiles) > 100: profiles.pop(next(iter(profiles)))
+    return p
+
+
+def quick_find(eyes, window, name):
+    """A control found again by its exact name with one Windows question (FindFirst), instead of reading the whole window."""
+    import look
+    root = eyes.get(eyes.auto, 6, ctypes.c_void_p(window))
+    if not root or not name: return None
+    s = bstr(name)
+    try:
+        cond = eyes.get(eyes.auto, 23, ctypes.c_int(30005), look.Variant(8, 0, 0, 0, s.value or 0, 0))     # Name == name
+        el = eyes.get(root, 5, ctypes.c_int(4), cond) if cond else None                                 # FindFirst, all descendants
+    finally: free(s)
+    if not el or eyes.number(el, 38): return None                                                      # gone or out of sight
+    box = eyes.place(el) if hasattr(eyes, "place") else (0, 0, 10, 10)
+    return look.Thing(name, "button", box or (0, 0, 10, 10), "", False, el, window) if box else None
+
+
 # ---------------------------------------------------------------- save, in any app
 def save(name="", place="", as_new=False, stopped=lambda: False):
     """Saves in the app in front. A window that holds a file is saved with predict.py (Ctrl + S, the Save window, the proof). Any other
@@ -164,11 +189,18 @@ def save(name="", place="", as_new=False, stopped=lambda: False):
     if ctx.document_like() or name or place or as_new or ctx.dialog == "save_window":
         try: return predict.save(ctx.app, name, place, as_new, stopped)
         except predict.Problem as p: raise Problem(str(p), p.kind)
+    prof = profile(ctx.program)
+    if prof["save"] == "none" and time.time() - prof["at"] < 600: raise Problem("This app shows no Save button. Say what to press, or press it yourself")
     with look.Eyes() as eyes:
-        things = [t for x in look.surfaces(ctx.window) for t in eyes.things(x)]
-        named = [t for t in things if t.kind in ("button", "menu item", "item") and re.fullmatch(r"(?i)\s*(save|save changes|save file|save all|save now|apply and save)\s*", t.name or "")]
-        if not named: raise Problem("This app shows no Save button. Say what to press, or press it yourself")
-        thing = named[0]
+        thing = quick_find(eyes, ctx.window, prof["ref"]) if prof["ref"] else None           # the Save button found last time, asked for by its name
+        if not thing:
+            things = [] if prof["blind"] and time.time() - prof["at"] < 600 else [t for x in look.surfaces(ctx.window) for t in eyes.things(x)]
+            prof["blind"], prof["at"] = not things, time.time()
+            named = [t for t in things if t.kind in ("button", "menu item", "item") and re.fullmatch(r"(?i)\s*(save|save changes|save file|save all|save now|apply and save)\s*", t.name or "")]
+            if not named:
+                prof["save"] = "none"
+                raise Problem("This app shows no Save button. Say what to press, or press it yourself")
+            thing = named[0]; prof.update(save="button", ref=thing.name)
         how = press(eyes, thing)
         if not how:
             look.click(thing, eyes); how = "click"

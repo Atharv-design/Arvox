@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDi
 
 import auto
 import commands
+import instant
 import files
 import guide
 import live
@@ -57,7 +58,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -889,6 +890,7 @@ class Window(QWidget):
         c = Card(11)
         for text, on, change in [
                 ("Fastest key first, others as backup", cfg["backup"], lambda v: app.put(backup=v)),
+                ("Instant commands: short ones heard on this PC", cfg.get("instant", True), lambda v: app.put(instant=v)),
                 ("Start with Windows", starts_with_windows(), lambda v: starts_with_windows(v))]:
             row = QHBoxLayout(); row.addWidget(label(text, 14, 400)); row.addStretch()
             row.addWidget(Switch(on, text, change)); c.box.addLayout(row)
@@ -1812,6 +1814,7 @@ class Arvox:
         guide.voice.stop()                                    # the person speaks: Arvox stops reading aloud
         try: self.router.warm(providers(self.cfg))            # the connection to the speech provider gets ready while they speak
         except Exception: pass
+        if self.cfg.get("instant", True): instant.warm()      # and the PC's own ear, for short commands
         if hands and (not providers(self.cfg) or self.keys.capture or (self.window and (self.window.mic_test or self.window.takes))): return
         self.spot = screen.Spot(); self.spot.hands = hands        # a new look at where the cursor is
         if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
@@ -1979,7 +1982,13 @@ class Arvox:
         With no internet, a few fixed commands are still understood on this PC (offline.py)."""
         words = self.hint_words(cfg)
         words = ("Hey Arvox. " + words).strip() if hands else words
-        try: raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", words)
+        try:
+            if final and cfg.get("instant", True) and os.name == "nt" and instant.eligible(len(pcm) / 32000, hands=hands):     # short: the PC listens too, and may be sure first
+                import offline
+                raw, who, phrase = instant.race(pcm, lambda: self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", words),
+                                                lambda: offline.heard(pcm), getattr(self.spot, "box", "") == "box")
+                if phrase: return raw, "local"
+            else: raw, who, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", words)
         except Problem as p:
             if not final or p.kind not in ("net", "server"): raise
             import offline
@@ -2426,6 +2435,8 @@ class Arvox:
             made = job and (job.plan or job.text)
             calls = self.router.calls
             plan = job.plan if made else commands.decide(self.router, order, "Arvox " + raw if typed else raw, self.spot)
+            if who != "local" and not made: instant.note("listen", listen * 1000)
+            instant.note("decide", (time.time() - t) * 1000)
             if typed and not plan and not stopped(): raise Problem("I did not understand that", "bad")
             if stopped(): return
             if plan:
@@ -2434,7 +2445,10 @@ class Arvox:
                 try:
                     shortcut.allow_front()
                     commands.tongue["is"] = "English" if cfg["language"] == "Hinglish" and rules.spoken_english(raw) else cfg["language"]          # asked in English, answered in English
-                    text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])
+                    if instant.duplicate(plan[0], front_window()): self.events.put(("did", "Done once (heard twice)")); return
+                    acted = time.time()
+                    with instant.turn: text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])          # one command after another, in the order said
+                    instant.note("act", (time.time() - acted) * 1000); instant.note("total", (time.time() - t0) * 1000)
                     if text:                                         # the writing part of "open Notepad and write ..."
                         self.spot = screen.Spot(False); self.spot.box = screen.focus()
                         self.events.put(("text", (text, "", front_window(), time.time() - t0)))

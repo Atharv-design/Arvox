@@ -248,6 +248,10 @@ def report(cfg=None, router=None, order=(), version=""):
               f"Disk: {dsk[0]}% free ({dsk[1]} of {dsk[2]} GB)" if dsk else "Disk: unknown",
               f"Arvox: {own_memory_mb()} MB, {threading.active_count()} threads, {own_cpu_seconds():.0f} s of processor so far; {watch.summary()}",
               f"Internet: {'yes' if online() else 'no'}"]
+    try:
+        import instant
+        lines.append("Speed: " + instant.summary().replace("\n", "; "))
+    except Exception: pass
     if router and order:
         lines.append("Providers: " + ", ".join(f"{p} {s}" + (f" {t}s" if t else "") for p, s, t in providers_status(router, order)))
     try:

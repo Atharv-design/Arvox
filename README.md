@@ -159,6 +159,7 @@ Hinglish and English. Hinglish is always in English letters.
 | **Learns how you speak** | Short orders Whisper hears your way, like "rom open kar", are kept after they meant the same twice, sealed for your Windows account. Never sentences you dictate |
 | **Knows what comes next** | After "save karo" it already knows if a Save window will open, fills the name and folder, and checks the file really saved. Replacing a file or closing without saving is always your choice |
 | **Any app, no list** | Save, search, fill a box and delete the selected item work in apps Arvox has never seen: it reads what Windows says about the window and the control in front |
+| **Instant commands** | Short commands are heard by Windows on your PC at the same time as the speech provider. When the PC is sure first, it acts at once; the provider's text checks it afterwards |
 
 <details>
 <summary><b>What it learns, and what you can ask</b></summary>
@@ -230,7 +231,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 55 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 56 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -290,6 +291,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.32.0** | Learns how you speak, works offline for basic commands; PC health and reports; reads pages aloud, high contrast |
 | **0.33.0** | Knows what comes next: "save karo naam report desktop pe" fills the Save window by itself |
 | **0.34.0** | Works in any app without knowing it: save, search, fill a box, delete the selected item |
+| **0.35.0** | Instant commands: short ones like "save karo" are heard on your PC and done without waiting for the internet |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -732,6 +734,17 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - "Selected item delete karo", asked first by name
 - Control's own action first, mouse and OCR last
 - Older apps through MSAA, classic boxes directly
+
+#### 0.35.0
+- Short commands heard on this PC, no internet wait
+- "Save karo", "band karo", "copy karo" start at once
+- The provider still checks what the PC heard
+- A phrase heard wrong twice leaves the fast lane
+- The same command heard twice is done once
+- Commands run one after another, in order
+- "Speed batao": how fast each stage was
+- Save button found again by name, not a full read
+- Switch in Preferences: Instant commands
 
 </details>
 
