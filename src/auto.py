@@ -257,6 +257,13 @@ class Worker:
         self.gate()
 
     def settle(self, base, least=.12):
+        try:
+            import changes
+            changes.cache.drop()                                                     # Arvox just did something: the next look is always fresh
+        except Exception: pass
+        self._settle(base, least)
+
+    def _settle(self, base, least=.12):
         """Waits after a step only as long as the screen needs: until the window in front and its title stop changing and Windows shows no busy
         pointer. A fast app goes on at once; a slow one gets more time, up to a limit learned from how slow that app has been before."""
         try: key = screen.program_of(screen.front()) if screen.WIN and screen.front() else ""

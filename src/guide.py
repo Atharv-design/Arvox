@@ -62,12 +62,19 @@ def pointed(things):
     return min(under, key=lambda t: (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]), default=None)
 
 
-def read_page(wait=2.0):
-    """Reads the front window. Browsers build their description only when somebody asks, so a page that looks empty is read again."""
+def read_page(wait=2.0, fresh=False):
+    """Reads the front window. Browsers build their description only when somebody asks, so a page that looks empty is read again.
+    When the window reported no change since the last reading, that reading is used again (changes.py)."""
     if not screen.WIN: raise Problem("This works on Windows only", "bad")
     window = screen.current()
     if not window: raise Problem("No window is open", "bad")
     program, end = screen.program_of(window), time.time() + wait
+    import changes
+    changes.start(); title_now = screen.title(window)
+    if not fresh:
+        old = changes.cache.get(window, title_now, program)
+        if old is not None: return copied(old)
+    mark = changes.seen(window)                                                   # counted before reading: a change while reading means a fresh read next time
     before = -1
     with look.Eyes() as eyes:
         while True:
@@ -84,7 +91,16 @@ def read_page(wait=2.0):
     rows = tidy(things)
     if not rows: raise Problem("This app does not show its text", "bad")
     look.last.update(tap=0, seen=len(things), hunt=wait - max(0, end - time.time()))
-    return Page(screen.title(window), program, rows, under)
+    page = Page(screen.title(window), program, rows, under)
+    changes.cache.checked(window, program, rows)
+    changes.cache.put(window, page.title, page, mark)
+    return copied(page)
+
+
+def copied(page):
+    """A copy of a reading, so that what one step changes in it never changes the kept one."""
+    import copy
+    return Page(page.title, page.program, [copy.copy(t) for t in page.rows], page.pointer)
 
 
 def as_text(page, most=9000, press_only=False):

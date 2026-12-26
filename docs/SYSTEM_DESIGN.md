@@ -277,6 +277,12 @@ Next time the same goal at the same place starts, each kept step is tried before
 "Wahi file", "usko rename karo", "use Documents me daal do" act on the file Arvox used last (or the file it just found), never on a guess or the Explorer selection.
 
 
+## Screen cache
+
+`changes.py`. Reading a whole window through UI Automation is the slowest thing a step does, and the worker, "dekh aur seekh" and the checks after a step often read a window that has not changed. Arvox listens to Windows' change events (`SetWinEventHook`, out of context: controls appearing, disappearing, renamed, new values or states, and a new front window) and keeps a counter per top-level window; caret and pointer moves are ignored. `guide.read_page` uses its last reading of a window again only when all of these hold: the same window and title are in front, its counter has not moved since that reading, the reading is under 4 seconds old, and the window has reported changes before (an app that reports nothing is never cached). The counter is taken before reading, so a change during the read means a fresh read next time.
+
+Accuracy is checked as it runs: every third reuse is a fresh read instead, compared with the kept one, and a program whose screen changed without telling Windows is never cached again in that run. After every action of Arvox's own (`auto.settle`) all readings are dropped, so the look after a click is always fresh. Each caller gets its own copy of a reading, so nothing one step changes in it can leak into the next. There is no partial re-read of one part of a window: any change means the whole window is read again, which is slower but cannot miss a change.
+
 ## Keeping the memory safe
 
 `vault.py`. The memory folder is encrypted with Windows' own Encrypting File System (EFS) where the Windows edition has it (Pro, Education, Enterprise), and in every edition its access list is cut down to the user's account and Windows itself, so a copy taken to another account or PC cannot be read (`protected.json` records what was done). Learned tasks, the daily backup and the lock settings are sealed with DPAPI (`CryptProtectData`), which only this Windows account on this PC can open; old plain files still open and are sealed on the next save.

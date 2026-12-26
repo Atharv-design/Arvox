@@ -226,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 43 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 44 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -274,6 +274,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.19.0** | Waits only until the screen is ready, not fixed time; Notices a busy pointer or a frozen window |
 | **0.20.0** | Remembers the way a task worked, does it again faster; "Dekh aur seekh": learns a task you show it |
 | **0.21.0** | Memory encrypted by Windows where the edition allows; Deleting asks Windows Hello or your Arvox PIN |
+| **0.22.0** | Reads a screen again only when it really changed; An app that changes silently is always read fresh |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -605,6 +606,13 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - Deleting asks Windows Hello or your Arvox PIN
 - Deleted memory can come back for 7 days
 - "Meri memory safe hai?" shows how it is protected
+
+#### 0.22.0
+- Reads a screen again only when it really changed
+- Windows tells Arvox when a window changes
+- Every third reuse is checked against a fresh read
+- An app that changes silently is always read fresh
+- After every Arvox click the screen is read fresh
 
 </details>
 

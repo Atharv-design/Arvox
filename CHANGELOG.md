@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.22.0
+- Reads a screen again only when it really changed
+- Windows tells Arvox when a window changes
+- Every third reuse is checked against a fresh read
+- An app that changes silently is always read fresh
+- After every Arvox click the screen is read fresh
+
 ## 0.21.0
 - Memory encrypted by Windows where the edition allows
 - Only your Windows account can open the memory
