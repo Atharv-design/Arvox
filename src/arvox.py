@@ -66,7 +66,7 @@ SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cSkip ad\u201d", "Also pause, mute, volume"), ("\u201cDelete last word\u201d", "Also line, all, undo"),
        ("\u201cClick Subscribe\u201d", "Or say \u201cShow numbers\u201d"), ("\u201cOpen my resume\u201d", "Also move, rename, organize"),
        ("\u201cWhere is dark mode?\u201d", "Shows it, or explains a page"), ("\u201cTurn on dark mode\u201d", "Does the steps. Esc stops it"),
-       ("\u201cDekh aur seekh\u201d", "Learns a task you show it")]
+       ("\u201cDekh aur seekh\u201d", "Learns a task you show it"), ("\u201cJahan ruka tha wahan se karo\u201d", "Goes on with a stopped task")]
 
 
 # ---------------------------------------------------------------- settings
@@ -1461,6 +1461,7 @@ class Arvox:
         if self.cfg.get("index"): QTimer.singleShot(3000, lambda: self.set_index(True, quiet=True))      # learning goes on from where it was, quietly
         elif not self.cfg.get("index_asked"): QTimer.singleShot(90000, self.ask_index)           # well after start, so it never covers the update popup
         self.looked = time.time(); QTimer.singleShot(1500, self.look_for_update)      # after the pill has settled
+        QTimer.singleShot(8000, self.offer_resume)                                      # a task that Arvox was doing when it closed
         threading.Thread(target=lambda: (time.sleep(8), commands.store_apps(), files.shelf.warm()), daemon=True).start()
         self.timer = QTimer(); self.timer.timeout.connect(self.tick); self.timer.start(16)
         if self.cfg["hey"]: self.set_hey(True)
@@ -1491,6 +1492,20 @@ class Arvox:
         self.talk.answer("Arvox can learn your PC", "Arvox can keep a list of your apps, files and downloads, so it finds things faster and checks new downloads.\n\n"
                          "- Read only: it never opens, moves or deletes anything while it looks\n- It stays on this PC, and updates keep it\n- Passwords and browser data are never read\n\n"
                          "Say 'computer scan karo' to allow it. You can stop it any time.")
+
+    def offer_resume(self, tries=0):
+        """Once after start: when Arvox closed in the middle of a task, says so. It never goes on by itself."""
+        try:
+            import resume
+            data = resume.load()
+        except Exception: return
+        if not data or data.get("why") != "running": return
+        busy = self.state in ("held", "work", "live") or self.job or (self.popup and self.popup.isVisible()) or self.talk.isVisible() or self.updating
+        if busy:
+            if tries < 5: QTimer.singleShot(30000, lambda: self.offer_resume(tries + 1))
+            return
+        self.talk.plain = False; self.talk.avoid = None
+        self.talk.answer("A task stopped part way", resume.describe(data) + ".\n\nSay 'jahan ruka tha wahan se karo' to go on, or 'pichhla kaam bhool jao'.\nAnything already sent or posted is never done again.")
 
     def set_index(self, on, quiet=False):
         """Starts or stops learning about the PC. What it learned is kept either way, until the user deletes it."""
@@ -1935,6 +1950,16 @@ class Arvox:
         if recipe: self.job.follow(*recipe)                                    # a task the user showed: done the same way, every step checked
         self.job.start()
 
+    def resume_job(self, data):
+        """Goes on with a job that stopped part way, from where it stopped (resume.py)."""
+        import resume
+        self.end_job(); self.clear_stage(); mine = [None]
+
+        def tell(kind, words): self.events.put(("call", lambda: self.job is mine[0] and self.job_news(kind, words)))
+        self.job = mine[0] = resume.worker(data, (self.router, providers(self.cfg)), tell)
+        self.show("label", "Going on: " + data["said"][:50], 1.6)
+        self.job.start()
+
     def job_news(self, kind, words):
         if kind in ("done", "bad", "broke", "gone", "unsure"):
             if self.brain and self.job:
@@ -2012,6 +2037,7 @@ class Arvox:
         self.show("idle")
         if what.get("work") and self.job: self.job.add(what["work"][1]); return             # a switch that is not visible belongs to the work that is going on
         if what.get("work"): self.begin_job(*what["work"], recipe=what.get("recipe")); return
+        if what.get("resume"): self.resume_job(what["resume"]); return
         if what.get("copy"):
             self.kept = None; self.qt.clipboard().setText(what["copy"])
             if not what.get("card"): self.said = "Link copied"; self.show("done", "", 2.4); return

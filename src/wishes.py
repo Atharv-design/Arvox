@@ -92,9 +92,15 @@ CAL_SEE = r"\b(?:calendar|calender)\b.*\b(?:dikha\w*|khol\w*|open|show|pe jao|pa
 SOCIAL_SITE = r"\b(linkedin|instagram|insta|facebook|fb|twitter|threads)\b"
 
 
+RESUME = re.compile(r"\b(?:jahan|jaha|jidhar) (?:ruka|ruki|ruke|chhoda|choda) (?:tha|thi|the)\b|\b(?:pichhla|pichla|pichhle|purana|adhura|adhoora|aadha|ruka hua|ruka huwa) (?:kaam|task)\b.*\b(?:pura|poora|continue|karo|kar do|chalu|shuru|wapas|aage)\b|\b(?:continue|resume|finish) (?:the |my )?(?:last|previous|stopped|unfinished) (?:task|job|work)\b|\bresume (?:the |my )?(?:last )?(?:task|job)\b|\bwhere (?:you|it|we) (?:stopped|left off)\b|\b(?:kaam|task) (?:wahin|wahi|waha) se (?:aage|continue|shuru)\b")
+RESUME_FORGET = re.compile(r"\b(?:pichhla|pichla|adhura|adhoora|ruka hua) (?:kaam|task)\b.*\b(?:bhool jao|bhul jao|cancel|chhod do|hata do|mat karo|rehne do)\b")
+
+
 def learn_wish(t, raw):
     """Teaching Arvox a task, running a taught task by its name, listing and forgetting learned tasks."""
     import learn
+    if RESUME_FORGET.search(t): return [("learn", ("resume_forget", ""), 0)]
+    if RESUME.search(t) and not re.search(r"\b(mat|nahi|na)\b", t): return [("learn", ("resume", ""), 0)]
     if re.search(r"\b(dekh|dekho|dekhte raho|dekhte rehna)\b.*\b(seekh\w*|sikh\w*|learn)\b|\bwatch (?:and|&) learn\b|\bmujhse seekh\w*\b|\bmain (?:dikhata|dikhati|sikhata|sikhati) (?:hu|hoon|hun)\b|\bseekhne ka mode\b", t) and not re.search(r"\b(mat|band|nahi|cancel)\b", t):
         return [("learn", ("watch", ""), 0)]
     m = re.search(r"\b(?:iska|is kaam ka|is task ka|isko|iske|is ka)\s+naam\s+(?P<n>.+?)\s+(?:rakho|rakh do|rakhna|rakh de|save karo|hai|kar do)\b|\b(?:yaad rakho|seekh lo|save kar lo|save karo)\s+(?:naam se|is naam se|naam)\s+(?P<m>.+)$|\bnaam\s+(?P<o>.+?)\s+(?:se save karo|se yaad rakho)\b", t)

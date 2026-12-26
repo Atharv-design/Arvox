@@ -1044,6 +1044,13 @@ def learn_step(what, notes):
     if act == "run":
         place, name, steps = words
         raise guide.Show(work=(name, name), recipe=(place, name, steps))
+    if act in ("resume", "resume_forget"):
+        import resume
+        data = resume.load()
+        if act == "resume_forget":
+            resume.clear(); notes is None or notes.append("Forgot the stopped task" if data else "There was no stopped task"); return
+        if not data: raise Problem("There is no stopped task to go on with", "bad")
+        raise guide.Show(resume=data)
     raise Problem("Not a command", "bad")
 
 

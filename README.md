@@ -226,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 44 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 45 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -275,6 +275,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.20.0** | Remembers the way a task worked, does it again faster; "Dekh aur seekh": learns a task you show it |
 | **0.21.0** | Memory encrypted by Windows where the edition allows; Deleting asks Windows Hello or your Arvox PIN |
 | **0.22.0** | Reads a screen again only when it really changed; An app that changes silently is always read fresh |
+| **0.23.0** | "Jahan ruka tha wahan se karo": goes on with a task; Copies a fact from one app and writes it in another |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -613,6 +614,13 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - Every third reuse is checked against a fresh read
 - An app that changes silently is always read fresh
 - After every Arvox click the screen is read fresh
+
+#### 0.23.0
+- "Jahan ruka tha wahan se karo": goes on with a task
+- A task cut by Esc, a crash or restart is kept
+- Sent, posted or deleted before? Never done twice
+- Copies a fact from one app and writes it in another
+- Goes back to an app already open, no second copy
 
 </details>
 

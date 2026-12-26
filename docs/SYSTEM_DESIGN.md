@@ -283,6 +283,14 @@ Next time the same goal at the same place starts, each kept step is tried before
 
 Accuracy is checked as it runs: every third reuse is a fresh read instead, compared with the kept one, and a program whose screen changed without telling Windows is never cached again in that run. After every action of Arvox's own (`auto.settle`) all readings are dropped, so the look after a click is always fresh. Each caller gets its own copy of a reading, so nothing one step changes in it can leak into the next. There is no partial re-read of one part of a window: any change means the whole window is read again, which is slower but cannot miss a change.
 
+## Going on with a stopped task
+
+`resume.py`. After every step of a job, what it knows is written to `resume.sealed` (DPAPI, this Windows account only): the goal and what the user said, the last 40 steps, the facts noted, the answers given and the apps used. A job that finishes, or ends "unsure" (pressed but not confirmed), removes the file. Esc or "stop", a pause that ran out, a problem, or Arvox or the PC closing leave it. "Jahan ruka tha wahan se karo" (or "continue the last task") starts a new worker with that history and the last app brought back to the front; the AI is told that the job stopped and must look at the window again. Every public press found in the old steps (send, post, delete, buy, book, confirm...) is added to the job's never-press list, so going on can never do it twice. When Arvox starts after closing in the middle of a task it says so once and waits; it never goes on by itself. A saved task older than a day is dropped, and "pichhla kaam bhool jao" removes it.
+
+## Tasks across apps
+
+A job keeps the list of programs it has worked in, and the AI sees it. "open" first looks for a window of that app (or one whose title names it) that is already open and brings it to the front, and only opens a new one when there is none. A fact noted on one page ("note", which must be written on that page) may be typed into a text box in another app, but only when the user's words ask to copy, paste, write or put something somewhere, never into a password box, and never a code, an OTP, a password or a card number. Everything else that is typed must still come from the user's own words.
+
 ## Keeping the memory safe
 
 `vault.py`. The memory folder is encrypted with Windows' own Encrypting File System (EFS) where the Windows edition has it (Pro, Education, Enterprise), and in every edition its access list is cut down to the user's account and Windows itself, so a copy taken to another account or PC cannot be read (`protected.json` records what was done). Learned tasks, the daily backup and the lock settings are sealed with DPAPI (`CryptProtectData`), which only this Windows account on this PC can open; old plain files still open and are sealed on the next save.

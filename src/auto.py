@@ -141,6 +141,7 @@ class Worker:
 
     verify_next, verify_tries, recovered = None, 0, 0
     recipe, recipe_at, place, memory_used, memory_missed, secret_typed, preset = None, 0, "", False, False, False, False     # a way learned before (learn.py)
+    resumed, apps = False, ()                                                   # goes on from a stopped job (resume.py); the programs this job worked in
 
     def remembered(self, rows):
         """The next step of a way that worked before, when the same button is on the screen now. None when there is no such way or it does not fit."""
@@ -198,7 +199,9 @@ class Worker:
     def start(self): self.began = time.time(); threading.Thread(target=self.run, daemon=True).start(); return self
 
     # -- what the user can do at any moment
-    def stop(self): self.on = False; self.free.set()
+    def stop(self):
+        if self.on and self.steps: keep(self, "stopped")                       # "jahan ruka tha wahan se karo" can go on from here
+        self.on = False; self.free.set()
     def paused(self): return not self.free.is_set()
     @property
     def asked(self): return self.question                                     # it waits for an answer, not only for "continue"
@@ -247,7 +250,7 @@ class Worker:
             if self.mouse and abs(now[0] - self.mouse[0]) + abs(now[1] - self.mouse[1]) > 14: self.hold("user", "You took over. Say continue")
             elif not self.mouse: self.mouse = now
         while self.on and self.paused():
-            if time.time() - self.held_at > PATIENCE: self.on = False; self.tell("gone", ""); break
+            if time.time() - self.held_at > PATIENCE: keep(self, "gone"); self.on = False; self.tell("gone", ""); break
             self.free.wait(.2)
         if not self.on: raise Ended
 
@@ -293,7 +296,12 @@ class Worker:
     def run(self):
         try:
             if bulk(self.said): self.end("bad", "One at a time: I do not do bulk actions, sites block accounts for that"); return
-            if screen.WIN:
+            if screen.WIN and self.resumed and self.apps:
+                try:
+                    there = window_named(self.apps[-1].rsplit(".", 1)[0])
+                    if there and there != screen.front() and screen.bring(there): self.steps.append(f"brought {self.apps[-1].rsplit('.', 1)[0]} back to the front [the task stopped there]"); self.rest(.4)
+                except Exception: pass
+            elif screen.WIN:
                 try: self.bring_named()
                 except (OSError, AttributeError, NameError, ValueError, TypeError): pass          # finding the window is a help, never a reason to stop
             while True:
@@ -301,6 +309,7 @@ class Worker:
                 if self.count >= self.limit: self.limit += MOST; self.hold("more", f"{self.count} steps done. Say continue"); self.gate()
                 how = self.one()
                 if how == "over": return
+                if how == "did": keep(self)
                 if how == "did" and self.single: self.single = False; self.hold("single", "Step done. Say next or continue")
         except Ended: pass
         except Problem as p: self.end("bad", str(p))
@@ -308,6 +317,8 @@ class Worker:
 
     def end(self, kind, words):
         if kind != "done" and any(s.startswith("pressed") and re.search(r"\b(upload|choose|browse|attach)", s.lower()) for s in self.steps[-3:]) and open_window(): screen.press(0x1B)          # the Open window it opened is closed again
+        if kind in ("done", "unsure") or not self.steps: forget_kept()                  # finished, or pressed and not confirmed: never offered again
+        else: keep(self, "bad")
         self.on, self.ended = False, time.time(); self.kind, self.say = kind, words
         self.learned(kind); self.tell(kind, words)
         import engine
@@ -746,6 +757,8 @@ class Worker:
         fresh = sorted(fresh, key=lambda n: (not set(clean(rows[n].name).split()) & goal, not re.search(r"\b(settings?|preferences?|options?|more|menu|account|general|advanced|manage|tools)\b", clean(rows[n].name)), n))[:25]
         untried = "\nNot opened yet, in this window: " + ", ".join(f"{n}. {(rows[n].name or rows[n].hint)[:40]}" for n in fresh) if fresh and self.steps else ""
         extra = untried + ("\nAnswers of the user: " + " | ".join(self.answers) if self.answers else "")
+        if len(self.apps) > 1: extra += "\nApps used in this task so far: " + ", ".join(a.rsplit(".", 1)[0] for a in self.apps) + ". To go to one of them use open with its name"
+        if self.found and re.search(CARRY, clean(self.said)): extra += "\nNoted so far (these may be typed where the goal asks): " + " | ".join(f[:120] for f in self.found[-5:])
         if self.news: extra += "\nThe user said since then, newest last:\n" + "\n".join(f"- (after step {n}) {w}" if n else f"- (at the start) {w}" for n, w in self.news[-8:])
 
         def check(row):
@@ -773,6 +786,7 @@ class Worker:
                 self.place = learn.place_of(page)
                 if self.recipe is None: self.recipe = learn.recall(self.place, self.goal) or []
             except Exception: self.recipe = self.recipe or []
+        if page.program and page.program not in self.apps: self.apps = tuple(self.apps) + (page.program,)
         if page.program in screen.BROWSERS and not open_window() and any(t.kind == "document" for t in page.rows) and graded(page, self.said): self.end("bad", "I help only with practice quizzes, not graded tests"); return "over"
         if self.seen and page.title != self.seen[0] and self.last_act: self.pages += 1                 # a step of this job went to another page, so "back" may return
         text, rows = lines(page); seen = (page.title, text); self.here = page.title; self.everything = dict(enumerate(page.rows))           # the safety rules read the text around a button too
@@ -874,6 +888,8 @@ class Worker:
         self.remember_act(do, thing, words)
         if self.public > before or self.verify_next:                                               # an important press: the next look checks that it worked
             self.steps.append(note); self.settle(.6); return "did"
+        if do == "open" and getattr(self, "switched", "") == words: note = f"switched to the open {words} window"; self.switched = ""
+        if do == "type" and getattr(self, "carry_note", ""): note += " [" + self.carry_note + "]"; self.carry_note = ""
         self.misses = max(0, self.misses - 1); self.steps.append(note); self.settle({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6), .8 if do == "wait" else .12); return "did"
 
     def act(self, do, thing, words, rows):
@@ -919,7 +935,8 @@ class Worker:
                 if thing.kind not in ("text box", "list"): raise again("that is not a text box")
                 if re.search(r"\b(address and search bar|address bar|search or enter address|search or type url|url bar|omnibox|location bar)\b", clean(f"{thing.name} {thing.help}")) or omnibox(thing):
                     raise again("the address bar is not for typing. Use site, and only for a website the user named")
-                if not said_in(words, self.said + " " + " ".join(self.answers)) and not time_said(words, " ".join(self.wishes())): raise again("only words from the goal may be typed")
+                carried = not said_in(words, self.said + " " + " ".join(self.answers)) and not time_said(words, " ".join(self.wishes())) and self.carried(words, thing)
+                if not carried and not said_in(words, self.said + " " + " ".join(self.answers)) and not time_said(words, " ".join(self.wishes())): raise again("only words from the goal, or a fact noted from a page when the goal asks to copy it, may be typed")
                 if re.search(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)", words): raise Problem("I never type card numbers", "bad")
                 if do == "type" and re.search(r"\b(search|find|filter|look up|khoj\w*)\b", clean(f"{thing.name} {thing.help} {thing.hint}")): do = "enter"            # a search box searches when Enter is pressed
                 if do == "enter" and not re.search(r"\b(search|find|address|url|filter|look up|go to|khoj\w*|add a task|new task|add task|task|todo|to do|add item)\b", clean(f"{thing.name} {thing.help} {thing.hint}")): do = "type"         # Enter could send a message
@@ -980,13 +997,60 @@ class Worker:
             if do == "site" and not re.fullmatch(r"(https?://)?([a-z0-9-]+\.)+[a-z]{2,}(/[\w./-]*)?", words.lower()): raise again("that is not a web address")
             import commands
             self.gate(); self.gate_quick(); self.acting = True
-            if do == "open": commands.open_app(words)
+            if do == "open":
+                self.switched = ""; there = window_named(words)
+                if there and screen.bring(there): self.switched = words; return
+                commands.open_app(words)
             else: commands.open_url("https://" + re.sub(r"^https?://", "", words.lower()))
+
+    def carried(self, words, thing):
+        """Text noted on one page or app may be typed into another, only when the user asked to copy or put it somewhere, never into a
+        password box, and never a code, a password or a card number."""
+        w = clean(words)
+        if len(w) < 2 or thing.secret or not re.search(CARRY, clean(self.said)): return False
+        fact = next((f for f in self.found if w in clean(f)), None)
+        if not fact: return False
+        if re.search(r"\b(otp|password|passcode|pin|cvv|verification code)\b", clean(fact)) or re.search(r"(?<!\d)\d{4,8}(?!\d)", words) and len(w.split()) == 1: raise Problem("I never carry codes or passwords from one place to another", "bad")
+        self.carry_note = "copied from what was noted earlier"; return True
 
     def gate_quick(self):
         """Inside one action only the stop counts."""
         if self.on and len(self.news) != self.known: raise Problem("the user said something new", "again")
         if not self.on or self.paused(): raise Ended if not self.on else Problem("the user paused it", "again")
+
+
+CARRY = r"\b(copy|copied|paste|chipka\w*|daal\w*|dal do|dal de|daalo|likh\w*|write|save|transfer|bhar\w*|fill|le ja\w*|put)\b"
+
+
+def keep(job, why="running"):
+    try:
+        import resume
+        resume.save(job, why)
+    except Exception: pass
+
+
+def forget_kept():
+    try:
+        import resume
+        resume.clear()
+    except Exception: pass
+
+
+def window_named(name):
+    """An open window of the app or site named, so that a task across apps goes back to it instead of opening another copy."""
+    if not screen.WIN: return 0
+    want = clean(name)
+    if len(want) < 3: return 0
+    mine = os.getpid()
+    for x in screen.windows():
+        try:
+            pid = ctypes.c_ulong(); look.USER.GetWindowThreadProcessId(x, ctypes.byref(pid))
+            if pid.value == mine: continue
+            prog = screen.program_of(x).rsplit(".", 1)[0].lower(); title = clean(screen.title(x))
+            names = {prog, next((k for k, v in screen.FILES.items() if v == prog), prog)}
+            if want in names or (len(want) > 3 and re.search(rf"\b{re.escape(want)}\b", title)): return x
+        except Exception: continue
+    return 0
 
 
 def from_page(question, said):

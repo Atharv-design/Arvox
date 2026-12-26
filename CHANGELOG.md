@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.23.0
+- "Jahan ruka tha wahan se karo": goes on with a task
+- A task cut by Esc, a crash or restart is kept
+- Sent, posted or deleted before? Never done twice
+- Copies a fact from one app and writes it in another
+- Goes back to an app already open, no second copy
+
 ## 0.22.0
 - Reads a screen again only when it really changed
 - Windows tells Arvox when a window changes
