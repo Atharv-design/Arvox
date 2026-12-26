@@ -371,6 +371,67 @@ def tap(want, n=0, raw="", ai=(None, []), sure=False, stopped=lambda: False, but
         return thing.name or thing.hint
 
 
+RESULT_NAV = re.compile(r"^(all|images?|videos?|news|maps?|shopping|books|flights|finance|web|more|tools|settings|sign in|log in|privacy|terms|feedback|help|ai mode|short videos|forums|"
+                        r"people also ask|people also search for|related searches|next|previous|more results|page \d+|\d+|learn more|cached|similar|translate this page|"
+                        r"about this result|why this ad|google apps|google account|search by voice|search by image|clear|upload|images for .*|see more|see all|show more)\b")
+
+
+def results(things):
+    """The results of a search page, top to bottom: the links with a real title, below the search box, without the page's own menus,
+    sponsored ones, or small links inside a result."""
+    box = [t for t in things if t.kind == "text box" and re.search(r"\b(search|query|q)\b", clean(f"{t.name} {t.hint}"))]
+    below = max((t.box[3] for t in box), default=0)
+    ads = [t.box for t in things if re.fullmatch(r"(sponsored|ad|ads|sponsored result)", clean(t.name))]
+    out = []
+    for t in sorted((t for t in things if t.kind == "link"), key=lambda t: (t.box[1], t.box[0])):
+        name = clean(t.name)
+        if len(name) < 12 or len(name.split()) < 2 or t.box[1] < below - 2 or t.box[3] - t.box[1] < 14 or t.box[2] - t.box[0] < 120: continue
+        if len(name.split()) < 3 and t.box[2] - t.box[0] < 300: continue                    # a site's small links under its result ("Python Syntax")
+        if RESULT_NAV.match(name) or re.search(r"\b(sponsored|advertisement)\b", name): continue
+        if any(abs(a[0] - t.box[0]) < 220 and 0 <= t.box[1] - a[1] < 70 for a in ads): continue        # the result right under a "Sponsored" label
+        if any(o.box[0] - 4 <= t.box[0] and t.box[2] <= o.box[2] + 4 and o.box[1] - 4 <= t.box[1] and t.box[3] <= o.box[3] + 4 for o in out): continue          # a small link inside a result
+        if any(clean(o.name) == name for o in out): continue
+        out.append(t)
+    return out
+
+
+def pick_result(things, want="", n=1):
+    """The result asked for: by its words ("wikipedia wala"), or by its place (n, from 1; -1 is the last). None when there is no such one."""
+    found = results(things)
+    if want:
+        w = clean(want).split(); flat = lambda x: re.sub(r"[^a-z0-9]", "", clean(x))
+        for t in found:                                                      # every word of it in the title or the address: "wikipedia", "w3schools"
+            if w and all(x in clean(t.name).split() or x in flat(t.name) for x in w): return t
+        scored = sorted(((score(want, t), i, t) for i, t in enumerate(found)), key=lambda x: (-x[0], x[1]))
+        return scored[0][2] if scored and scored[0][0] >= .5 else None
+    if not found: return None
+    if n == -1: return found[-1]
+    return found[n - 1] if 0 < n <= len(found) else None
+
+
+def open_result(want="", n=1, stopped=lambda: False):
+    """Opens a result of the search page in front, and says which. Raises when there is none, or the page did not change."""
+    if not screen.WIN: raise Problem("This works on Windows only", "bad")
+    window = screen.current()
+    if not window: raise Problem("No window is open", "bad")
+    before, end, thing = screen.title(window), time.time() + 5, None
+    with Eyes() as eyes:
+        while True:
+            things = [t for x in surfaces(window) for t in eyes.things(x, full=True)]
+            thing = pick_result(things, want, n)
+            if thing or time.time() > end or stopped(): break
+            eyes.clear(); time.sleep(.3)                                         # the results may still be coming
+        if not thing:
+            got = len(results(things))
+            raise Problem(f"I do not see a result with \"{want[:30]}\"" if want else ("I do not see search results here" if not got else f"There are only {got} results here"), "bad")
+        name = thing.name
+        if thing.off: eyes.invoke(thing) or (_ for _ in ()).throw(Problem("I could not open that result", "bad"))
+        else: click(thing, eyes)
+    import waits
+    if not waits.until(lambda: screen.title(screen.current()) != before, 8, stopped): raise Problem("Pressed the result, but the page did not change. Please check", "unsure")
+    return name
+
+
 def numbers(things, most=120):
     """The controls that get a number, in reading order. Things in the same place count once."""
     out = []

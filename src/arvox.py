@@ -39,6 +39,7 @@ from ai import PROVIDERS, Problem, Router, nice, plenty
 from mic import Recorder, louder
 from roman import romanize
 from rules import LANGS, STYLES, cleanup
+import rules
 from update import VERSION, UpdateError
 
 APP, PORT, MAX_SECONDS = "Arvox", 47811, 120
@@ -2181,7 +2182,7 @@ class Arvox:
                 while shortcut.modifiers_held() and time.time() - t < 3: time.sleep(.01)
                 try:
                     shortcut.allow_front()
-                    commands.tongue["is"] = cfg["language"]
+                    commands.tongue["is"] = "English" if cfg["language"] == "Hinglish" and rules.spoken_english(raw) else cfg["language"]          # asked in English, answered in English
                     text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])
                     if text:                                         # the writing part of "open Notepad and write ..."
                         self.spot = screen.Spot(False); self.spot.box = screen.focus()

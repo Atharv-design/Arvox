@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.24.0
+- Long tasks are split into steps, not typed
+- "Pehla link kholo" opens the first search result
+- "Wikipedia wala link kholo" opens that result
+- English speech is written in English
+- Asked in English, Arvox answers in English
+
 ## 0.23.2
 - "Heading copy karke Notepad me likho" writes it
 - The window scrolls at 125% and 150% scale

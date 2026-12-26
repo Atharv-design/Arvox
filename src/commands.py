@@ -44,6 +44,7 @@ Reply with one JSON object only: {"steps": [{"do": ..., "what": ..., "n": ...}]}
 To change an entry that exists, a task list or a booking page, use "work".
 "notes": make study notes or a revision document from what is on the screen. what = "notes" or "revision".
 "take": copy information from the page that is open, like an email address, a price or a table. what = what to copy.
+"result": open a result of a search page (Google, Bing, YouTube search...): n = its place from the top (1 = first, -1 = last), or what = words of the one wanted ("wikipedia"), with n = 0. Use it after a search step, not "tap".
 "guide": the user wants to be taught how to do something in the app that is open. what = the goal.
 "write": type text where the cursor is. what = exactly the text to type, with punctuation, in English letters, without the word "likho" or "write".
 "close", "min", "max", "restore": close, minimize, maximize or restore a window. what = the app's name, "" for the current window, "all" for every window. For "close everything except Chrome", one "close" with what = "all except Chrome".
@@ -70,6 +71,8 @@ EXAMPLES = [("", "क्रोम ओपन करो", steps(("app", "Chrome"))
             ("", "chrome open kar aur youtube search kar", steps(("site", "youtube.com"))),
             ("YouTube", "कैरी मिनाटी", steps(("youtube", "CarryMinati"))),
             ("", "whatsapp band karo aur vs code bada karo", steps(("close", "WhatsApp"), ("app", "VS Code"), ("max", "VS Code"))),
+            ("", "chrome kholo aur google pe python tutorial search karo phir pehla link kholo aur batao ye website kis baare me hai", steps(("app", "Chrome"), ("google", "python tutorial"), ("result", "", 1), ("ask", "What is this website about?"))),
+            ("", "open chrome, search for best laptops under 50000, open the wikipedia result and tell me what it says", steps(("app", "Chrome"), ("google", "best laptops under 50000"), ("result", "wikipedia", 0), ("ask", "What does this page say?"))),
             ("", "doosri chrome window kholo aur naya tab", steps(("app", "Chrome", 2), ("tab", "new"))),
             ("Google", "react js free course", steps(("google", "React JS free course"))),
             ("typing", "bhai tu chrome open karke dekh le", steps()),
@@ -255,8 +258,9 @@ def decide(router, order, raw, spot):
             except Problem: pass
     then_write = re.search(ACTS + r".{0,40}\b(likh\w*|write|type)\b", " ".join(t.split()[:12]))      # "open Notepad and write ..."
     long = count > (90 if then_write else 16)
-    if not t or (long and not told): return None
-    see = wishes.about_screen(t, raw, spot.site, writing and not told and not getattr(spot, "hands", False))
+    task = not writing and count <= 80 and len(re.findall(ACTS + "|" + TASK_WORDS, t)) >= 2                # "Chrome kholo, Google pe X search karo, pehla link kholo aur batao": a task in parts, not text to type
+    if not t or (long and not told and not task): return None
+    see = None if task and re.search(ACTS, t) else wishes.about_screen(t, raw, spot.site, writing and not told and not getattr(spot, "hands", False))          # a long task is planned whole; its question comes at the end
     if see: return see, "Looking"
     if not told:
         here = not writing and spot.site                                 # on YouTube or Google, a bare name is enough
@@ -274,6 +278,7 @@ def decide(router, order, raw, spot):
     except Problem: return None                                          # not a command after all, so it is written
 
 
+TASK_WORDS = r"\b(batao|bata do|samjhao|samjha do|tell me|explain|summar\w*|likho|likh do|write|copy|paste|bhejo|send|link|result|website)\b"
 THIS = r"(this|ye|yeh|is|current|wala|wali|window|windows|screen|page|ko|please|zara|jara|kar|karo|kardo|karde|kar do|do|de|the|to|a|an|open|kholo|khol)"
 KAR = r"( (kar|karo|kardo|karde|kr|krdo|do|de|dena|please))*"
 SCREEN = [(r"((is|ye|this|the|video|youtube) )*(ads?|advertisement|vigyapan)( ko)? (skip|hata\w*|band|close|chhodo?)" + KAR, ("tap", "skip")),
@@ -435,7 +440,7 @@ def several(raw):
     for p in parts:
         bare = known_app(p)
         if bare: names.append(bare); continue                      # "Chrome aur Notepad band karo": the verb comes later
-        step = one(p); step = [step] if step else quick(p, False)
+        step = one(p); step = [step] if step else (quick(p, False) or wishes.result_wish(p))
         if not step and out and (close := sound.meant(p)): step = [close]                       # one part was misheard
         if not step: return None
         if names and step[0][0] not in ("close", "min", "max", "restore", "app"): return None
@@ -505,7 +510,7 @@ def understand_files(router, order, raw, where):
     return out
 
 
-ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find", "work", "take", "notes", "event", "cal_view"}
+ACTIONS = {"app", "site", "google", "youtube", "write", "close", "min", "max", "restore", "scroll", "tab", "tap", "media", "ask", "show", "guide", "find", "work", "take", "notes", "event", "cal_view", "result"}
 
 
 def read_form(text):
@@ -725,6 +730,9 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "write":
             text = what or carried
             if not text: raise Problem("Nothing to write", "bad")
+        elif do == "result":                                                  # "pehla link kholo" on a search page
+            name = look.open_result(what, n or 1, stopped)
+            notes is None or notes.append("Opened: " + " ".join(name.split())[:50])
         elif do == "fact":                                                    # "is page se heading copy karke Notepad me likho": the words on the page, then the app
             carried = hands.fact(what, ai)[0]
             notes is None or notes.append("Copied: " + " ".join(carried.split())[:40])

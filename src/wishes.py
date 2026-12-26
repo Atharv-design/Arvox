@@ -206,6 +206,32 @@ CARRY_EN = re.compile(r"copy (?P<src>.+?) and (?:paste|write|type|put) (?:it )?(
 NOT_APPS = r"\b(folder|desktop|downloads?|documents?|drive|pendrive|usb|pictures|music|videos|file|files|pdf|photos?|this|is|yahan|here|box|search|address bar|chat|message|whatsapp|email|mail|gmail)\b"
 
 
+PLACE_WORDS = {"pehla": 1, "pehli": 1, "pehle": 1, "first": 1, "1st": 1, "ek": 1, "dusra": 2, "doosra": 2, "dusri": 2, "doosri": 2, "dusre": 2, "second": 2, "2nd": 2,
+               "teesra": 3, "tisra": 3, "teesri": 3, "third": 3, "3rd": 3, "chautha": 4, "chauthi": 4, "fourth": 4, "4th": 4, "paanchva": 5, "fifth": 5, "5th": 5,
+               "last": -1, "aakhri": -1, "akhri": -1, "aakhiri": -1, "top": 1}
+RESULT_THING = r"(?:search )?(?:link|result|website|site|webpage|web page|page)"
+RESULT_DO = r"(?:kholo|khol do|khol de|kholna|open(?: karo| kar do| kardo)?|click(?: karo| kar do| kardo)?|pe click karo|par click karo|pe jao|par jao|dabao|daba do|chalao|visit karo|pe chalo)"
+RESULT_ES = [re.compile(rf"(?:(?:is|iss|ye) )?(?:search )?(?:me |mein |ka |ki |ke )?(?P<n>\w+) {RESULT_THING}(?: (?:ko|pe|par))? {RESULT_DO}(?: (?:please|bhai|na))*"),
+             re.compile(rf"(?:open|click|click on|go to|visit|tap|tap on|press)(?: the)? (?P<n>\w+) (?:search )?(?:link|result|website|site)"),
+             re.compile(rf"(?P<w>[a-z0-9][a-z0-9 .]{{1,30}}?) (?:wala|wali|wale|ka|ki) {RESULT_THING}(?: (?:ko|pe|par))? {RESULT_DO}(?: (?:please|bhai|na))*"),
+             re.compile(rf"(?:open|click|click on|go to|visit)(?: the)? (?P<w>[a-z0-9][a-z0-9 .]{{1,30}}?) (?:link|result|website)")]
+
+
+def result_wish(t):
+    """A result of the search page in front: by its place ("pehla link kholo", "open the second result") or its words ("wikipedia wala link kholo")."""
+    for e in RESULT_ES:
+        m = e.fullmatch(t)
+        if not m: continue
+        if "n" in m.groupdict() and m.group("n"):
+            n = PLACE_WORDS.get(m.group("n"))
+            if n is None and m.group("n").isdigit() and 0 < int(m.group("n")) < 20: n = int(m.group("n"))
+            if n is None: continue
+            return [("result", "", n)]
+        w = re.sub(r"^(?:the|is|ye|wo|woh)\s+", "", (m.group("w") or "").strip())
+        if w and w not in PLACE_WORDS and not re.search(r"\b(this|is|ye|is page|current|naya|new|next|agla|pichla|previous)\b", w): return [("result", w, 0)]
+    return None
+
+
 def carry_wish(t):
     """A fact from the page that is open, written into another app: [("fact", what), ("app", name), ("write", "")]."""
     m = CARRY_TO.fullmatch(t) or CARRY_EN.fullmatch(t)
@@ -221,7 +247,7 @@ def by_hand(t, raw, writing=False):
     """The steps for a right click, a selection, a switch, a level, a menu, or something to copy. None when it is none of these."""
     t = re.sub(r"^(?:(?:bhai|bro|please|zara|arvox|hey|ok) )+", "", t)
     if not writing:
-        c = carry_wish(t)
+        c = carry_wish(t) or result_wish(t)
         if c: return c
     if not writing:
         c = learn_wish(t, raw) or index_wish(t, raw)

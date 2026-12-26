@@ -226,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 47 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 48 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -278,6 +278,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.23.0** | "Jahan ruka tha wahan se karo": goes on with a task; Copies a fact from one app and writes it in another |
 | **0.23.1** | Esc during a step no longer says Arvox closed; Spoken commands are matched about 3x faster |
 | **0.23.2** | "Heading copy karke Notepad me likho" writes it; The window scrolls at 125% and 150% scale |
+| **0.24.0** | Long tasks are split into steps, not typed; "Pehla link kholo" opens the first search result; English speech is written in English |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -634,6 +635,13 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - "Heading copy karke Notepad me likho" writes it
 - The window scrolls at 125% and 150% scale
 - The pill stays on screen when the scale changes
+
+#### 0.24.0
+- Long tasks are split into steps, not typed
+- "Pehla link kholo" opens the first search result
+- "Wikipedia wala link kholo" opens that result
+- English speech is written in English
+- Asked in English, Arvox answers in English
 
 </details>
 

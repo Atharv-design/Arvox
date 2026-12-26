@@ -509,6 +509,13 @@ class Router:
                     second = self.second_ear(url, key, wav, words, min(left, 4))
                     # A fully English sentence is heard better when Whisper is not told to expect Hindi.
                     if second and second[2] in ("english", "en") and second[0] and second[1] > max(-.7, sure - .1) and sounds_same(text, second[0]): return second[0]
+                if hinglish and sounds_english(text):                 # said in English, written in Hindi letters because Hindi was expected: heard again as English
+                    try:
+                        again = call("POST", url + "/audio/transcriptions", key, min(left, 6), data={**{k: v for k, v in data.items() if k != "prompt"}, "language": "en", **({"prompt": words[:300]} if words else {})},
+                                     files={"file": ("speech.wav", wav, "audio/wav")})
+                        en = heard(again)[0] if detail else str(again.get("text") or "").strip()
+                        if en and not re.search("[\u0900-\u097f]", en) and sounds_same(text, en): return en
+                    except Problem: pass
                 return text
             text = chat(url, key, model, [
                 {"role": "system", "content": LISTEN + ("\nHow some words are spelled, only for when you clearly hear them: " + words if words else "")},
