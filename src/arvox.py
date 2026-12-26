@@ -1992,6 +1992,8 @@ class Arvox:
         if kind == "done": self.said = words; self.show("done", "", 3.2)
         elif kind == "bad": self.show("error", words, 5); self.more_keys(words)
         elif kind == "unsure": self.show("unsure", words, 5)
+        elif kind == "report":                                                            # stopped part way: what got done, checked or not
+            self.talk.plain = True; self.talk.avoid = None; self.talk.answer("What got done", words)
         elif kind in ("card", "form"):
             self.talk.plain = True; self.talk.avoid = None; self.talk.answer("Found" if kind == "card" else "Check before it is sent", words + ("" if kind == "card" else "\n\nSay yes to send, or tell me what to change."))
         else: self.pill.update()
@@ -2000,6 +2002,8 @@ class Arvox:
         job, self.job = self.job, None
         if job: job.stop()
         if job and note: self.show("label", note, 1.4)
+        if job and note == "Stopped" and len(job.trail.rows) >= 2:                       # Esc part way: what got done, so nothing is guessed
+            self.talk.plain = True; self.talk.avoid = None; self.talk.answer("Stopped. What got done", job.report() + "\n\nSay 'jahan ruka tha wahan se karo' to go on.")
 
     def go_on(self, past, raw):
         """Words that belong to a job that has just ended, such as "no, the light one"."""

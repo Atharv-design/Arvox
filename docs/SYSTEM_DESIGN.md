@@ -283,6 +283,12 @@ Next time the same goal at the same place starts, each kept step is tried before
 
 Accuracy is checked as it runs: every third reuse is a fresh read instead, compared with the kept one, and a program whose screen changed without telling Windows is never cached again in that run. After every action of Arvox's own (`auto.settle`) all readings are dropped, so the look after a click is always fresh. Each caller gets its own copy of a reading, so nothing one step changes in it can leak into the next. There is no partial re-read of one part of a window: any change means the whole window is read again, which is slower but cannot miss a change.
 
+## Reliability and recovery
+
+`trail.py`. Every step of a job is kept with the time, a fingerprint of the screen before and after it (a short hash of the title and text, never the words), its result (`verified` with the proof, `unverified`, `done` when the screen changed, `no change`) and the proof of an important press. When a job ends without being done, or is stopped with Esc, a card shows these steps and what is still left; nothing is guessed.
+
+A press that reaches other people or cannot be taken back (send, post, delete, follow, connect, like, add to cart, save or book) is never pressed a second time on the same page by itself: only a new yes or new words from the user allow it again. When the app a job works in disappears and nothing in the job closed it, it is opened again once and the AI is told to look again; a second time the job stops and says so. When every provider fails because the internet is gone (checked with a quick connection to two well known addresses), the job pauses, says so, and goes on by itself when the internet is back; Esc still stops it. Going on after a stop restores the history and tells the AI which steps after the last checked one were not confirmed.
+
 ## Long tasks, search results and English
 
 A sentence longer than 16 words used to be taken as text to type. Now, when nothing is being typed (no text box has the focus) and it holds two or more actions ("kholo", "search", "click", "batao", "link"...), `commands.decide` plans it instead: plain parts are split locally (`several`), and otherwise the whole sentence goes to the AI once, which answers with up to 8 steps, run one after another with the screen settling between them. A long sentence in a text box is still typed.

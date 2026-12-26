@@ -12,6 +12,7 @@ import time
 
 import files
 import guide
+import trail
 import waits
 import look
 import screen
@@ -138,6 +139,7 @@ class Worker:
         self.mouse, self.acting, self.held_at, self.limit, self.seen, self.question = None, False, 0, MOST, None, False
         self.news, self.never, self.ended, self.known, self.tried = [], forbidden(said), 0, 0, False
         self.dead, self.last_act, self.misses, self.pressed, self.pages, self.flipped, self.everything, self.oks, self.here, self.found, self.reached, self.left, self.named, self.asked_any, self.explored, self.unsure, self.tabs_seen, self.public, self.typed, self.fixes, self.signin_seen = set(), None, 0, set(), 0, set(), {}, 0, "", [], set(), [], set(), False, 0, set(), [], 0, {}, {}, set()                            # what changed nothing, the last thing done, and how often a step was refused                  # what the user said since, with the step it came after; what may not be pressed; when it ended
+        self.trail, self.once, self.crashes, self.last_program, self.yeses = trail.Trail(), {}, {}, "", 0          # 0.25: what each step did, public presses done, apps that closed by themselves
 
     verify_next, verify_tries, recovered = None, 0, 0
     recipe, recipe_at, place, memory_used, memory_missed, secret_typed, preset = None, 0, "", False, False, False, False     # a way learned before (learn.py)
@@ -216,6 +218,7 @@ class Worker:
     def go(self, single=False, sure=False, answer=""):
         if not self.on: return
         if sure and self.asking: self.sure = self.asking
+        if sure: self.yeses += 1
         if answer: self.answers.append(answer[:200])
         self.asking, self.why, self.single, self.mouse, self.question = "", "", single, None, False; self.show("step", "Going on"); self.free.set()
 
@@ -251,7 +254,7 @@ class Worker:
             if self.mouse and abs(now[0] - self.mouse[0]) + abs(now[1] - self.mouse[1]) > 14: self.hold("user", "You took over. Say continue")
             elif not self.mouse: self.mouse = now
         while self.on and self.paused():
-            if time.time() - self.held_at > PATIENCE: keep(self, "gone"); self.on = False; self.tell("gone", ""); break
+            if time.time() - self.held_at > PATIENCE: keep(self, "gone"); self.tell_report(); self.on = False; self.tell("gone", ""); break
             self.free.wait(.2)
         if not self.on: raise Ended
 
@@ -308,7 +311,10 @@ class Worker:
             while True:
                 self.gate()
                 if self.count >= self.limit: self.limit += MOST; self.hold("more", f"{self.count} steps done. Say continue"); self.gate()
-                how = self.one()
+                try: how = self.one()
+                except Problem as p:
+                    if p.kind == "net" and "FreeLLMAPI" not in str(p) and self.wait_online(): continue          # the internet went away: wait for it, then go on
+                    raise
                 if how == "over": return
                 if how == "did" and self.on: keep(self)                              # after a stop, the stop's own note stays
                 if how == "did" and self.single: self.single = False; self.hold("single", "Step done. Say next or continue")
@@ -320,6 +326,7 @@ class Worker:
         if kind != "done" and any(s.startswith("pressed") and re.search(r"\b(upload|choose|browse|attach)", s.lower()) for s in self.steps[-3:]) and open_window(): screen.press(0x1B)          # the Open window it opened is closed again
         if kind in ("done", "unsure") or not self.steps: forget_kept()                  # finished, or pressed and not confirmed: never offered again
         else: keep(self, "bad")
+        if kind != "done": self.tell_report()                                         # stopped part way: what was done, how sure, and what is left
         self.on, self.ended = False, time.time(); self.kind, self.say = kind, words
         self.learned(kind); self.tell(kind, words)
         import engine
@@ -616,6 +623,7 @@ class Worker:
         if not proof and self.verify_tries < 2: self.verify_tries += 1; self.rest(1.0); return ""          # it may still be on its way
         self.verify_next, self.verify_tries = None, 0
         if not proof and kind == "upload": self.steps.append(f"chose {name} [the page does not show the file name yet]"); return ""          # some pages show only a picture of it
+        self.trail.proved(name, proof)
         if not proof:
             self.steps.append(f"pressed {name} [no proof that it worked]"); self.end("unsure", f"Pressed {name[:22]}, but I could not confirm it. Please check"); return "over"
         self.steps.append(f"checked: {name} worked [{proof}]")
@@ -781,6 +789,8 @@ class Worker:
         if page is None: return ""
         page = self.inside(page)
         if page is None: return "over"
+        gone = self.closed_by_itself(page)
+        if gone is not None: return gone
         if not self.place:
             try:
                 import learn
@@ -791,6 +801,7 @@ class Worker:
         if page.program in screen.BROWSERS and not open_window() and any(t.kind == "document" for t in page.rows) and graded(page, self.said): self.end("bad", "I help only with practice quizzes, not graded tests"); return "over"
         if self.seen and page.title != self.seen[0] and self.last_act: self.pages += 1                 # a step of this job went to another page, so "back" may return
         text, rows = lines(page); seen = (page.title, text); self.here = page.title; self.everything = dict(enumerate(page.rows))           # the safety rules read the text around a button too
+        self.trail.looked(trail.key(page.title, text))
         if self.steps and self.seen == seen and not self.steps[-1].endswith("]"): self.steps[-1] += " [nothing changed]"; self.same += 1; self.last_act and self.dead.add((self.here,) + self.last_act)
         elif self.seen != seen: self.same = 0
         self.last_act = None
@@ -888,10 +899,10 @@ class Worker:
         if thing is not None and getattr(thing, "secret", False) and do in ("type", "enter"): self.secret_typed = True        # a job that typed a password is never learned
         self.remember_act(do, thing, words)
         if self.public > before or self.verify_next:                                               # an important press: the next look checks that it worked
-            self.steps.append(note); self.settle(.6); return "did"
+            self.steps.append(note); self.record(note); self.settle(.6); return "did"
         if do == "open" and getattr(self, "switched", "") == words: note = f"switched to the open {words} window"; self.switched = ""
         if do == "type" and getattr(self, "carry_note", ""): note += " [" + self.carry_note + "]"; self.carry_note = ""
-        self.misses = max(0, self.misses - 1); self.steps.append(note); self.settle({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6), .8 if do == "wait" else .12); return "did"
+        self.misses = max(0, self.misses - 1); self.steps.append(note); self.record(note); self.settle({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6), .8 if do == "wait" else .12); return "did"
 
     def act(self, do, thing, words, rows):
         again = lambda text: Problem(text, "again")
@@ -946,8 +957,12 @@ class Worker:
                 if self.typed[key] > 2: raise Problem(f"I typed it twice but it did not stay in {(thing.name or 'the box')[:24]}. Please check it", "bad")
             self.pressed.add((self.here, label(thing)))
             kind_ = proof_kind(thing.name or thing.hint) if do == "press" else ""
+            done_at = self.once.get((self.here, label(thing))) if kind_ in ONCE else None
+            if done_at is not None and done_at == (len(self.news), self.yeses):                # a public press is never done twice by itself
+                raise again(f"{(thing.name or thing.hint)[:30]} was pressed already in this task. Pressing it again could do it twice, so it stays. If the goal is reached, say done")
             snap = self.snapshot() if kind_ and (sure or kind_ == "cart" or self.public) else None
             self.gate(); self.gate_quick(); self.acting = True; self.last_act = (do, label(thing)); perform(do, thing, words, self.gate_quick)
+            if kind_ in ONCE: self.once[(self.here, label(thing))] = (len(self.news), self.yeses)
             if snap: self.verify_next = (kind_, (thing.name or thing.hint)[:30], snap)
         elif do == "note":
             if not seen_on(words, self.everything): raise again("that is not written on this page. Note only what you can see")
@@ -1004,6 +1019,47 @@ class Worker:
                 commands.open_app(words)
             else: commands.open_url("https://" + re.sub(r"^https?://", "", words.lower()))
 
+    def record(self, note):
+        """The step that was just done goes into the history, with the screen it was done on."""
+        try: self.trail.add(note, trail.key(*self.seen) if self.seen else "")
+        except Exception: pass
+
+    def report(self):
+        return self.trail.report(self.left)
+
+    def tell_report(self):
+        try:
+            if len(self.trail.rows) >= 2: self.tell("report", self.report())
+        except Exception: pass
+
+    def closed_by_itself(self, page):
+        """The app this job worked in has gone, though nothing here closed it: it crashed. It is opened again once; a second time the job stops."""
+        last, now = self.last_program, page.program
+        if now and now not in ("arvox.exe",): self.last_program = now
+        if not (screen.WIN and last and now != last and self.steps) or re.search(r"\b(close|closed|exit|quit|f4|band)\b", self.steps[-1].lower()) or running(last): return None
+        name = last.rsplit(".", 1)[0]; self.crashes[last] = self.crashes.get(last, 0) + 1
+        if self.crashes[last] > 1: self.end("bad", f"{name.title()} keeps closing by itself. Please check it"); return "over"
+        import commands
+        self.steps.append(f"{name} closed by itself [Arvox opened it again. Look at the window again: steps after the last checked one may not have happened]")
+        self.show("step", f"{name.title()} closed. Opening it again"); self.last_program = last
+        try: commands.open_app(name)
+        except Problem as p: self.end("bad", f"{name.title()} closed by itself and did not open again: {p}"); return "over"
+        self.settle(2.0); return "did"
+
+    def wait_online(self):
+        """No internet: the job waits and goes on by itself when it is back. Esc still stops it. False when the internet is there after all."""
+        if online(): return False
+        self.hold("net", "No internet. I go on when it is back")
+        end, last = time.time() + PATIENCE, 0.0
+        while self.on and time.time() < end:
+            if time.time() - last > 3:
+                last = time.time()
+                if online():
+                    self.steps.append("the internet was gone for a while [look at the window again before the next step]"); self.go(self.single); return True
+            time.sleep(.2)
+        if not self.on: raise Ended
+        return False
+
     def carried(self, words, thing):
         """Text noted on one page or app may be typed into another, only when the user asked to copy or put it somewhere, never into a
         password box, and never a code, a password or a card number."""
@@ -1018,6 +1074,24 @@ class Worker:
         """Inside one action only the stop counts."""
         if self.on and len(self.news) != self.known: raise Problem("the user said something new", "again")
         if not self.on or self.paused(): raise Ended if not self.on else Problem("the user paused it", "again")
+
+
+ONCE = {"send", "post", "delete", "follow", "connect", "like", "cart", "save"}          # presses that reach other people or cannot be taken back
+
+
+def online():
+    """True when the internet answers: a quick connection to two well known addresses."""
+    import socket
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
+        try: socket.create_connection((host, port), 2).close(); return True
+        except OSError: continue
+    return False
+
+
+def running(program):
+    """True when a window of this program is open."""
+    try: return any(screen.program_of(x) == program for x in screen.windows())
+    except Exception: return True                                                   # unknown: never taken for a crash
 
 
 CARRY = r"\b(copy|copied|paste|chipka\w*|daal\w*|dal do|dal de|daalo|likh\w*|write|save|transfer|bhar\w*|fill|le ja\w*|put)\b"

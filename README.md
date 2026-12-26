@@ -226,7 +226,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 49 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 50 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -280,6 +280,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.23.2** | "Heading copy karke Notepad me likho" writes it; The window scrolls at 125% and 150% scale |
 | **0.24.0** | Long tasks are split into steps, not typed; "Pehla link kholo" opens the first search result; English speech is written in English |
 | **0.24.1** | Fixed: a crash that made some commands vanish; "And now open YouTube" works at once, without AI |
+| **0.25.0** | Stopped part way? A card shows what got done; No internet: the task waits and goes on by itself |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -651,6 +652,14 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - "Click on his channel" finds the channel button
 - Takes the site's fix for a misheard name
 - Says so when it was not sure the voice was yours
+
+#### 0.25.0
+- Every step is kept with its time, result and proof
+- Stopped part way? A card shows what got done
+- Send, post or delete is never pressed twice by itself
+- An app that crashes is opened again, once
+- No internet: the task waits and goes on by itself
+- Going on starts from the last checked step
 
 </details>
 

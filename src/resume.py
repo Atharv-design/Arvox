@@ -30,6 +30,8 @@ def save(job, why="running"):
         data = {"goal": job.goal, "said": job.said, "steps": steps, "news": [list(n) for n in job.news][-12:], "answers": job.answers[-8:],
                 "found": list(getattr(job, "found", []))[-10:], "apps": list(getattr(job, "apps", []))[-6:], "why": why, "at": time.time(),
                 "count": len(job.steps), "done_public": public_done(job.steps)}
+        t = getattr(job, "trail", None)
+        if t is not None: data["trail"], data["safe"], data["safe_of"] = t.dump(), t.last_verified(), len(t.rows)
         os.makedirs(vault.HOME, exist_ok=True)
         with lock:
             if why == "running" and not getattr(job, "on", True): return False        # it was stopped meanwhile: the stop's note stays
@@ -86,5 +88,9 @@ def worker(data, ai, tell):
         words = {w for w in auto.clean(name).split() if len(w) > 2}
         if words: job.never.append(words)
         job.steps.append(f"already done before the stop: pressed {name}. Never press it again")
+    if data.get("trail"):
+        job.trail.load(data["trail"])
+        safe, total = data.get("safe", 0), data.get("safe_of", 0)
+        if total > safe: job.steps.append(f"the last {total - safe} step(s) before the stop were not confirmed. Look whether they happened before doing them again")
     job.resumed = True
     return job
