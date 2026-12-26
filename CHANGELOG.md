@@ -1,5 +1,16 @@
 # What's new in Arvox
 
+## 0.36.0
+- Hears a very soft voice (Silero voice detection)
+- Fan, keyboard or clock noise is not taken as speech
+- Says why nothing was heard: muted, too quiet, noise
+- Follows a new default microphone in Windows
+- Opens the mic again when it sends only silence
+- Tells you when a voice was not yours
+- Drops made-up words like "Thank you." from noise
+- Live mode cuts commands at real pauses
+- "Mic test karo" shows the last recording's health
+
 ## 0.35.0
 - Short commands heard on this PC, no internet wait
 - "Save karo", "band karo", "copy karo" start at once

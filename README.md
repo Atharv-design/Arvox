@@ -160,6 +160,7 @@ Hinglish and English. Hinglish is always in English letters.
 | **Knows what comes next** | After "save karo" it already knows if a Save window will open, fills the name and folder, and checks the file really saved. Replacing a file or closing without saving is always your choice |
 | **Any app, no list** | Save, search, fill a box and delete the selected item work in apps Arvox has never seen: it reads what Windows says about the window and the control in front |
 | **Instant commands** | Short commands are heard by Windows on your PC at the same time as the speech provider. When the PC is sure first, it acts at once; the provider's text checks it afterwards |
+| **Always hears** | A small voice detector on your PC (Silero) tells speech from noise, so a soft voice is heard and a fan or keyboard is not sent as speech. When nothing was heard, Arvox says why |
 
 <details>
 <summary><b>What it learns, and what you can ask</b></summary>
@@ -231,7 +232,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 56 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 57 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -292,6 +293,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.33.0** | Knows what comes next: "save karo naam report desktop pe" fills the Save window by itself |
 | **0.34.0** | Works in any app without knowing it: save, search, fill a box, delete the selected item |
 | **0.35.0** | Instant commands: short ones like "save karo" are heard on your PC and done without waiting for the internet |
+| **0.36.0** | Always hears: a soft voice is heard, noise is not taken for speech, and Arvox says why when it heard nothing |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -745,6 +747,17 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - "Speed batao": how fast each stage was
 - Save button found again by name, not a full read
 - Switch in Preferences: Instant commands
+
+#### 0.36.0
+- Hears a very soft voice (Silero voice detection)
+- Fan, keyboard or clock noise is not taken as speech
+- Says why nothing was heard: muted, too quiet, noise
+- Follows a new default microphone in Windows
+- Opens the mic again when it sends only silence
+- Tells you when a voice was not yours
+- Drops made-up words like "Thank you." from noise
+- Live mode cuts commands at real pauses
+- "Mic test karo" shows the last recording's health
 
 </details>
 

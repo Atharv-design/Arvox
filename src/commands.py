@@ -1232,7 +1232,11 @@ def care_step(what, notes, ai=(None, [])):
         raise guide.Show(card="\n".join(lines), title="Internet and AI")
     if act == "mic":
         a = health.audio_check()
+        last = a.get("last") or {}
         text = (f"Microphone in use: {a['default'] or 'unknown'}\n" + (f"Room noise: {a['noise_db']} dB\n" if a.get("noise_db") is not None else "") + a.get("advice", "")
+                + (f"\nHearing speech with: {a['engine']}" if a.get("engine") else "")
+                + (f"\nLast recording: {last.get('seconds')} s" + (", silent parts" if last.get("zero", 0) > .5 else "") + (", too loud in parts" if last.get("clipped", 0) > .05 else "")
+                   + (f", {last['dropped']} blocks lost" if last.get("dropped") else "") if last else "")
                 + ("\n\nMicrophones: " + ", ".join(a["devices"]) if a.get("devices") else ""))
         raise guide.Show(card=text, title="Microphone check")
     if act == "report":

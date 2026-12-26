@@ -16,6 +16,7 @@ from array import array
 from collections import deque
 from operator import mul
 
+import vad
 import who
 from mic import BLOCK, RATE, open_stream
 from rules import bones, romanize
@@ -187,10 +188,13 @@ class Listener:
         self.heard, self.ear, self.stream, self.guest = heard, Ear(mine), None, None
         self.on, self.back, self.wait = True, deque(maxlen=int(BACK * RATE / BLOCK)), deque(maxlen=400)
         self.bell, self.beat, self.calm, self.fast, self.works = threading.Event(), 0, 0, True, False
+        self.on_refused, self.zero_since, self.checked, self.reopened = None, 0.0, 0.0, 0.0
         threading.Thread(target=self.run, daemon=True).start()
 
     def block(self, raw, frames, when, status):
         raw = bytes(raw); self.beat, self.works = time.time(), True
+        if any(raw): self.zero_since = 0.0
+        elif not self.zero_since: self.zero_since = self.beat                   # exactly silent: a muted or lost microphone
         self.back.append(raw)
         guest = self.guest
         if guest: guest.take(raw)
@@ -208,7 +212,11 @@ class Listener:
         """True when the name was said by the user, or when nobody recorded a voice."""
         if not self.owner: return True
         one = who.model.print(who.trimmed(b"".join(list(self.back)[-int(1.5 * RATE / BLOCK):])))
-        return one is None or who.like(one, self.owner) >= .44
+        ok = one is None or who.like(one, self.owner) >= .44
+        if not ok and self.on_refused:
+            try: self.on_refused()                                        # said so, instead of silence
+            except Exception: pass
+        return ok
 
     def give_back(self): self.guest = None; self.wait.clear(); self.calm = -1
 
@@ -217,18 +225,33 @@ class Listener:
     def close(self):
         stream, self.stream = self.stream, None
         try:
-            if stream: stream.stop(); stream.close()
+            if stream: stream.stop(); stream.close(); vad.open_streams[0] = max(0, vad.open_streams[0] - 1)
         except Exception: pass
+
+    def healthy(self):
+        """False when the microphone must be opened again: Windows chose another one, or it has sent only silence for 5 seconds."""
+        now = time.time()
+        if self.guest or now - self.reopened < 30: return True
+        if self.zero_since and now - self.zero_since > 5: return False
+        if now - self.checked > 3:
+            self.checked = now
+            try: return not vad.mic_changed()
+            except Exception: return True
+        return True
 
     def run(self):
         again, piece, quiet = 0, b"", deque(maxlen=5)
         while self.on:
             if not self.stream:
                 if time.time() >= again:
-                    try: self.works, self.beat = False, time.time(); self.stream = open_stream(self.block, self.fast)
+                    try:
+                        self.works, self.beat = False, time.time(); self.stream = open_stream(self.block, self.fast)
+                        if self.stream: vad.open_streams[0] += 1
                     except Exception: self.stream = None
                     again = time.time() + 10
                 if not self.stream: time.sleep(.3); continue
+            if not self.healthy():                                    # another microphone, or a silent one: opened again, the new way
+                self.close(); vad.refresh(); self.reopened, self.zero_since, again = time.time(), 0.0, 0; continue
             if time.time() - self.beat > 3:                          # unplugged, or the PC was asleep
                 self.fast = self.fast and self.works; self.close(); self.guest = None; again = 0 if self.works or not self.fast else again; continue
             self.bell.wait(1); self.bell.clear()

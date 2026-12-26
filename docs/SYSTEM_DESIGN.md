@@ -287,6 +287,22 @@ Accuracy is checked as it runs: every third reuse is a fresh read instead, compa
 
 `vision.py` and `vision/sight.c`. When a window names nothing to Windows, or a spoken name is not among the controls Windows knows, Arvox takes a picture of that window (GDI `BitBlt`), writes it to a temporary file only for Windows' own offline text reader (`Windows.Media.Ocr`, kept open in one hidden PowerShell so only the first reading is slow), and deletes the file at once. The words found, with their places, are used here only: to click what was named (found again in a fresh picture each time, so a changed layout is followed), and to number words and compact shapes (icons and buttons without text, found by edges in sight.c) for "show numbers". They are never given to an AI: the worker's screen reading (`guide.read_page`) has no picture reading in it. Small grey copies of the window (a quarter of its size, in memory only) taken before and after a worker's step show whether the step changed the screen when its words stayed the same (a check mark, a picture, a canvas); a blinking text cursor is too small to count. Where the text reader is missing, Arvox stops trying for ten minutes and goes on as before.
 
+## Hearing reliably
+
+`vad.py` and `voice/vad.c`. The voice engine runs on its own thread, so the microphone's callback only copies the sound and never waits. Silero VAD (MIT, 1.2 MB, the 16 kHz model) is run through the ONNX Runtime that the voice check already uses, from a small C library (`silero.dll`): every 32 ms of sound gets a chance that it is speech, using the model's memory from the step before and the last 64 samples. It costs about 0.1 ms of processor per 32 ms of sound.
+
+It was measured before it was used, on real spoken words and Arvox's commands, mixed with recorded fans, keyboards, rain, clocks, engines and people. A normal voice was heard every time by both. A very soft voice was heard 17% of the time by the old loudness rule and 100% by Silero. Noise alone (fan, keyboard, rain, clock, engine) was taken for speech 8 to 75% of the time by the old rule and never by Silero; a mix of both rules let clock and engine noise in again, so Silero decides alone, and the old rule is used only when the model cannot be loaded.
+
+Silero decides whether anything was said, where the speech begins and ends (the silence around it is cut off), when the speech after "Hey Arvox" has ended, and where live mode cuts one command from the next. The loudness meter on the screen still shows the plain level.
+
+The health monitor counts, for each recording, sound that is exactly zero, clipping, the level, and blocks Windows dropped. When the key was held and nothing was heard, Arvox says why: the microphone sends only silence (muted, or another one is chosen), it is too loud, the voice is very quiet, or there was sound but no voice. When a voice was left out because it was not the user's (only my voice), and when "Hey Arvox" was heard in another voice, a short note says so, at most every two minutes.
+
+Windows' default microphone is read with its own audio interface (IMMDeviceEnumerator). When it changes (a headset plugged in), the sound library is restarted while no microphone is open, so the next recording uses the new one. The "Hey Arvox" listener, whose microphone stays open, checks every 3 seconds and also opens the microphone again after 5 seconds of exact silence.
+
+Words that speech-to-text writes from noise when almost no voice was heard ("Thank you.", "Thanks for watching") are dropped when the voice was shorter than a second (2.5 seconds for the longer ones).
+
+sherpa-onnx and openWakeWord were looked at. sherpa-onnx has no Hindi or Hinglish streaming model of its own; the community ones reported 37 to 47% word errors on Hindi and Hinglish, far worse than Whisper through the provider, and it brings its own ONNX Runtime and 20 to 80 MB models. "Hey Arvox" is already heard on the PC by a model trained on the user's own voice. So only Silero was added.
+
 ## Instant commands
 
 `instant.py`. Three paths: hot (short fixed commands heard on this PC), smart (the rules in `commands.py`, no AI: about 1-2 ms on the build machine for common commands) and AI (long or unusual instructions).

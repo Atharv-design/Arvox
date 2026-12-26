@@ -113,6 +113,16 @@ def providers(cfg):
     return have
 
 
+PHANTOMS = {"thank you", "thanks", "thank you so much", "thanks for watching", "thank you for watching", "please subscribe", "subscribe", "like and subscribe",
+            "subtitles by the amara org community", "you", "bye", "bye bye", "okay", "ok", "so", "hmm", "uh", "um", "music", "applause", "dhanyavaad", "dhanyawad", "shukriya"}
+
+
+def phantom(raw, speech_seconds):
+    """True for the few words speech-to-text writes when it heard almost no voice ("Thank you.", "Thanks for watching")."""
+    t = re.sub(r"[^a-z ]+", " ", romanize(raw or "").lower()); t = " ".join(t.split())
+    return t in PHANTOMS and speech_seconds < (2.5 if "watching" in t or "subscribe" in t or "amara" in t else 1.0)
+
+
 def log_error(info):
     """Error details only. Speech, text and keys are never written here, and names, numbers and keys are taken out (health.redact)."""
     try:
@@ -1679,6 +1689,7 @@ class Arvox:
         if on:
             try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)), self.voice, self.called if self.cfg["only_me"] else None)
             except OSError: log_error(sys.exc_info())
+            if getattr(self, "ears", None): self.ears.on_refused = lambda: self.tell_once("wake-voice", "I heard \u201cHey Arvox\u201d, but not in your voice")
         self.put(hey=on)
         if self.window: self.window.refresh()
 
@@ -2280,6 +2291,13 @@ class Arvox:
         self.turn += 1; self.hands = False; self.certain = True; self.spot = screen.Spot(); self.spot.hands = True; self.show("work"); self.heard = text
         threading.Thread(target=self.think, args=(dict(self.cfg), front_window(), b"", time.time(), job), daemon=True).start()
 
+    def tell_once(self, kind, text, every=120):
+        """A short note, at most once every so many seconds for the same kind, so the person knows why nothing happened."""
+        told = getattr(self, "told_kinds", {})
+        if time.time() - told.get(kind, 0) < every: return
+        told[kind] = time.time(); self.told_kinds = told
+        self.events.put(("call", lambda: QTimer.singleShot(150, lambda: self.state == "idle" and self.show("label", text, 4))))
+
     def heard_nothing(self):
         """The user said nothing after all, so the work goes on."""
         if self.job and self.job.why == "listen": self.job.go(self.job.single)
@@ -2400,10 +2418,16 @@ class Arvox:
             if not keep: return
             if self.rec.refused:
                 self.refusals += 1; self.note_speed(voice=max(0, self.rec.guard.best), let_in=0)
-                if self.hands: self.events.put(("quiet", None)); return
+                if self.hands: self.events.put(("quiet", None)); self.tell_once("voice", "That did not sound like your voice, so I left it"); return
                 raise Problem("Not your voice?  Record it again in Preferences" if self.refusals % 3 == 0 else "That is not your voice", "voice")
             self.refusals = 0
-            if not spoke: self.events.put(("quiet", None)); return
+            if not spoke:
+                self.events.put(("quiet", None))
+                why = self.rec.why
+                if why and not self.hands and time.time() - self.held_at > .7: self.tell_once("why:" + why[:20], why, 20)     # held the key and said something: say why nothing was heard
+                return
+            e = self.rec.engine
+            self.speech_seconds = e.speech * .032 if e and e.ok else len(pcm) / 32000
             job = self.early
             if job and self.rec.heard <= job.heard + 1: job.wanted = True; job.done.wait()
             else: job = None
@@ -2429,6 +2453,8 @@ class Arvox:
             if stopped(): return
             if hands_free and raw is not None: self.certain = True
             if not re.search(r"\w", raw or ""): self.events.put(("quiet", None)); return
+            if who != "local" and phantom(raw, getattr(self, "speech_seconds", 9)):           # words speech-to-text makes up from noise
+                self.events.put(("quiet", None)); self.tell_once("phantom", "I did not catch that. Say it again", 30); return
             if self.job_word(raw): return
             self.events.put(("heard", romanize(raw)))
             t = time.time(); typed = bool(job and job.typed); later = self.job if self.job and self.brief else None

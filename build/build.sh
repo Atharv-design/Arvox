@@ -24,7 +24,8 @@ if [ ! -f work/ort/lib/onnxruntime.dll ]; then
   mkdir -p work/ort/lib; python3 -c "import zipfile; z = zipfile.ZipFile('work/ort.zip'); open('work/ort/lib/onnxruntime.dll', 'wb').write(z.read('onnxruntime-win-x64-1.20.1/lib/onnxruntime.dll'))"
 fi
 x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -shared -static -D_Frees_ptr_opt_= -Iwork/ort ../src/voice/who.c -o work/stage/app/voiceprint.dll
-cp work/ort/lib/onnxruntime.dll ../src/voice/who.onnx work/stage/app/
+x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -shared -static -D_Frees_ptr_opt_= -Iwork/ort ../src/voice/vad.c -o work/stage/app/silero.dll
+cp work/ort/lib/onnxruntime.dll ../src/voice/who.onnx ../src/voice/vad.onnx work/stage/app/
 cp work/ort/LICENSE work/stage/licenses/ONNXRuntime-MIT.txt
 cp work/ort/ThirdPartyNotices.txt work/stage/licenses/ONNXRuntime-notices.txt
 makensis -V2 "-DVERSION=$VERSION" arvox.nsi

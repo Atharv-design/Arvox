@@ -171,7 +171,14 @@ def audio_check(seconds=1.5):
     except Exception as e:
         out["advice"] = "No microphone could be opened. In Windows Settings, open Privacy, then Microphone, and allow desktop apps"
         return out
-    out.update(level(data)); return out
+    out.update(level(data))
+    try:
+        import vad
+        out["engine"] = "Silero voice detection" if vad.load() else "loudness only (voice model not found)"
+        if vad.last_health: out["last"] = dict(vad.last_health)
+        if vad.mic_changed(): out["advice"] += ". Windows has a new default microphone; Arvox switches to it after this"
+    except Exception: pass
+    return out
 
 
 def level(samples):
