@@ -22,6 +22,13 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE_DIR = os.path.join(os.path.dirname(HERE), "engine")
+PYTHON = os.path.join(os.path.dirname(HERE), "runtime", "python.exe")
+
+
+def python():
+    """The real python.exe for the engine. Inside Arvox, sys.executable is Arvox.exe (it runs Python in its own process),
+    and starting that again only finds Arvox already running and quits, so the engine would end without a word."""
+    return PYTHON if os.path.isfile(PYTHON) else sys.executable
 DATA = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "Arvox", "engine")
 NOWHERE = "http://127.0.0.1:9"                                       # a port nothing listens on
 BOOT = ("import os, sys; sys.path[:0] = [os.environ['ARVOX_ENGINE_DIR']]; "
@@ -158,12 +165,14 @@ class Engine:
                        DO_NOT_TRACK="1", HF_HUB_DISABLE_TELEMETRY="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
             self.log = open(os.path.join(DATA, "engine.log"), "ab")
             flags = 0x08000000 if os.name == "nt" else 0                  # CREATE_NO_WINDOW
-            self.proc = subprocess.Popen([sys.executable, "-I", "-c", BOOT], env=env, cwd=DATA, stdout=self.log, stderr=subprocess.STDOUT,
+            self.proc = subprocess.Popen([python(), "-I", "-c", BOOT], env=env, cwd=DATA, stdout=self.log, stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL, creationflags=flags)
             self.started = time.time(); self.tie()
         end = time.time() + wait
         while time.time() < end:
-            if not self.running(): raise Problem("The agent engine stopped while starting. See the diagnostic report")
+            if not self.running():
+                code = self.proc.poll() if self.proc else None
+                raise Problem(f"The agent engine stopped while starting (code {code}). The last lines are in {os.path.join(DATA, 'engine.log')}")
             try:
                 if self.get("/health", timeout=2) is not None: return self.base()
             except Exception: pass

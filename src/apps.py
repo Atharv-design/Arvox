@@ -20,7 +20,7 @@ CATALOG = {
     "Internshala": (JOBS, "Internships and fresher jobs", "https://internshala.com", "https://internshala.com/login/user", "internshala"),
     "Foundit":    (JOBS, "Jobs (earlier Monster India)", "https://www.foundit.in", "https://www.foundit.in/rio/login", "https://www.foundit.in/srp/results?query={q}&locations={l}"),
     "Glassdoor":  (JOBS, "Jobs with company reviews and salaries", "https://www.glassdoor.co.in", "https://www.glassdoor.co.in/profile/login_input.htm", "https://www.glassdoor.co.in/Job/jobs.htm?sc.keyword={q}&locKeyword={l}"),
-    "Google Jobs": (JOBS, "Jobs from all sites in one search", "https://www.google.com", "https://accounts.google.com", "https://www.google.com/search?q={ql}&ibp=htl;jobs"),
+    "Google Jobs": (JOBS, "Jobs from all sites in one search", "https://www.google.com", "", "https://www.google.com/search?q={ql}&ibp=htl;jobs"),
     "Wellfound":  (JOBS, "Startup jobs", "https://wellfound.com/jobs", "https://wellfound.com/login", ""),
     "Instahyre":  (JOBS, "Tech jobs", "https://www.instahyre.com", "https://www.instahyre.com/login/", ""),
     "Cutshort":   (JOBS, "Tech and startup jobs", "https://cutshort.io/jobs", "https://cutshort.io/login", ""),
@@ -35,16 +35,16 @@ CATALOG = {
     "Instagram":  (WEB, "Photos, reels and messages", "https://www.instagram.com", "https://www.instagram.com/accounts/login/", ""),
     "Facebook":   (WEB, "Posts and messages", "https://www.facebook.com", "https://www.facebook.com/login", ""),
     "X":          (WEB, "Posts (Twitter)", "https://x.com", "https://x.com/i/flow/login", ""),
-    "YouTube":    (WEB, "Videos", "https://www.youtube.com", "https://accounts.google.com", ""),
-    "Gmail web":  (WEB, "Email in the browser", "https://mail.google.com", "https://accounts.google.com", ""),
-    "Outlook web": (WEB, "Email in the browser", "https://outlook.live.com", "https://login.live.com", ""),
+    "YouTube":    (WEB, "Videos", "https://www.youtube.com", "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/", ""),
+    "Gmail web":  (WEB, "Email in the browser", "https://mail.google.com", "https://accounts.google.com/ServiceLogin?service=mail&continue=https://mail.google.com/mail/", ""),
+    "Outlook web": (WEB, "Email in the browser", "https://outlook.live.com", "https://outlook.live.com/owa/?nlp=1", ""),
     "Discord":    (WEB, "Servers and chats", "https://discord.com/app", "https://discord.com/login", ""),
     "ChatGPT":    (WEB, "AI chat", "https://chatgpt.com", "https://chatgpt.com/auth/login", ""),
     "Canva":      (WEB, "Designs and posters", "https://www.canva.com", "https://www.canva.com/login", ""),
     "Figma":      (WEB, "UI design", "https://www.figma.com", "https://www.figma.com/login", ""),
     "Trello":     (WEB, "Boards and tasks", "https://trello.com", "https://trello.com/login", ""),
     "Zoom":       (WEB, "Meetings", "https://zoom.us", "https://zoom.us/signin", ""),
-    "Google Meet": (WEB, "Meetings", "https://meet.google.com", "https://accounts.google.com", ""),
+    "Google Meet": (WEB, "Meetings", "https://meet.google.com", "https://accounts.google.com/ServiceLogin?continue=https://meet.google.com/", ""),
     "Amazon":     (WEB, "Shopping", "https://www.amazon.in", "https://www.amazon.in/ap/signin", ""),
     "Flipkart":   (WEB, "Shopping", "https://www.flipkart.com", "https://www.flipkart.com/account/login", ""),
     "Swiggy":     (WEB, "Food delivery", "https://www.swiggy.com", "https://www.swiggy.com", ""),
@@ -52,7 +52,7 @@ CATALOG = {
     "Spotify web": (WEB, "Music", "https://open.spotify.com", "https://accounts.spotify.com/login", ""),
     "Netflix":    (WEB, "Films and shows", "https://www.netflix.com", "https://www.netflix.com/login", ""),
     # the agents' data apps: connected by the agent engine on the Data sources page (its own names for them)
-    "Gmail":      (DATA, "Agents read and sort your email", "gmail", "", ""),
+    "Gmail":      (DATA, "Agents read and sort your email", "gmail_imap", "", ""),
     "Google Calendar": (DATA, "Agents see your events", "gcalendar", "", ""),
     "Google Drive": (DATA, "Agents search your files", "gdrive", "", ""),
     "Google Contacts": (DATA, "Agents know your contacts", "gcontacts", "", ""),
@@ -64,6 +64,7 @@ CATALOG = {
     "Dropbox":    (DATA, "Agents search your files", "dropbox", "", ""),
     "WhatsApp":   (DATA, "Agents read your chats", "whatsapp", "", ""),
     "Spotify":    (DATA, "Agents see what you listen to", "spotify", "", ""),
+    "Weather":    (DATA, "Agents know the weather", "weather", "", ""),
     "Obsidian":   (DATA, "Agents search your notes", "obsidian", "", ""),
     "Strava":     (DATA, "Agents see your workouts", "strava", "", ""),
 }
@@ -122,3 +123,55 @@ def job_wish(t):
     if re.search(r"\binternships?\b", t) and "intern" not in what: what = (what + " internship").strip()
     names = list(FIRST) if every else [name]
     return [("url", job_url(n, what, where), 0) for n in names]
+
+
+# How each agent data app connects, in one step from its Connect button: (way, page that opens to help, what to ask)
+#   password: the email and an app password (no Google or Microsoft app registration needed)
+#   token:    a token the person creates on the page that opens
+#   oauth:    the browser asks the person to allow access (needs the provider's client ID once; Google's covers all its apps)
+#   folder:   a folder on this PC
+GOOGLE_SETUP = "https://console.cloud.google.com/apis/credentials"
+CONNECT = {
+    "Gmail": ("password", "https://myaccount.google.com/apppasswords", "Gmail address"),
+    "Outlook": ("password", "https://account.microsoft.com/security", "Outlook email address"),
+    "GitHub": ("token", "https://github.com/settings/tokens/new?description=Arvox%20agents&scopes=notifications", "GitHub token"),
+    "Notion": ("token", "https://www.notion.so/profile/integrations", "Notion integration secret"),
+    "Slack": ("token", "https://api.slack.com/apps", "Slack user token (starts with xoxp-)"),
+    "Weather": ("token", "https://home.openweathermap.org/api_keys", "OpenWeather API key"),
+    "Strava": ("oauth", "https://www.strava.com/settings/api", ""),
+    "Spotify": ("oauth", "https://developer.spotify.com/dashboard", ""),
+    "Dropbox": ("oauth", "https://www.dropbox.com/developers/apps", ""),
+    "Google Calendar": ("oauth", GOOGLE_SETUP, ""), "Google Drive": ("oauth", GOOGLE_SETUP, ""),
+    "Google Contacts": ("oauth", GOOGLE_SETUP, ""), "Google Tasks": ("oauth", GOOGLE_SETUP, ""),
+    "WhatsApp": ("folder", "", "the folder with your exported WhatsApp chats"),
+    "Obsidian": ("folder", "", "your Obsidian vault"),
+}
+
+# Websites: Arvox knows a sign-in happened when the browser showed the site's sign-in page and then the site without it.
+# It reads only window titles (as Windows shows them), never pages, passwords or cookies.
+TITLE = {"Google Jobs": "google", "Gmail web": "gmail", "Outlook web": "outlook", "Telegram Web": "telegram", "WhatsApp Web": "whatsapp",
+         "Spotify web": "spotify", "Google Meet": "meet", "X": r"(?:/ x\b|\bx\b)"}
+LOGIN_WORDS = r"\b(log[ -]?in|sign[ -]?in|sign[ -]?up|register|create (?:an )?account|verify|verification|otp|password|two-step|2-step|authenticat\w*|accounts?|auth)\b"
+SHARED_LOGIN = {"accounts.google.com": r"google accounts|sign in . google", "login.live.com": r"microsoft account|sign in to your account"}
+NO_TITLE_CHANGE = {"WhatsApp Web", "Telegram Web", "Swiggy", "Zomato", "Apna", "TimesJobs"}          # their titles look the same before and after
+
+
+def site_word(name):
+    return TITLE.get(name) or re.escape(name.lower().split()[0])
+
+
+def is_address(title): return " " not in title.split(" - ")[0].strip() and ("/" in title or "." in title.split(" - ")[0])
+
+
+def sign_in_seen(name, new_titles, saw_login=False):
+    """(saw_login, signed_in) from browser window titles that came up after Connect was pressed. Signed in: the site showed
+    up without a sign-in page, either after its sign-in page or straight away (when the person was already signed in)."""
+    word = site_word(name); login = shared = False
+    host = CATALOG[name][3].split("/")[2] if CATALOG[name][3].count("/") >= 2 else ""
+    for t in (x.lower() for x in new_titles):
+        if is_address(t): continue                                         # a page still loading shows its address
+        if SHARED_LOGIN.get(host) and re.search(SHARED_LOGIN[host], t): login = True; continue
+        if not re.search(word, t): continue
+        if re.search(LOGIN_WORDS, t): login = True
+        else: return saw_login or login, True
+    return saw_login or login, False

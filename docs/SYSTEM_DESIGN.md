@@ -425,3 +425,14 @@ apps (Gmail, Calendar, Slack and the rest) are connected by the agent engine on 
 
 The voice menu next to the logo and the one in Accessibility set the same `a11y_voice`, used for talking back and for
 reading aloud; picking in the header says one short line in the new voice.
+
+Every app has one Connect button. A website opens its sign-in page in the person's browser; Arvox then looks only at the
+browser windows' titles (what the taskbar shows) and marks the site connected when a new title of that site appears
+that is not a sign-in page (an address still loading does not count). Sites whose titles look the same before and after
+signing in (WhatsApp Web, for one) are opened but never marked. Agent data apps connect through the engine the way
+each needs: an app password (Gmail, Outlook, over IMAP), a token (GitHub, Notion, Slack, OpenWeather), a folder
+(WhatsApp export, Obsidian), or the browser's allow-access page (Google, Spotify, Strava, Dropbox), which needs the
+provider's client ID once; one Google client covers Calendar, Drive, Contacts and Tasks.
+
+The engine is started with the runtime's own python.exe: inside Arvox, sys.executable is Arvox.exe, which runs Python in
+its own process, so starting it again would only find Arvox already running and quit.

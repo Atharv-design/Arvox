@@ -1,5 +1,14 @@
 # What's new in Arvox
 
+## 0.37.1
+- Agents start again: the engine runs with its own Python
+- Apps: one Connect button for every app
+- Websites connect once Arvox sees you signed in
+- Gmail and Outlook connect with an app password
+- GitHub, Notion, Slack: paste a token, that is all
+- Google apps: allow access once in your browser
+- WhatsApp chats and Obsidian notes: pick the folder
+
 ## 0.37.0
 - Agents: chat, research, briefings, scheduled helpers
 - Sidebar: Chat, Agents, Providers, Apps and more
