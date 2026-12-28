@@ -21,12 +21,16 @@ jobs:
           git fetch -q --depth 1 origin "$ENGINE_COMMIT"
           git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$ENGINE_COMMIT"
-      - name: Arvox names inside (the module and its messages)
+      - name: Arvox names inside (crates, module, paths and messages)
         shell: bash
         run: |
+          set -euo pipefail
           cd engine/rust
-          sed -i 's/openjarvis_rust/arvox_engine_rust/g' crates/openjarvis-python/Cargo.toml crates/openjarvis-python/src/*.rs
-          find crates -name "*.rs" -exec sed -i 's/OpenJarvis/Arvox/g' {} +
+          for d in crates/openjarvis-*; do mv "$d" "crates/arvox-engine-${d#crates/openjarvis-}"; done
+          grep -rlI -e openjarvis -e OpenJarvis -e Jarvis -e jarvis -e JARVIS . | while read -r f; do
+            sed -i 's/openjarvis_/arvox_engine_/g; s/openjarvis-/arvox-engine-/g; s/OpenJarvis/Arvox/g; s/openjarvis/arvox_engine/g; s/JARVIS/ARVOX/g; s/Jarvis/Arvox/g; s/jarvis/arvox/g' "$f"
+          done
+          ! grep -rIil jarvis .
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -36,18 +40,26 @@ jobs:
           cd engine/rust
           rustup show active-toolchain || rustup toolchain install
           python -m pip install -q "maturin>=1.12.6,<2"
-          python -m maturin build --release -i python -m crates/openjarvis-python/Cargo.toml -o ../../dist
+          python -m maturin build --release -i python -m crates/arvox-engine-python/Cargo.toml -o ../../dist
       - name: It must load in Python 3.12
         shell: bash
         run: |
           python -m pip install -q dist/*.whl
           python -c "import arvox_engine_rust; print('loads:', arvox_engine_rust.__name__)"
+          python - <<'PY'
+          import glob, zipfile
+          for w in glob.glob("dist/*.whl"):
+              for n in zipfile.ZipFile(w).namelist():
+                  data = zipfile.ZipFile(w).read(n)
+                  assert b"jarvis" not in data.lower(), n
+          print("no other names inside")
+          PY
       - name: Put it in a pre-release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="engine-ext-${ENGINE_COMMIT:0:12}-r2"
+          TAG="engine-ext-${ENGINE_COMMIT:0:12}-r3"
           cd dist
           sha256sum *.whl > SHA256SUMS.txt
           cat SHA256SUMS.txt
