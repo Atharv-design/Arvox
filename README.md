@@ -236,7 +236,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 60 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 61 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -298,6 +298,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.34.0** | Works in any app without knowing it: save, search, fill a box, delete the selected item |
 | **0.35.0** | Instant commands: short ones like "save karo" are heard on your PC and done without waiting for the internet |
 | **0.36.0** | Always hears: a soft voice is heard, noise is not taken for speech, and Arvox says why when it heard nothing |
+| **0.37.3** | A simpler Providers page with search and filters |
 | **0.37.2** | Commands run even with the cursor in a chat box, and many more everyday ways to say them |
 | **0.37.1** | Agents start again on every PC, and every app connects with one Connect button |
 | **0.37.0** | Agents built in, a Providers page with 23 AI providers, an Apps page with job search, and Arvox talks back with replies made for the moment |

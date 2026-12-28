@@ -1,5 +1,11 @@
 # What's new in Arvox
 
+## 0.37.3
+- Providers page: the one in use and its model on top
+- Search providers, and filter: All, Connected, On this PC
+- Ready providers first, then the ones to connect
+- Searching Apps or Providers no longer closes the page
+
 ## 0.37.2
 - In a chat box, commands now run instead of being typed
 - "YouTube hatao", "nikal do", "kill", "shut" close apps

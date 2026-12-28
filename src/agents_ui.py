@@ -106,7 +106,8 @@ class Pages:
     def clear(self, box):
         while box.count():
             it = box.takeAt(0)
-            if it.widget(): it.widget().hide(); it.widget().setParent(None); it.widget().deleteLater()          # gone now, not after the next paint
+            w = it.widget()
+            if w: w.hide(); w.setParent(None); w.deleteLater()                  # gone now, not after the next paint
             elif it.layout(): self.clear(it.layout())
 
     def build(self):
@@ -227,33 +228,88 @@ class Pages:
 
     # ------------------------------------------------------------ Providers
     def providers_page(self):
-        p, col = self.page()
-        c = self.card("AI providers", "Add a key to connect a provider. Keys stay in Windows' own vault on this PC. The agents use the one you pick; Arvox's voice uses the one on the first page.")
-        self.prov_rows = QVBoxLayout(); self.prov_rows.setSpacing(4); c.box.addLayout(self.prov_rows); col.addWidget(c)
-        c = self.card("Model for agents"); self.model_pick = self.k.Combo(); self.model_pick.currentTextChanged.connect(self.model_changed)
-        c.box.addWidget(self.model_pick); self.model_note = self.k.label("", 12, 400, self.k.SOFT, True); c.box.addWidget(self.model_note); col.addWidget(c)
+        k = self.k; p, col = self.page()
+        c = self.card("Active for agents", "Arvox uses your connected provider below. Keys stay safe in Windows' vault on this PC.")
+        self.active_lbl = k.label("", 13, 700, k.CORAL, True); c.box.addWidget(self.active_lbl)
+        row = QHBoxLayout(); row.setSpacing(6)
+        row.addWidget(k.label("Model", 13, 600))
+        self.model_pick = k.Combo(); self.model_pick.currentTextChanged.connect(self.model_changed)
+        row.addWidget(self.model_pick, 1)
+        c.box.addLayout(row)
+        self.model_note = k.label("", 12, 400, k.SOFT, True); c.box.addWidget(self.model_note)
+        col.addWidget(c)
+
+        c = self.card("Add or switch provider")
+        self.prov_search = self.field("Search provider (e.g. Groq, OpenAI, Ollama)")
+        self.prov_search.setAccessibleName("Search AI providers")
+        self.prov_search.textChanged.connect(lambda: self.fill_providers(refit=False))
+        c.box.addWidget(self.prov_search)
+        frow = QHBoxLayout(); frow.setSpacing(6)
+        self.prov_filter = "all"; self.prov_filter_btns = {}
+        for fid, label in (("all", "All"), ("connected", "Connected"), ("local", "On this PC")):
+            b = k.button(label, "soft" if fid == "all" else "link", lambda f=fid: self.set_prov_filter(f))
+            self.prov_filter_btns[fid] = b; frow.addWidget(b)
+        frow.addStretch(); c.box.addLayout(frow)
+        self.prov_rows = QVBoxLayout(); self.prov_rows.setSpacing(6); c.box.addLayout(self.prov_rows)
+        col.addWidget(c)
         self.models_of = {}; return p
 
-    def fill_providers(self):
+    def set_prov_filter(self, fid):
+        self.prov_filter = fid
+        for k_id, b in self.prov_filter_btns.items():
+            b.setObjectName("soft" if k_id == fid else "link")
+            b.style().unpolish(b); b.style().polish(b)
+        self.fill_providers()
+
+    def fill_providers(self, refit=True):
         k = self.k; self.clear(self.prov_rows); cfg = self.app.cfg; mine = cfg.get("agent_provider") or ""
+        q = self.prov_search.text().strip().lower() if hasattr(self, "prov_search") else ""
+        flt = getattr(self, "prov_filter", "all")
+        self.active_lbl.setText(f"Using: {mine}" if mine else "Using: same provider as the first page")
         self.state(f"Agents use: {mine or 'the provider on the first page'}", True if mine else None)
+
+        ready_list, other_list = [], []
         for name in agents.NAMES:
             url, keys, kind = agents.INFO[name]
             has = bool(k.get_key(name)); ready = has or not agents.needs_key(name)
-            row = QHBoxLayout(); row.setSpacing(4)
-            tag = {"local": "on this PC", "arvox": "also on first page"}.get(kind, "")
-            row.addWidget(k.label(name + (f"  \u00b7  {tag}" if tag else ""), 13, 800 if name == mine else 600 if has else 400, k.CORAL if name == mine else k.INK if ready else k.SOFT), 1)
-            if agents.needs_key(name):
-                row.addWidget(k.button("Change key" if has else "Add key", "link", lambda n=name: self.add_key(n)))
-                if has and kind != "arvox": row.addWidget(k.button("Remove", "link", lambda n=name: self.remove_key(n)))
-                if keys and not has: row.addWidget(k.button("Get a key", "link", lambda u=keys: webbrowser.open(u)))
-            elif keys and kind == "local": row.addWidget(k.button("Get it", "link", lambda u=keys: webbrowser.open(u)))
-            if ready:
-                row.addWidget(k.button("Test", "link", lambda n=name: self.test(n)))
-                if name != mine: row.addWidget(k.button("Use for agents", "link", lambda n=name: self.use(n)))
-            self.prov_rows.addLayout(row)
+            if flt == "connected" and not ready: continue
+            if flt == "local" and kind != "local": continue
+            if q and q not in name.lower(): continue
+            (ready_list if ready else other_list).append((name, url, keys, kind, has, ready))
+
+        if not ready_list and not other_list:
+            self.prov_rows.addWidget(k.label("No matching providers found.", 13, 400, k.SOFT))
+        else:
+            if ready_list:
+                self.prov_rows.addWidget(k.label(f"Ready ({len(ready_list)})", 12, 700, k.GOOD))
+                for item in ready_list: self._add_prov_row(*item, mine)
+            if other_list:
+                if ready_list: self.prov_rows.addSpacing(4)
+                self.prov_rows.addWidget(k.label(f"Connect a provider ({len(other_list)})", 12, 700, k.SOFT))
+                for item in other_list: self._add_prov_row(*item, mine)
+
         self.fill_models(mine)
-        QTimer.singleShot(0, self.w.fit)
+        if refit: QTimer.singleShot(0, self.w.fit)
+
+    def _add_prov_row(self, name, url, keys, kind, has, ready, mine):
+        k = self.k; is_mine = (name == mine)
+        row = QHBoxLayout(); row.setSpacing(6)
+        tag = "active" if is_mine else ("on this PC" if kind == "local" else ("connected" if ready else ""))
+        title = name + (f"  \u00b7  {tag}" if tag else "")
+        row.addWidget(k.label(title, 13, 800 if is_mine else 600 if ready else 400, k.CORAL if is_mine else k.INK if ready else k.SOFT), 1)
+        if ready:
+            if not is_mine: row.addWidget(k.button("Use", "soft", lambda n=name: self.use(n)))
+            row.addWidget(k.button("Test", "link", lambda n=name: self.test(n)))
+            if agents.needs_key(name):
+                row.addWidget(k.button("Key", "link", lambda n=name: self.add_key(n)))
+                if has and kind != "arvox": row.addWidget(k.button("Remove", "link", lambda n=name: self.remove_key(n)))
+        else:
+            if agents.needs_key(name):
+                row.addWidget(k.button("Add key", "soft", lambda n=name: self.add_key(n)))
+                if keys: row.addWidget(k.button("Get key", "link", lambda u=keys: webbrowser.open(u)))
+            elif keys and kind == "local":
+                row.addWidget(k.button("Download", "link", lambda u=keys: webbrowser.open(u)))
+        self.prov_rows.addLayout(row)
 
     def add_key(self, name):
         key, ok = QInputDialog.getText(self.w, f"Connect {name}", f"Paste your {name} API key. It is hidden, and kept in Windows' vault on this PC.", QLineEdit.Password)
@@ -296,7 +352,7 @@ class Pages:
         self.model_pick.blockSignals(True); self.model_pick.clear()
         if name and (ids or now): self.model_pick.addItems(ids or [now]); self.model_pick.setCurrentText(now or ids[0])
         self.model_pick.setEnabled(bool(name)); self.model_pick.blockSignals(False)
-        self.model_note.setText(f"From {name}. Press Test to list its models." if name and not ids else f"{len(ids)} models from {name}." if name else "Pick a provider above with Use for agents.")
+        self.model_note.setText(f"From {name}. Press Test to list its models." if name and not ids else f"{len(ids)} model{'' if len(ids) == 1 else 's'} from {name}." if name else "Pick a provider above with Use for agents.")
 
     def model_changed(self, model):
         name = self.app.cfg.get("agent_provider") or ""
