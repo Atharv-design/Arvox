@@ -436,3 +436,26 @@ provider's client ID once; one Google client covers Calendar, Drive, Contacts an
 
 The engine is started with the runtime's own python.exe: inside Arvox, sys.executable is Arvox.exe, which runs Python in
 its own process, so starting it again would only find Arvox already running and quit.
+
+## Authorization
+
+Every app connects through one Authorize window (`auth_ui.py`): a request with the app, its permissions and what Arvox
+never does (Allow Access, Deny Access); then the real connection for that app; then a check. The method depends on the
+app, as not every app offers OAuth:
+
+| Method | Apps | Connected when |
+|---|---|---|
+| Website sign-in | job portals, websites | the browser showed the site's signed-in page (window titles only) |
+| App password | Gmail, Outlook (IMAP) | the agent engine reports it connected after the step |
+| Token | GitHub, Notion, Slack, OpenWeather | the same |
+| Folder | WhatsApp export, Obsidian | the same |
+| OAuth | Google apps, Spotify, Strava, Dropbox | the browser came back through the relay without an error and the engine reports it connected |
+
+The relay records how each OAuth callback ended (the app's own error, such as access denied, or the engine's), so a
+refusal shows its real reason. Nothing is shown as Authorized without a passing check; a failure shows the error and
+Retry. `auth.py` keeps one record per app (method, permissions, when allowed, when and how checked, last error),
+sealed with DPAPI and holding no secret. Connected apps (on the Apps page) shows them with Details, Check and Revoke;
+revoking a data app disconnects it in the engine and checks that it is gone.
+
+Arvox's own notes about the engine (starts, stops and why) go to `arvox-notes.log` beside `engine.log`: on Windows the
+engine writes `engine.log` from where it was, over lines added by anyone else.

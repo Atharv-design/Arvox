@@ -163,7 +163,7 @@ Hinglish and English. Hinglish is always in English letters.
 | **Always hears** | A small voice detector on your PC (Silero) tells speech from noise, so a soft voice is heard and a fan or keyboard is not sent as speech. When nothing was heard, Arvox says why |
 | **Agents** | A built-in agent engine: chat with agents that use tools and memory, deep research with sources, a morning briefing, helpers that run on a schedule, data sources and channels. Pick any of 23 AI providers for them on the Providers page |
 | **Talks back** | Turn it on in Preferences: each command gets a short spoken reply made by your AI for that moment, in the name and manner you choose. "YouTube pe sad song lagao" can get "Arey Atharv, kya hua?" while the song starts |
-| **Apps** | One page for job portals (Naukri, LinkedIn, Indeed, Internshala and more), everyday websites and the apps your agents read, each with one Connect button. Websites open their sign-in page in your browser and show connected once you are in; Arvox never sees your password and never applies or sends without asking. Say "Naukri pe python developer jobs dhoondo Mumbai me" and the search opens |
+| **Apps** | One page for job portals (Naukri, LinkedIn, Indeed, Internshala and more), everyday websites and the apps your agents read. Connect shows what Arvox asks for, with Allow Access and Deny Access; Arvox then connects the way that app works (website sign-in, app password, token, folder or the app's own allow-access page) and says Authorized only after checking the connection. Connected apps shows each one, with Check and Revoke. Arvox never sees your website passwords and never applies or sends without asking. Say "Naukri pe python developer jobs dhoondo Mumbai me" and the search opens |
 | **Choose the voice** | Pick Arvox's voice right next to the logo |
 
 <details>
@@ -236,7 +236,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 62 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 63 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -298,6 +298,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.34.0** | Works in any app without knowing it: save, search, fill a box, delete the selected item |
 | **0.35.0** | Instant commands: short ones like "save karo" are heard on your PC and done without waiting for the internet |
 | **0.36.0** | Always hears: a soft voice is heard, noise is not taken for speech, and Arvox says why when it heard nothing |
+| **0.37.5** | One Authorize window for every app, connections checked for real, and a Connected apps list to manage them |
 | **0.37.4** | An Authorize screen for every app, and agents that start again by themselves |
 | **0.37.3** | A simpler Providers page with search and filters |
 | **0.37.2** | Commands run even with the cursor in a chat box, and many more everyday ways to say them |

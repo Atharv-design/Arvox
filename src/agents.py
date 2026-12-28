@@ -143,10 +143,11 @@ class Engine:
         self.lock = threading.Lock(); self.started = 0.0; self.log = None; self.args = None
 
     def note(self, text):
-        """A line from Arvox itself in engine.log, so the log tells why the engine stopped or started again."""
+        """A line from Arvox itself in arvox-notes.log, so it is known why the engine stopped or started again."""
         try:
             os.makedirs(DATA, exist_ok=True)
-            with open(os.path.join(DATA, "engine.log"), "a", encoding="utf-8") as f: f.write(time.strftime("[Arvox %Y-%m-%d %H:%M:%S] ") + text + "\n")
+            # its own file: on Windows the engine keeps writing engine.log from where it was, over any line added beside it
+            with open(os.path.join(DATA, "arvox-notes.log"), "a", encoding="utf-8") as f: f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + text + "\n")
         except OSError: pass
 
     # ------------------------------------------------------------ start and stop
@@ -283,12 +284,16 @@ class Relay:
     the engine's token. This small relay on 127.0.0.1 passes only those two sign-in addresses on, with the token added."""
     PATHS = __import__("re").compile(r"^/v1/connectors/[A-Za-z0-9_\-]+/oauth/(start|callback)(\?.*)?$")
 
-    def __init__(self, eng): self.eng, self.server, self.port = eng, None, 0
+    def __init__(self, eng): self.eng, self.server, self.port, self.results = eng, None, 0, {}
+
+    def outcome(self, connector_id):
+        """How the browser came back for this data source: None while waiting, else (ok, message)."""
+        return self.results.get(connector_id)
 
     def start(self):
         if self.server: return self.port
         import http.server
-        eng, paths = self.eng, self.PATHS
+        eng, paths, relay_self = self.eng, self.PATHS, self
 
         class Pass(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a): pass
@@ -299,6 +304,16 @@ class Relay:
                 opener = urllib.request.build_opener(NoRedirect)
                 try: r = opener.open(req, timeout=60); code, headers, body = r.status, r.headers, r.read()
                 except urllib.error.HTTPError as e: code, headers, body = e.code, e.headers, e.read()
+                m = paths.match(self.path)
+                if m.group(1) == "callback":                                        # remember how it ended, for the Authorize screen
+                    from urllib.parse import parse_qs, urlsplit
+                    cid = self.path.split("/")[3]; q = parse_qs(urlsplit(self.path).query)
+                    if q.get("error"):
+                        relay_self.results[cid] = (False, "The app said: " + " ".join(q.get("error_description") or q["error"]).replace("_", " "))
+                    elif code >= 400:
+                        text = __import__("re").sub(r"<[^>]+>|\s+", " ", body.decode("utf-8", "replace")).strip()
+                        relay_self.results[cid] = (False, f"The connection could not be finished ({code}): {text[:200]}")
+                    else: relay_self.results[cid] = (True, "")
                 self.send_response(code)
                 for k in ("Content-Type", "Location"):
                     if headers.get(k): self.send_header(k, headers.get(k))
@@ -321,7 +336,7 @@ relay = Relay(engine)
 
 def oauth_url(connector_id):
     """Where the browser must go to sign in to a data source. The way back comes through the relay."""
-    port = relay.start()
+    port = relay.start(); relay.results.pop(connector_id, None)
     req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/connectors/{connector_id}/oauth/start")
     try: r = urllib.request.build_opener(NoRedirect).open(req, timeout=30); loc, body = r.headers.get("Location"), r.read()
     except urllib.error.HTTPError as e:

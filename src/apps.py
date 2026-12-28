@@ -195,10 +195,10 @@ def next_step(name):
     """What happens after Authorize."""
     group = CATALOG[name][0]
     if group != DATA:
-        return (f"After Authorize, {name} opens in your browser. Sign in there; Arvox shows it connected once you are in."
+        return (f"After Allow Access, {name} opens in your browser. Sign in there; Arvox shows it connected once you are in."
                 if CATALOG[name][3] else f"{name} needs no sign-in: it connects at once.")
     way = CONNECT.get(name, ("oauth",))[0]
-    return {"password": f"After Authorize, the page for an app password opens, and Arvox asks for your email and that password.",
-            "token": f"After Authorize, the {name} page for a token opens, and Arvox asks you to paste it.",
-            "folder": "After Authorize, you choose the folder.",
-            "oauth": f"After Authorize, {name} asks you in your browser to allow access."}[way]
+    return {"password": f"After Allow Access, the page for an app password opens, and Arvox asks for your email and that password.",
+            "token": f"After Allow Access, the {name} page for a token opens, and Arvox asks you to paste it.",
+            "folder": "After Allow Access, you choose the folder.",
+            "oauth": f"After Allow Access, {name} asks you in your browser to allow access."}[way]

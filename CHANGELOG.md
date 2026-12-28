@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.37.5
+- One Authorize window for every app: Allow or Deny
+- Connects for real after you allow it, step by step
+- Authorized only once the connection is checked
+- The real error and Retry when it does not work
+- Connected apps: details, check again, revoke
+- Records kept sealed on this PC, with no secrets in them
+
 ## 0.37.4
 - Connect shows an Authorize screen first
 - It says what Arvox may do and what it never does

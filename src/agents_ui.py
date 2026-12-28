@@ -19,42 +19,15 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QInputDialog, QLineEdit
 
 import agents
 import apps
+import auth
+import auth_ui
 
 TABS = ["Chat", "Agents", "Providers", "Apps", "Data sources", "Logs", "Engine"]
 DEFAULT_AGENT = "orchestrator"
 SHOWN_AGENTS = ["orchestrator", "simple", "deep_research", "native_react", "monitor_operative", "morning_digest"]
 
 
-def screen_titles(check=False):
-    """The titles of the browser windows now (only what Windows shows in the taskbar). With check: can this PC tell at all."""
-    try:
-        import screen
-        if not screen.WIN: return False if check else []
-        got = [screen.title(x) for x in screen.windows() if screen.program_of(x) in screen.BROWSERS]
-        return True if check else got
-    except Exception: return False if check else []
-
-
-def authorize(parent, k, name):
-    """Arvox's own Authorize screen: what Arvox may do with the app and what it never does. True when the person allows it."""
-    from PySide6.QtWidgets import QDialog, QLabel
-    group, what = apps.CATALOG[name][:2]
-    can, never = apps.permissions(name)
-    d = QDialog(parent); d.setWindowTitle(f"Connect {name}"); d.setModal(True); d.setMinimumWidth(380)
-    d.setStyleSheet(f"QDialog {{ background: {k.CREAM}; }}")
-    col = QVBoxLayout(d); col.setContentsMargins(22, 20, 22, 18); col.setSpacing(8)
-    col.addWidget(k.label(f"Arvox wants to connect to {name}", 17, 800))
-    col.addWidget(k.label(what, 12, 400, k.SOFT, True))
-    col.addWidget(k.label("Arvox will be able to", 13, 700, k.GOOD))
-    for line in can: col.addWidget(k.label("\u2713  " + line, 13, 400, k.INK, True))
-    col.addWidget(k.label("Arvox will never", 13, 700, k.RED))
-    for line in never: col.addWidget(k.label("\u2715  " + line, 13, 400, k.INK, True))
-    col.addWidget(k.label(apps.next_step(name), 12, 400, k.SOFT, True))
-    row = QHBoxLayout(); row.addStretch()
-    no = k.button("Cancel", "link", d.reject); yes = k.button("Authorize", "soft", d.accept)
-    yes.setDefault(True); yes.setAccessibleName(f"Authorize Arvox for {name}")
-    row.addWidget(no); row.addWidget(yes); col.addLayout(row)
-    return d.exec() == QDialog.Accepted
+screen_titles = auth_ui.screen_titles
 
 
 def short(n):
@@ -66,8 +39,7 @@ class Pages:
     def __init__(self, win, kit):
         self.w, self.k, self.app = win, kit, win.app
         self.agents_cache = {}
-        self.watching, self.data_on = {}, set()                    # websites waiting for a sign-in; agent data apps that are connected
-        self.watch_timer = QTimer(); self.watch_timer.setInterval(1500); self.watch_timer.timeout.connect(self.watch_tick)                                    # agent type -> an instance id in the engine
+        self.dialog = None                                          # the Authorize window while it is open                                    # agent type -> an instance id in the engine
         self.history = []                                         # the chat, this run only
         self.busy = False
 
@@ -384,7 +356,7 @@ class Pages:
 
     # ------------------------------------------------------------ Apps
     def apps_page(self):
-        """Job portals, everyday websites and the agents' data apps. Separate from the AI providers: no API keys here."""
+        """Job portals, everyday websites and the agents' data apps, each connected through the Authorize window."""
         p, col = self.page(); k = self.k
         c = self.card("Find jobs", "Arvox opens the search on the portal. It never applies or sends anything without asking you. Or say: \"Naukri pe python developer jobs dhoondo Mumbai me\".")
         row = QHBoxLayout(); row.setSpacing(6)
@@ -396,7 +368,9 @@ class Pages:
         row.addWidget(self.job_portal, 1); find = k.button("Find jobs", "soft", self.find_jobs); row.addWidget(find)
         self.job_what.returnPressed.connect(self.find_jobs); self.job_where.returnPressed.connect(self.find_jobs)
         c.box.addLayout(row); col.addWidget(c)
-        c = self.card("Apps", "Press Connect. Websites open their sign-in page in your browser and connect once you are in; Arvox never sees your password. Agent data apps ask for just what they need, kept on this PC.")
+        c = self.card("Connected apps", "Every app you allowed, how it connects, what it may do and when Arvox last checked it. Check it again, or revoke it.")
+        self.conn_rows = QVBoxLayout(); self.conn_rows.setSpacing(6); c.box.addLayout(self.conn_rows); col.addWidget(c)
+        c = self.card("Apps", "Press Connect: Arvox shows what it asks for, and connects only after you allow it. It says connected only once the connection is checked.")
         self.app_group = apps.JOBS
         self.app_chips = k.Chips(list(apps.GROUPS), self.app_group, self.pick_group, 12); c.box.addWidget(self.app_chips)
         self.app_filter = self.field("Search apps"); self.app_filter.setAccessibleName("Search apps"); self.app_filter.textChanged.connect(lambda _: self.fill_apps())
@@ -406,123 +380,91 @@ class Pages:
 
     def pick_group(self, group): self.app_group = group; self.app_chips.paint(group); self.fill_apps()
 
-    def signed(self): return list(self.app.cfg.get("apps_signed") or [])
-
     def fill_apps(self):
-        k = self.k; self.clear(self.app_rows); signed = self.signed(); look = self.app_filter.text().strip().lower()
+        k = self.k
+        if not getattr(self, "auth_migrated", False):
+            self.auth_migrated = True
+            if auth.migrate(self.app.cfg.get("apps_signed")): self.app.put(apps_signed=[])
+        records = auth.load(); self.fill_connected(records)
+        self.clear(self.app_rows); look = self.app_filter.text().strip().lower()
         names = [n for n in apps.CATALOG if (apps.CATALOG[n][0] == self.app_group if not look else look in (n + " " + apps.CATALOG[n][1]).lower())]
         for name in names:
-            group, what = apps.CATALOG[name][:2]
-            on = name in (self.data_on if group == apps.DATA else signed); waiting = name in self.watching
+            what = apps.CATALOG[name][1]; r = records.get(name) or {}; st = r.get("status")
             row = QHBoxLayout(); row.setSpacing(4)
-            row.addWidget(k.label(f"{name}  \u00b7  {what}" + ("  \u00b7  connected" if on else "  \u00b7  waiting for your sign-in" if waiting else ""),
-                                  13, 600 if on else 400, k.GOOD if on else k.INK if waiting else k.SOFT, True), 1)
-            if on: row.addWidget(k.button("Disconnect", "link", lambda n=name: self.disconnect_app(n)))
-            else: row.addWidget(k.button("Connect", "soft", lambda n=name: self.connect_app(n)))
+            tail = {"connected": "  \u00b7  connected", "failed": "  \u00b7  not connected (see why)", "pending": "  \u00b7  waiting"}.get(st, "")
+            row.addWidget(k.label(f"{name}  \u00b7  {what}{tail}", 13, 600 if st == auth.CONNECTED else 400,
+                                  k.GOOD if st == auth.CONNECTED else k.RED if st == auth.FAILED else k.SOFT, True), 1)
+            if st == auth.CONNECTED: row.addWidget(k.button("Manage", "link", lambda n=name: self.manage(n)))
+            else: row.addWidget(k.button("Retry" if st == auth.FAILED else "Connect", "soft", lambda n=name: self.connect_app(n)))
             self.app_rows.addLayout(row)
         if not names: self.app_rows.addWidget(k.label("No app with that name yet.", 13, 400, k.SOFT))
-        if self.app_group == apps.DATA and agents.engine.running() and not getattr(self, "data_asked", False): self.refresh_data_on()
         QTimer.singleShot(0, self.w.fit)
 
-    # websites: one Connect. The sign-in page opens in the person's browser; Arvox sees from window titles when they are in.
+    def fill_connected(self, records):
+        k = self.k; self.clear(self.conn_rows)
+        shown = [r for r in records.values() if r.get("status") in (auth.CONNECTED, auth.FAILED, auth.PENDING) and r.get("app") in apps.CATALOG]
+        if not shown: self.conn_rows.addWidget(k.label("No app connected yet. Press Connect next to an app below.", 13, 400, k.SOFT)); return
+        for r in sorted(shown, key=lambda r: (r.get("status") != auth.CONNECTED, r.get("app"))):
+            name = r["app"]; st = r.get("status")
+            line = {auth.CONNECTED: f"Authorized \u00b7 checked {auth.when(r.get('verified_at'))}", auth.FAILED: "Not connected",
+                    auth.PENDING: "Waiting"}[st]
+            row = QHBoxLayout(); row.setSpacing(8); row.addWidget(auth_ui.icon(k, name, 30))
+            words = QVBoxLayout(); words.setSpacing(0)
+            words.addWidget(k.label(f"{name}  \u00b7  {line}", 13, 700, k.GOOD if st == auth.CONNECTED else k.RED if st == auth.FAILED else k.AMBER, True))
+            short = {"website": "Website sign-in", "password": "App password", "token": "Token", "folder": "Folder", "oauth": "Allowed in the browser"}.get(r.get("method"), "")
+            detail = short + (f" \u00b7 {r['error']}" if st != auth.CONNECTED and r.get("error") else "")
+            words.addWidget(k.label(detail, 12, 400, k.SOFT, True)); row.addLayout(words, 1)
+            row.addWidget(k.button("Details", "link", lambda n=name: self.details(n)))
+            if st == auth.CONNECTED: row.addWidget(k.button("Check", "link", lambda n=name: self.check_app(n)))
+            else: row.addWidget(k.button("Retry", "link", lambda n=name: self.connect_app(n)))
+            row.addWidget(k.button("Revoke" if st == auth.CONNECTED else "Remove", "link", lambda n=name: self.revoke_app(n)))
+            self.conn_rows.addLayout(row)
+
+    def details(self, name):
+        """Everything Arvox keeps about this authorization (no secret is ever in it)."""
+        r = auth.get(name) or {}
+        can, never = apps.permissions(name)
+        lines = [f"Status: {r.get('status', 'not connected')}", f"How it connects: {auth_ui.METHOD_WORDS.get(r.get('method'), '')}",
+                 f"Allowed: {auth.when(r.get('granted_at'))}", f"Last checked: {auth.when(r.get('verified_at'))}"]
+        if r.get("how_checked"): lines.append(f"How it was checked: {r['how_checked']}")
+        if r.get("error"): lines.append(f"Last error: {r['error']}")
+        lines += ["", "Arvox may:"] + ["  \u2713 " + x for x in (r.get("permissions") or can)] + ["", "Arvox never:"] + ["  \u2715 " + x for x in never]
+        QMessageBox.information(self.w, f"{name} authorization", "\n".join(lines))
+
     def connect_app(self, name):
-        if not authorize(self.w, self.k, name): self.state(f"{name} was not connected.", None); return
-        if apps.CATALOG[name][0] == apps.DATA: self.connect_data(name); return
-        login, home = apps.CATALOG[name][3], apps.CATALOG[name][2]
-        if not login: self.mark(name, True); webbrowser.open(home); self.state(f"{name} needs no sign-in. Connected.", True); return
-        webbrowser.open(login)
-        if name in apps.NO_TITLE_CHANGE or not screen_titles(True):
-            self.state(f"{name} is open in your browser. Sign in there; Arvox cannot see when this site is signed in, so it is not marked.", None); return
-        self.watching[name] = {"start": time.time(), "before": set(screen_titles()), "saw": False}
-        self.state(f"Sign in to {name} in your browser. Arvox connects it as soon as you are in.", True)
-        if not self.watch_timer.isActive(): self.watch_timer.start()
-        self.fill_apps()
+        d = auth_ui.AuthDialog(self, name); self.dialog = d; d.exec(); self.dialog = None; self.fill_apps()
+        return d.result
 
-    def watch_tick(self):
-        titles = screen_titles()
-        for name, w in list(self.watching.items()):
-            new = [t for t in titles if t not in w["before"]]
-            w["saw"], ok = apps.sign_in_seen(name, new, w["saw"])
-            if not ok and not w["saw"] and time.time() - w["start"] > 4:            # signed in already: the sign-in address went straight to the site
-                still_login, seen = apps.sign_in_seen(name, titles, False)
-                ok = seen and not still_login
-            if ok:
-                del self.watching[name]; self.mark(name, True); self.state(f"{name} connected: Arvox saw you signed in.", True)
-            elif time.time() - w["start"] > 300:
-                del self.watching[name]; self.state(f"Did not see a sign-in to {name}. Press Connect again when you are ready.", False); self.fill_apps()
-        if not self.watching: self.watch_timer.stop()
+    def check_app(self, name):
+        d = auth_ui.AuthDialog(self, name, check=True); self.dialog = d; d.exec(); self.dialog = None; self.fill_apps()
+        return d.result
 
-    def disconnect_app(self, name):
+    def manage(self, name):
+        if self.ask("Manage", f"{name} is connected. Check it again now? (Choose No to revoke it instead.)"): self.check_app(name)
+        else: self.revoke_app(name)
+
+    def after_auth(self, name):
+        self.state(f"{name}: {(auth.get(name) or {}).get('status', '')}.", True if auth.is_connected(name) else False); self.fill_apps()
+
+    def revoke_app(self, name):
+        r = auth.get(name) or {}
+        if r.get("status") != auth.CONNECTED:
+            auth.forget(name); self.fill_apps(); return
         if apps.CATALOG[name][0] == apps.DATA:
+            if not self.ask("Revoke", f"Revoke {name}? The agents stop reading it, and its token or password is removed from this PC."): return
             cid = apps.CATALOG[name][2]
-            if self.ask("Disconnect", f"Disconnect {name}? The agents will stop reading it."):
-                self.later(lambda: agents.engine.post(f"/v1/connectors/{cid}/disconnect", {}), lambda r: self.after_data(r, name, False))
+
+            def done(res):
+                if isinstance(res, Exception): auth.failed(name, f"Could not revoke: {res}"); self.state(f"{name} could not be revoked: {res}", False)
+                else:
+                    still = any(c.get("connector_id") == cid and c.get("connected") for c in res.get("connectors", []))
+                    if still: self.state(f"{name} still shows as connected in the agent engine. Try Revoke again.", False)
+                    else: auth.revoked(name); self.state(f"{name} revoked.", True)
+                self.fill_apps()
+            self.later(lambda: (self.engine(), agents.engine.post(f"/v1/connectors/{cid}/disconnect", {}), agents.engine.get("/v1/connectors"))[2], done)
             return
-        if self.ask("Disconnect", f"Forget {name}? This does not sign you out of the website; do that on the site if you want."): self.mark(name, False)
-
-    def mark(self, name, on):
-        signed = [n for n in self.signed() if n != name] + ([name] if on else [])
-        self.app.put(apps_signed=signed); self.fill_apps()
-
-    # agent data apps: one Connect, the right way for each app, through the engine
-    def refresh_data_on(self):
-        self.data_asked = True
-
-        def done(r):
-            self.data_asked = False
-            if isinstance(r, Exception): return
-            ids = {c.get("connector_id") for c in r.get("connectors", []) if c.get("connected")}
-            self.data_on = {n for n in apps.in_group(apps.DATA) if apps.CATALOG[n][2] in ids}
-            if self.app_group == apps.DATA: self.fill_apps()
-        self.later(lambda: agents.engine.get("/v1/connectors"), done)
-
-    def connect_data(self, name):
-        cid = apps.CATALOG[name][2]; way, page, ask = apps.CONNECT.get(name, ("oauth", "", ""))
-        body = {}
-        if way == "password":
-            webbrowser.open(page)
-            email, ok = QInputDialog.getText(self.w, f"Connect {name}", f"Your {ask}")
-            if not ok or not email.strip(): return
-            secret, ok = QInputDialog.getText(self.w, f"Connect {name}", "App password from the page that just opened (hidden, kept on this PC)", QLineEdit.Password)
-            if not ok or not secret.strip(): return
-            body = {"email": email.strip(), "password": secret.replace(" ", "")}
-        elif way == "token":
-            webbrowser.open(page)
-            secret, ok = QInputDialog.getText(self.w, f"Connect {name}", f"Paste your {ask} from the page that just opened (hidden, kept on this PC)", QLineEdit.Password)
-            if not ok or not secret.strip(): return
-            body = {"token": secret.strip()}
-        elif way == "folder":
-            path = QFileDialog.getExistingDirectory(self.w, f"Choose {ask}")
-            if not path: return
-            body = {"path": path}
-        self.state(f"Connecting {name}\u2026")
-        if way == "oauth": self.later(lambda: (self.engine(), self.consent(cid))[1], lambda r: self.after_consent(r, name, cid, page)); return
-        self.later(lambda: (self.engine(), agents.engine.post(f"/v1/connectors/{cid}/connect", body, timeout=120))[1], lambda r: self.after_data(r, name, True))
-
-    def consent(self, cid):
-        try: return agents.engine.oauth_url(cid)
-        except Exception as e: return e
-
-    def after_consent(self, r, name, cid, page):
-        if isinstance(r, str) and r.startswith("http"):
-            webbrowser.open(r); self.state(f"Allow Arvox in your browser for {name}. It shows connected when you come back.", True)
-            QTimer.singleShot(20000, self.refresh_data_on); return
-        # the provider needs its app registration once (Google's covers Calendar, Drive, Contacts and Tasks together)
-        webbrowser.open(page)
-        if not self.ask(f"Connect {name}", f"{name} first needs a client ID and secret, made once on the page that just opened "
-                        "(choose a Desktop app). Enter them now?"):
-            self.state(f"{name} is not connected: {r}", False); return
-        cid_text, ok = QInputDialog.getText(self.w, f"Connect {name}", "Client ID")
-        if not ok or not cid_text.strip(): return
-        secret, ok = QInputDialog.getText(self.w, f"Connect {name}", "Client secret (hidden, kept on this PC)", QLineEdit.Password)
-        if not ok or not secret.strip(): return
-        pair = f"{cid_text.strip()}:{secret.strip()}"
-        self.later(lambda: (agents.engine.post(f"/v1/connectors/{cid}/connect", {"token": pair}, timeout=60), self.consent(cid))[1],
-                   lambda r2: self.after_consent(r2, name, cid, page) if isinstance(r2, str) else self.state(f"{name} is not connected: {r2}", False))
-
-    def after_data(self, r, name, on):
-        if isinstance(r, Exception): self.state(f"{name} is not connected: {r}", False); return
-        self.state(f"{name} {'connected' if on else 'disconnected'}.", True); self.refresh_data_on()
+        if self.ask("Revoke", f"Revoke {name}? Arvox stops treating it as connected. To end the session on the website itself, sign out there."):
+            auth.revoked(name); self.state(f"{name} revoked. Sign out on {name} too if you want the browser session ended.", True); self.fill_apps()
 
     def find_jobs(self):
         what, where = self.job_what.text().strip(), self.job_where.text().strip()
