@@ -1244,7 +1244,7 @@ def care_step(what, notes, ai=(None, [])):
         text = health.report(None, ai[0], ai[1], update.VERSION)
         path = health.save_report(text)
         raise guide.Show(card=f"Saved on this PC: {path}\n\nNothing private is in it (keys, e-mails, numbers and your name are taken out). Nothing was sent.", title="Diagnostic report")
-    if act in ("history", "forget_history", "contrast", "rate", "window"): raise guide.Show(care=(act, data))
+    if act in ("history", "forget_history", "contrast", "rate", "window", "ask_agent", "agents"): raise guide.Show(care=(act, data))
     raise Problem("Not a command", "bad")
 
 

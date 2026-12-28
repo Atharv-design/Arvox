@@ -149,6 +149,15 @@ def flow_wish(t, raw):
 def care_wish(t, raw):
     """Health, diagnostics, reading aloud, command history, the person's own words (aliases) and accessibility, by voice."""
     words = " ".join(romanize(raw).lower().split()).strip(" .!?")
+    m = re.match(r"(?:hey |ok |hi )?agents?[,:.!]? (?:se )?(?:(?:poochho|pucho|puchho|bolo|kaho|ask|tell|please) )?(?P<q>.+)", raw.strip(), re.I)
+    if m and len(m.group("q").split()) >= 2 and not re.fullmatch(r"(?:kholo|khol do|open|dikhao|show|band karo|close)", m.group("q").strip(" .!?").lower()):
+        return [("care", ("ask_agent", m.group("q").strip()), 0)]
+    m = re.fullmatch(r"(?:(?:agents?|agent ka|agents ka) ?)?(?P<p>chat|agents?|providers?|apps|data sources?|logs?|engine|briefing|research)(?: (?:page|wala page|section))? (?:kholo|khol do|dikhao|open|show|open karo)|(?:open|show) (?:the )?(?:agents? )?(?P<q>chat|agents?|providers?|apps|data sources?|logs?|engine)(?: page)?|agents? (?:kholo|khol do|open|dikhao|open karo)", words)
+    if m:
+        page = (m.group("p") or m.group("q") or "agents").replace("agent", "Agent")
+        page = {"chat": "Chat", "Agents": "Agents", "Agent": "Agents", "provider": "Providers", "providers": "Providers", "apps": "Apps", "data source": "Data sources", "data sources": "Data sources", "log": "Logs", "logs": "Logs",
+                "engine": "Engine", "briefing": "Engine", "research": "Engine"}.get(page, "Agents")
+        return [("care", ("agents", page), 0)]
     m = re.fullmatch(r"(?:alias|shortcut) (?:banao|bana do|bnao|create karo) (?P<x>.+?) (?:matlab|means|ka matlab|=) (?P<y>.+)|jab (?:main|mai|mein|bhi main) (?P<a>.+?) (?:bolu|bolun|bolu to|kahu|kahun|bolunga)(?: to| toh)? (?P<b>.+?)(?: karna| karo| kar do| kar dena)?|when(?:ever)? i say (?P<c>.+?),? (?:do|then do|you should do|then) (?P<d>.+)", words)
     if m:
         x = (m.group("x") or m.group("a") or m.group("c")).strip(" ,'\""); y = (m.group("y") or m.group("b") or m.group("d")).strip(" ,'\"")
@@ -330,7 +339,8 @@ def by_hand(t, raw, writing=False):
         c = carry_wish(t) or result_wish(t)
         if c: return c
     if not writing:
-        c = learn_wish(t, raw) or index_wish(t, raw)
+        import apps
+        c = apps.job_wish(t) or learn_wish(t, raw) or index_wish(t, raw)          # job searches before the social steps, which also know LinkedIn
         if c: return c
     if not writing and len(t.split()) <= 40:
         c = social_wish(t, raw) or shop_wish(t, raw)

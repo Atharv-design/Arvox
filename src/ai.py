@@ -422,10 +422,10 @@ class Router:
         rest = sorted(i[7:] if i.startswith("models/") else i for i in ids if not NOT_CHAT.search(i))
         return len(ids), voice, text + [i for i in rest if i not in text]
 
-    def run(self, task, providers, work, limit, patience=1.6):
+    def run(self, task, providers, work, limit, patience=1.6, count=True):
         """Tries model after model, provider after provider, until one works. When one is slow, the next one starts beside it,
-        and the first answer wins. Returns (result, provider, model)."""
-        end, last, answers = time.time() + limit, None, queue.Queue(); self.calls += 1
+        and the first answer wins. Returns (result, provider, model). count=False: not counted as the AI being needed for a command."""
+        end, last, answers = time.time() + limit, None, queue.Queue(); self.calls += 1 if count else 0
         away, running, started = set(), 0, 0                    # providers that cannot work now
 
         def ask(provider, key, model, how, left):

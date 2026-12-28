@@ -161,6 +161,10 @@ Hinglish and English. Hinglish is always in English letters.
 | **Any app, no list** | Save, search, fill a box and delete the selected item work in apps Arvox has never seen: it reads what Windows says about the window and the control in front |
 | **Instant commands** | Short commands are heard by Windows on your PC at the same time as the speech provider. When the PC is sure first, it acts at once; the provider's text checks it afterwards |
 | **Always hears** | A small voice detector on your PC (Silero) tells speech from noise, so a soft voice is heard and a fan or keyboard is not sent as speech. When nothing was heard, Arvox says why |
+| **Agents** | A built-in agent engine: chat with agents that use tools and memory, deep research with sources, a morning briefing, helpers that run on a schedule, data sources and channels. Pick any of 23 AI providers for them on the Providers page |
+| **Talks back** | Turn it on in Preferences: each command gets a short spoken reply made by your AI for that moment, in the name and manner you choose. "YouTube pe sad song lagao" can get "Arey Atharv, kya hua?" while the song starts |
+| **Apps** | One page for job portals (Naukri, LinkedIn, Indeed, Internshala and more), everyday websites and the apps your agents read. Say "Naukri pe python developer jobs dhoondo Mumbai me" and the search opens. You sign in on each website yourself; Arvox never applies or sends without asking |
+| **Choose the voice** | Pick Arvox's voice right next to the logo |
 
 <details>
 <summary><b>What it learns, and what you can ask</b></summary>
@@ -232,7 +236,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 ## 📋 Version history
 
 <details>
-<summary><b>All 57 versions, from 0.3.0 to today</b></summary>
+<summary><b>All 58 versions, from 0.3.0 to today</b></summary>
 <br>
 
 | Version | Highlights |
@@ -294,6 +298,7 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 | **0.34.0** | Works in any app without knowing it: save, search, fill a box, delete the selected item |
 | **0.35.0** | Instant commands: short ones like "save karo" are heard on your PC and done without waiting for the internet |
 | **0.36.0** | Always hears: a soft voice is heard, noise is not taken for speech, and Arvox says why when it heard nothing |
+| **0.37.0** | Agents built in, a Providers page with 23 AI providers, an Apps page with job search, and Arvox talks back with replies made for the moment |
 
 <details>
 <summary><b>Every change in every version</b></summary>
@@ -758,6 +763,20 @@ Python 3.12 and Qt (PySide6), with its own private Python. Windows UI Automation
 - Drops made-up words like "Thank you." from noise
 - Live mode cuts commands at real pauses
 - "Mic test karo" shows the last recording's health
+
+#### 0.37.0
+- Agents: chat, research, briefings, scheduled helpers
+- Sidebar: Chat, Agents, Providers, Data sources, Logs
+- Providers page: 23 AI providers, add a key and test
+- Agents with templates: run, pause, give tasks
+- Data sources: Gmail, Calendar, Notion, files and more
+- Logs: approve or deny what an agent wants to do
+- Memory the agents share, search it or add to it
+- "Agent, ..." by voice sends it to the agents' chat
+- The engine runs on this PC, locked with a new token
+- Arvox talks back: a reply made for each moment
+- Choose what it calls you and how it talks
+- Fails honestly: never says done when it is not
 
 </details>
 

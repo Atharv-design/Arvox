@@ -25,6 +25,9 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDi
 import auto
 import commands
 import instant
+import agents
+import agents_ui
+import reply
 import files
 import guide
 import live
@@ -58,7 +61,7 @@ CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE
 LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True, "engine_keep": False, "apps_signed": [], "agent_provider": "", "agent_models": {}, "talk_back": False, "call_me": "", "talk_manner": "Friendly", "talk_own": ""}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -101,6 +104,16 @@ def save_config(cfg):
 def get_key(provider):
     try: return keyring.get_password(APP, provider) or ""
     except Exception: return ""
+
+
+def set_key(provider, key):
+    """A provider's key, into Windows' own vault (Credential Manager) for this Windows account."""
+    keyring.set_password(APP, provider, key)
+
+
+def forget_key(provider):
+    try: keyring.delete_password(APP, provider)
+    except Exception: pass
 
 
 def providers(cfg):
@@ -216,6 +229,16 @@ def apply_a11y(cfg):
         LOGO, CORAL, TINT, GREEN, RED, AMBER = "#FFD400", "#FFD400", "#2B2B00", "#7CFC00", "#FF7B7B", "#FFD400"
     TEXT[0] = 1.12 if cfg.get("a11y_text") else 1.0
     guide.voice.name, guide.voice.rate = cfg.get("a11y_voice", "") or "", int(cfg.get("a11y_rate", 0) or 0)
+
+
+class _Kit:
+    """What the Agents pages (agents_ui.py) borrow from this window, read when used so high contrast applies to them too."""
+    ALIAS = {"GOOD": "GREEN", "BAD": "RED"}
+
+    def __getattr__(self, name): return globals()[self.ALIAS.get(name, name)]
+
+
+KIT = _Kit()
 
 
 def font(px, w=400):
@@ -341,6 +364,32 @@ class Chips(QWidget):
             b.setStyleSheet(f"QPushButton {{ background: {TINT if on else CREAM}; color: {CORAL if on else INK};"
                             f" border: 1px solid {'#F0B48F' if on else CREAM}; border-radius: 14px; padding: 6px 4px; }}"
                             f"QPushButton:focus {{ border: 1px solid {CORAL}; }}")
+
+    def choose(self, n): self.paint(n); self.pick(n)
+
+
+class Sidebar(QWidget):
+    """The pages, down the left side, in groups: Arvox's own, then the agents. Exactly one is on."""
+    WIDTH = 150
+
+    def __init__(self, groups, now, pick):
+        super().__init__()
+        col = QVBoxLayout(self); col.setContentsMargins(0, 2, 0, 0); col.setSpacing(3)
+        self.pick, self.items = pick, {}
+        for title, names in groups:
+            head = label(title.upper(), 11, 800, SOFT); head.setContentsMargins(10, 8, 0, 2); col.addWidget(head)
+            for n in names:
+                b = QPushButton(NAMES.get(n, n)); b.setFont(font(13, 600)); b.setCursor(Qt.PointingHandCursor)
+                b.setAccessibleName(NAMES.get(n, n)); b.clicked.connect(lambda _=0, n=n: self.choose(n)); b.setFocusPolicy(Qt.TabFocus)
+                col.addWidget(b); self.items[n] = b
+        col.addStretch(); self.setFixedWidth(self.WIDTH); self.paint(now)
+
+    def paint(self, now):
+        for n, b in self.items.items():
+            on = n == now
+            b.setStyleSheet(f"QPushButton {{ background: {TINT if on else 'transparent'}; color: {CORAL if on else INK}; text-align: left;"
+                            f" border: 1px solid {'#F0B48F' if on else 'transparent'}; border-radius: 12px; padding: 7px 10px; }}"
+                            f"QPushButton:hover {{ background: {TINT}; }} QPushButton:focus {{ border: 1px dashed {SOFT}; }}")     # keyboard focus: dashed, so it never looks chosen
 
     def choose(self, n): self.paint(n); self.pick(n)
 
@@ -730,7 +779,7 @@ class Window(QWidget):
         self.teach_clock = QTimer(self); self.teach_clock.timeout.connect(self.teach_step)
         self.setWindowTitle(APP); self.setStyleSheet(f"Window {{ background: {CREAM}; }}")
         self.setAttribute(Qt.WA_StyledBackground)
-        self.setFixedWidth(468)
+        self.setFixedWidth(468 + Sidebar.WIDTH + 12)
         out = QVBoxLayout(self); out.setContentsMargins(18, 12, 18, 8); out.setSpacing(8)
 
         top = QHBoxLayout(); top.setSpacing(11)
@@ -738,15 +787,20 @@ class Window(QWidget):
         names = QVBoxLayout(); names.setSpacing(0)
         names.addWidget(label("Arvox", 20, 800)); names.addWidget(label("by Atharv Gupta", 12, 400, SOFT))
         top.addLayout(names); top.addStretch()
-        self.tabs = Chips(TABS, "Set up", self.show_tab, 12); self.tabs.setFixedWidth(288)
-        top.addWidget(self.tabs); out.addLayout(top)
+        top.addWidget(label("Voice", 12, 600, SOFT))                       # Arvox's voice, right by its name: for talking back and reading aloud
+        self.head_voice = Combo(); self.head_voice.setFixedWidth(210); self.head_voice.setAccessibleName("Arvox's voice"); self.head_voice.setToolTip("The voice Arvox talks and reads with")
+        top.addWidget(self.head_voice)
+        out.addLayout(top)
+        self.tabs = Sidebar([("Arvox", TABS), ("Agents", agents_ui.TABS)], "Set up", self.show_tab)
         self.pages = QStackedWidget()
         self.scroll = QScrollArea(); self.scroll.setWidget(self.pages); self.scroll.setWidgetResizable(True); self.scroll.setFrameShape(QFrame.NoFrame)        # a small screen, or Windows set to 125% or 150%: the page scrolls instead of being cut
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }"
                                   f"QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 0 4px 2px; }} QScrollBar::handle:vertical {{ background: {LINE}; border-radius: 3px; min-height: 30px; }}"
                                   f"QScrollBar::handle:vertical:hover {{ background: {SOFT}; }} QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: none; }}")
-        out.addWidget(self.scroll)
+        body = QHBoxLayout(); body.setSpacing(12); body.addWidget(self.tabs, 0, Qt.AlignTop); body.addWidget(self.scroll, 1); out.addLayout(body)
         self.pages.addWidget(self.setup_page()); self.pages.addWidget(self.do_page()); self.pages.addWidget(self.prefs_page()); self.pages.addWidget(self.about_page()); self.pages.addWidget(self.voice_page()); self.show_voice()
+        self.agent_pages = agents_ui.Pages(self, KIT)
+        for pg in self.agent_pages.build(): self.pages.addWidget(pg)              # after the voice page: Chat, Agents, Dashboard, Data sources, Logs, Engine
         self.pages.currentChanged.connect(lambda _: QTimer.singleShot(0, self.fit))
         self.main = MainButton("Done", self.main_clicked); out.addWidget(self.main)
         row = QHBoxLayout(); row.setContentsMargins(4, 0, 4, 0)
@@ -766,7 +820,7 @@ class Window(QWidget):
             p = self.pages.widget(i)
             p.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred if i == self.pages.currentIndex() else QSizePolicy.Ignored)
             p.updateGeometry()
-        m = self.layout().contentsMargins(); inner = self.width() - m.left() - m.right()
+        m = self.layout().contentsMargins(); inner = self.width() - m.left() - m.right() - Sidebar.WIDTH - 12
         page, ph = self.pages.currentWidget(), 0
         L = page.layout()
         if L:                                                                   # each card measured at the real width, so wrapped text is counted and nothing is cut
@@ -911,9 +965,45 @@ class Window(QWidget):
         self.look = button("Check now", "soft", lambda: app.look_for_update(True), 12); row.addWidget(self.look)
         row.addWidget(Switch(cfg["notify"], "Update notifications", lambda v: app.put(notify=v)))
         c.box.addLayout(row); col.addWidget(c)
-        col.addWidget(self.a11y_card()); col.addStretch()
+        col.addWidget(self.talk_card()); col.addWidget(self.a11y_card()); col.addStretch()
         self.style_hint(cfg["style"])
         return page
+
+    def talk_card(self):
+        """Arvox talks back: on or off, what it calls the person, and its manner (reply.py makes each reply for the moment)."""
+        cfg = self.app.cfg; c = Card()
+        row = QHBoxLayout(); words = QVBoxLayout(); words.setSpacing(0)
+        words.addWidget(label("Arvox talks back", 15, 800))
+        words.addWidget(label("A short spoken reply to each command, made by your AI for that moment. What you say goes to your AI provider for it.", 12, 400, SOFT, True))
+        row.addLayout(words, 1); row.addWidget(Switch(cfg.get("talk_back", False), "Arvox talks back", lambda on: self.app.put(talk_back=on))); c.box.addLayout(row)
+        row = QHBoxLayout(); row.addWidget(label("Call me", 13, 600))
+        self.call_me = QLineEdit(cfg.get("call_me", "")); self.call_me.setPlaceholderText("Your name, like Atharv, or Boss, or Bhai"); self.call_me.setFont(font(13))
+        self.call_me.setStyleSheet(f"QLineEdit {{ background: {CREAM}; border: 1px solid {LINE}; border-radius: 10px; padding: 6px 9px; color: {INK}; }}")
+        self.call_me.editingFinished.connect(lambda: self.app.put(call_me=self.call_me.text().strip()[:40])); row.addWidget(self.call_me, 1); c.box.addLayout(row)
+        names = list(reply.MANNERS) + ["Own words"]
+        self.manner_chips = Chips(names, cfg.get("talk_manner", "Friendly") if cfg.get("talk_manner") in names else "Friendly", self.set_manner, 12); c.box.addWidget(self.manner_chips)
+        self.talk_own = QLineEdit(cfg.get("talk_own", "")); self.talk_own.setPlaceholderText("How Arvox should talk, like: like my elder brother, in short sentences")
+        self.talk_own.setFont(font(13)); self.talk_own.setStyleSheet(self.call_me.styleSheet()); self.talk_own.setVisible(cfg.get("talk_manner") == "Own words")
+        self.talk_own.editingFinished.connect(lambda: self.app.put(talk_own=self.talk_own.text().strip()[:300])); c.box.addWidget(self.talk_own)
+        row = QHBoxLayout(); self.talk_try = button("Try it", "soft", self.try_talk); row.addWidget(self.talk_try)
+        self.talk_note = label("", 12, 400, SOFT, True); row.addWidget(self.talk_note, 1); c.box.addLayout(row)
+        return c
+
+    def set_manner(self, name):
+        self.app.put(talk_manner=name); self.talk_own.setVisible(name == "Own words"); QTimer.singleShot(0, self.fit)
+
+    def try_talk(self):
+        """One reply, as if the person had said "YouTube pe sad song lagao": heard, and shown."""
+        self.app.put(call_me=self.call_me.text().strip()[:40], talk_own=self.talk_own.text().strip()[:300])
+        self.talk_note.setText("Making a reply\u2026")
+
+        def run():
+            text = reply.make(self.app.router, providers(self.app.cfg), "YouTube pe sad song lagao", "Playing a sad song on YouTube", self.app.cfg)
+            def done():
+                self.talk_note.setText(f"\u201c{text}\u201d" if text else "No reply came. Check your AI key on the first page.")
+                if text: guide.voice.say(text)
+            self.app.events.put(("call", done))
+        threading.Thread(target=run, daemon=True).start()
 
     def a11y_card(self):
         """Accessibility: the reading voice and speed, high contrast and bigger text."""
@@ -925,6 +1015,7 @@ class Window(QWidget):
         names = ["Windows default"] + guide.voice.voices()
         self.voice_box.addItems(names); self.voice_box.setCurrentIndex(max(0, names.index(cfg["a11y_voice"])) if cfg["a11y_voice"] in names else 0)
         self.voice_box.currentTextChanged.connect(lambda v: self.set_voice("" if v == "Windows default" else v)); row.addWidget(self.voice_box); c.box.addLayout(row)
+        self.fill_head_voice(names)
         row = QHBoxLayout(); row.addWidget(label("Reading speed", 13, 400)); row.addStretch()
         speeds = {"Slow": -3, "Normal": 0, "Fast": 3}; now = next((k for k, v in speeds.items() if v == int(cfg["a11y_rate"] or 0)), "Normal")
         sp = Chips(list(speeds), now, lambda v: self.set_rate(speeds[v]), 12); sp.setFixedWidth(210); row.addWidget(sp); c.box.addLayout(row)
@@ -939,7 +1030,19 @@ class Window(QWidget):
         self.a11y_note = label("Keyboard: Tab moves, Space or Enter presses, Ctrl+Tab changes the page, Esc closes.", 12, 400, SOFT, True); c.box.addWidget(self.a11y_note)
         return c
 
-    def set_voice(self, name): self.app.put(a11y_voice=name); guide.voice.name = name
+    def set_voice(self, name, hear=False):
+        """One voice for talking back and reading aloud; the menu by the logo and the one in Accessibility always agree."""
+        self.app.put(a11y_voice=name); guide.voice.name = name
+        shown = name or "Windows default"
+        for box in (getattr(self, "head_voice", None), getattr(self, "voice_box", None)):
+            if box is not None and box.currentText() != shown:
+                box.blockSignals(True); i = box.findText(shown); box.setCurrentIndex(max(0, i)); box.blockSignals(False)
+        if hear: guide.voice.say("Hi" + (f" {self.app.cfg.get('call_me')}" if self.app.cfg.get("call_me") else "") + ", main Arvox hoon. Ye meri nayi aawaaz hai.")
+
+    def fill_head_voice(self, names):
+        self.head_voice.blockSignals(True); self.head_voice.clear(); self.head_voice.addItems(names)
+        now = self.app.cfg.get("a11y_voice") or "Windows default"; self.head_voice.setCurrentIndex(max(0, self.head_voice.findText(now))); self.head_voice.blockSignals(False)
+        self.head_voice.currentTextChanged.connect(lambda v: self.set_voice("" if v == "Windows default" else v, hear=True))
 
     def set_rate(self, rate): self.app.put(a11y_rate=rate); guide.voice.rate = rate
 
@@ -950,7 +1053,8 @@ class Window(QWidget):
         """Keyboard only: Esc closes, Ctrl+Tab and Ctrl+Shift+Tab change the page."""
         if e.key() == Qt.Key_Escape: self.close(); return
         if e.modifiers() & Qt.ControlModifier and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
-            names = [n for n in TABS]; now = self.pages.currentIndex() if self.pages.currentIndex() < len(names) else 0
+            names = TABS + agents_ui.TABS; i = self.pages.currentIndex()
+            now = i if i < len(TABS) else i - 1 if i > len(TABS) else 0
             step = -1 if e.key() == Qt.Key_Backtab or e.modifiers() & Qt.ShiftModifier else 1
             self.show_tab(names[(now + step) % len(names)]); return
         super().keyPressEvent(e)
@@ -1104,7 +1208,10 @@ class Window(QWidget):
     # -- behaviour
     def show_tab(self, name):
         if self.takes: self.end_teaching(); self.show_voice()
-        self.pages.setCurrentIndex(TABS.index(name)); self.tabs.paint(name); self.end_catch(); self.refresh()
+        agents = name in agents_ui.TABS
+        self.pages.setCurrentIndex(len(TABS) + 1 + agents_ui.TABS.index(name) if agents else TABS.index(name)); self.tabs.paint(name); self.end_catch(); self.refresh()
+        self.main.setVisible(not agents)
+        if agents: self.agent_pages.shown(name)
         self.star.setVisible(name != "About")                 # that page has its own star button
         page = self.pages.currentWidget(); fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
         glide(fade, b"opacity", 0.0, 1.0, 200).finished.connect(lambda: page.setGraphicsEffect(None))
@@ -1578,6 +1685,7 @@ class Arvox:
         QTimer.singleShot(8000, self.offer_resume)                                      # a task that Arvox was doing when it closed
         self.health_clock = QTimer(); self.health_clock.setInterval(300000); self.health_clock.timeout.connect(self.health_tick); self.health_clock.start()
         QTimer.singleShot(10000, self.health_tick)
+        if self.cfg.get("engine_keep") and agents.installed(): QTimer.singleShot(8000, self.keep_engine)      # agents with schedules keep running
         try:
             import health
             import update as _u
@@ -1719,6 +1827,8 @@ class Arvox:
             health.stopped_cleanly()
         except Exception: pass
         self.keys.stop()
+        try: agents.engine.stop()
+        except Exception: pass
         if self.ears: self.ears.stop()
         if self.window: self.window.stop_mic()
         if self.server: self.server.close()
@@ -2148,6 +2258,30 @@ class Arvox:
         elif act == "contrast": self.put(a11y_contrast=bool(data)); self.talk.answer("High contrast " + ("on" if data else "off"), "It shows after Arvox starts again: right click the pill, choose Quit, then open Arvox.")
         elif act == "rate": self.put(a11y_rate=int(data)); guide.voice.rate = int(data); self.show("label", {-3: "Reading slower", 3: "Reading faster"}.get(int(data), "Normal reading speed"), 1.6)
         elif act == "window": self.open()
+        elif act == "ask_agent":                                      # "Agent, ..." goes to the agents' chat
+            self.open(); w = self.window
+            if w: w.show_tab("Chat"); w.tabs.paint("Chat"); w.agent_pages.send(str(data or "")) if data else None
+        elif act == "agents":
+            self.open(); w = self.window
+            if w: w.show_tab(data if data in agents_ui.TABS else "Agents"); w.tabs.paint(data if data in agents_ui.TABS else "Agents")
+
+    def talk_back(self, said, doing, order, result=None):
+        """A short spoken reply for this command, made by the AI for this moment (reply.py). Quiet when none comes in time."""
+        turn = guide.voice.turn
+
+        def run():
+            import reply
+            text = reply.make(self.router, order, said, doing, self.cfg, result)
+            if text and (result or guide.voice.turn == turn) and not getattr(self.keys, "active", False):        # never over the person's own voice
+                guide.voice.say(text)
+        threading.Thread(target=run, daemon=True).start()
+
+    def keep_engine(self):
+        """Starts the agent engine in the background, for agents that run on a schedule."""
+        def run():
+            try: agents.engine.start(self.router, providers(self.cfg), lambda p: self.router.models(p, "chat")[0][0], wait=180)
+            except Exception as e: log_error(sys.exc_info()) if not isinstance(e, agents.Problem) else None
+        threading.Thread(target=run, daemon=True).start()
 
     def remember_command(self, said, what):
         """Command history for this session only: in memory, never written to disk."""
@@ -2472,6 +2606,8 @@ class Arvox:
                     shortcut.allow_front()
                     commands.tongue["is"] = "English" if cfg["language"] == "Hinglish" and rules.spoken_english(raw) else cfg["language"]          # asked in English, answered in English
                     if instant.duplicate(plan[0], front_window()): self.events.put(("did", "Done once (heard twice)")); return
+                    talk = cfg.get("talk_back") and not typed
+                    if talk: self.talk_back(raw, plan[1], order)              # the reply is made while the command runs
                     acted = time.time()
                     with instant.turn: text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])          # one command after another, in the order said
                     instant.note("act", (time.time() - acted) * 1000); instant.note("total", (time.time() - t0) * 1000)
@@ -2496,6 +2632,7 @@ class Arvox:
                     return
                 except Problem as p:
                     if stopped(): return
+                    if talk and p.kind not in ("show", "numbers", "pick", "ask", "unsure"): self.talk_back(raw, plan[1], order, f"it did not work: {p}")
                     if look.last: self.note_speed(do=1, step=plan[0][0][0], listen=listen, clean=clean, wait=time.time() - t0, **look.last); look.last.clear()
                     self.remember_command(raw, "shown" if p.kind in ("show", "numbers", "pick") else f"not done: {p}")
                     if p.kind == "show": self.events.put(("show", p.what)); return
@@ -2631,7 +2768,7 @@ def main():
     os.chdir(os.path.expanduser("~"))                          # programs opened from here must not sit in Arvox's folder
     if "--quit" in args: ask_running(b"quit"); return
     if "--forget" in args:                                     # used by the uninstaller, only if the user says yes
-        for p in PROVIDERS:
+        for p in list(PROVIDERS) + [n for n in agents.NAMES if n not in PROVIDERS]:
             try: keyring.delete_password(APP, p)
             except Exception: pass
         return

@@ -287,6 +287,28 @@ Accuracy is checked as it runs: every third reuse is a fresh read instead, compa
 
 `vision.py` and `vision/sight.c`. When a window names nothing to Windows, or a spoken name is not among the controls Windows knows, Arvox takes a picture of that window (GDI `BitBlt`), writes it to a temporary file only for Windows' own offline text reader (`Windows.Media.Ocr`, kept open in one hidden PowerShell so only the first reading is slow), and deletes the file at once. The words found, with their places, are used here only: to click what was named (found again in a fresh picture each time, so a changed layout is followed), and to number words and compact shapes (icons and buttons without text, found by edges in sight.c) for "show numbers". They are never given to an AI: the worker's screen reading (`guide.read_page`) has no picture reading in it. Small grey copies of the window (a quarter of its size, in memory only) taken before and after a worker's step show whether the step changed the screen when its words stayed the same (a check mark, a picture, a canvas); a blinking text cursor is too small to count. Where the text reader is missing, Arvox stops trying for ten minutes and goes on as before.
 
+## Talking back
+
+`reply.py`. When "Arvox talks back" is on, every spoken command gets one short spoken reply. The command starts at once; at the same time the reply is made by the AI provider set in Arvox (the same provider order as commands, not counted as the AI being needed for the command), from what was said, what Arvox is doing, the name the person wants to be called and the manner they chose (friendly, professional, funny, calm, or their own words). It is told to react to feelings first ("sad song" gets care), to be one sentence of at most 16 words, Hinglish in Roman letters (Hindi script is turned into Roman letters if it still comes), and never to claim success: when a command fails, a second reply is made with what really happened. Nothing is fixed or read from a list; when no provider answers within 5 seconds, Arvox stays quiet. The reply is spoken with Windows' own voice (the reading voice and speed in Preferences). It is not spoken while the key is held, stops when the person speaks, and is never made for dictation. What was said goes to the AI provider for the reply, which the setting says.
+
+## Agents
+
+`agents.py`, `agents_ui.py`, `build/mkengine.py`. A built-in agent engine (Apache-2.0; what was changed is listed in `licenses/Engine-changes.txt`) runs as a second process from Arvox's own Python, with its own libraries in the `engine` folder so they never meet Arvox's. It starts when an Agents page is opened, or with Arvox when "Keep agents running" is on, and listens on 127.0.0.1 only, on a free port, behind a new random token each time (requests without it get 401). Windows closes it with Arvox through a job object, also after a crash.
+
+It uses the AI provider picked on the Providers page, or else Arvox's own; the key is handed over in memory and never written to its settings file. Its usage analytics are off and its check of a cloud catalogue the user did not choose is pointed at nothing. Signing in to a data source goes through a small relay on 127.0.0.1 that passes only the two sign-in addresses to the engine, with the token added.
+
+The build takes the engine's source at a fixed commit, leaves out its crypto mining parts, empties its banner, and renames the package and every name in its settings, messages and prompts to Arvox's (the assistant calls itself Arvox). Its Windows libraries are installed with exact versions and SHA-256 from `build/engine-req.txt`. Its native extension is built for Windows by the GitHub Actions workflow `engine-extension.yml` (with the same renaming) and checked by SHA-256.
+
+The window has a sidebar: Arvox's pages (Set up, Commands, Preferences, About) and the agents' pages:
+- Chat: talk to the default agent or another one (research, reasoning, monitoring); the last 20 messages are sent, kept only while Arvox runs.
+- Agents: new agents from templates, each with Run, Pause or Resume, Task and Delete (asked first).
+- Providers: 23 AI providers (cloud ones by key, local ones like Ollama, LM Studio and Jan need none). A key is tested by listing the provider's models before it is kept in Windows' vault; "Use for agents" picks the provider and its best chat model, which can be changed.
+- Data sources and channels: connect, sync and disconnect; secrets are typed into hidden fields.
+- Logs: actions an agent wants approval for, with Approve (asked again) and Deny, and recent runs.
+- Engine: status, start and stop, morning briefing (now, or every morning at 6), deep research with sources, and the shared memory.
+
+"Agent, ..." or "agent se poochho ..." by voice opens the chat and sends it; "agents kholo", "providers dikhao" and the like open a page.
+
 ## Hearing reliably
 
 `vad.py` and `voice/vad.c`. The voice engine runs on its own thread, so the microphone's callback only copies the sound and never waits. Silero VAD (MIT, 1.2 MB, the 16 kHz model) is run through the ONNX Runtime that the voice check already uses, from a small C library (`silero.dll`): every 32 ms of sound gets a chance that it is speech, using the model's memory from the step before and the last 64 samples. It costs about 0.1 ms of processor per 32 ms of sound.
@@ -390,3 +412,16 @@ A job keeps the list of programs it has worked in, and the AI sees it. "open" fi
 Deleting the memory or learned tasks, and turning the lock off, needs Windows Hello (face, fingerprint or the Windows PIN, asked through `UserConsentVerifier`) or, where Windows Hello is not set up or was cancelled, an Arvox PIN (4 to 8 digits, kept only as a salted PBKDF2 hash). The lock is on from the start. A delete moves the files into `trash/<time>/` in the same protected folder; "memory wapas lao" brings the newest back within 7 days, and trash older than 7 days is removed for good when the memory starts.
 
 What this cannot do: a program running as the same Windows account can read what that account can read, and the PC's owner can always delete the folder by hand or uninstall Arvox.
+
+## Apps
+
+`apps.py` lists the apps Arvox works in apart from the AI providers, in three groups. Job portals and everyday websites
+have no keys: the person signs in on the website in their own browser, and Arvox works there like a person would.
+Arvox never reads the browser's saved passwords or cookies, so "signed in" on the Apps page is what the person said
+(`apps_signed`), shown as that. Job searches ("Naukri pe python developer jobs dhoondo Mumbai me", "sab job sites pe ...")
+become plain search addresses, opened as normal `url` steps; where a portal has no plain search address its jobs page
+opens. Applying is never part of a job search: it goes through the normal steps, which ask first. The agents' data
+apps (Gmail, Calendar, Slack and the rest) are connected by the agent engine on the Data sources page.
+
+The voice menu next to the logo and the one in Accessibility set the same `a11y_voice`, used for talking back and for
+reading aloud; picking in the header says one short line in the new voice.

@@ -13,6 +13,7 @@ if [ ! -f work/py/python312.dll ]; then
     -c conda-forge --override-channels python=3.12
 fi
 python3 mkruntime.py
+python3 mkengine.py
 x86_64-w64-mingw32-windres "-DVER_NUM=${VERSION//./,},0" "-DVER_TEXT=\\\"$VERSION\\\"" launcher.rc -O coff -o work/launcher.res
 x86_64-w64-mingw32-gcc -O2 -municode -mwindows -static launcher.c work/launcher.res -o work/stage/Arvox.exe -lshell32
 x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -ffast-math -shared -static -DEAR_BIN='"../src/ear/ear.bin"' ../src/ear/ear.c -o work/stage/app/ear.dll
@@ -31,3 +32,5 @@ cp work/ort/ThirdPartyNotices.txt work/stage/licenses/ONNXRuntime-notices.txt
 makensis -V2 "-DVERSION=$VERSION" arvox.nsi
 python3 publish.py
 ls -l ../Arvox-Setup.exe
+SIZE=$(stat -c %s ../Arvox-Setup.exe)
+[ "$SIZE" -le 99614720 ] || { echo "Arvox-Setup.exe is $SIZE bytes: over 95 MB. GitHub refuses files over 100 MB, and updates come from there."; exit 1; }

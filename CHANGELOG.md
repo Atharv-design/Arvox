@@ -1,5 +1,22 @@
 # What's new in Arvox
 
+## 0.37.0
+- Agents: chat, research, briefings, scheduled helpers
+- Sidebar: Chat, Agents, Providers, Apps and more
+- Providers page: 23 AI providers, add a key and test
+- Agents with templates: run, pause, give tasks
+- Data sources: Gmail, Calendar, Notion, files and more
+- Logs: approve or deny what an agent wants to do
+- Memory the agents share, search it or add to it
+- "Agent, ..." by voice sends it to the agents' chat
+- The engine runs on this PC, locked with a new token
+- Arvox talks back: a reply made for each moment
+- Choose what it calls you and how it talks
+- Fails honestly: never says done when it is not
+- Apps page: job portals, websites and agent data apps
+- Find jobs on Naukri, LinkedIn, Indeed and more by voice
+- Choose Arvox's voice right next to the logo
+
 ## 0.36.0
 - Hears a very soft voice (Silero voice detection)
 - Fan, keyboard or clock noise is not taken as speech

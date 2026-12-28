@@ -12,3 +12,5 @@ The voice check contains CAM++ from 3D-Speaker (Apache License 2.0, https://gith
 and ONNX Runtime by Microsoft (MIT licence, ONNXRuntime-MIT.txt). Arvox was tuned with the AudioMNIST recordings (MIT licence), which are not included.
 Hearing when someone speaks uses Silero VAD by the Silero Team (MIT licence, SileroVAD-MIT.txt, https://github.com/snakers4/silero-vad),
 run by the same ONNX Runtime.
+The built-in agent engine is under the Apache License 2.0 (Engine-Apache-2.0.txt); what Arvox changed in it is in Engine-changes.txt.
+Its own libraries keep their licences in engine\*.dist-info.
