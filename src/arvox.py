@@ -1827,7 +1827,7 @@ class Arvox:
             health.stopped_cleanly()
         except Exception: pass
         self.keys.stop()
-        try: agents.engine.stop()
+        try: agents.engine.stop("Arvox is closing")
         except Exception: pass
         if self.ears: self.ears.stop()
         if self.window: self.window.stop_mic()

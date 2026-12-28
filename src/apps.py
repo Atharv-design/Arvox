@@ -52,7 +52,7 @@ CATALOG = {
     "Spotify web": (WEB, "Music", "https://open.spotify.com", "https://accounts.spotify.com/login", ""),
     "Netflix":    (WEB, "Films and shows", "https://www.netflix.com", "https://www.netflix.com/login", ""),
     # the agents' data apps: connected by the agent engine on the Data sources page (its own names for them)
-    "Gmail":      (DATA, "Agents read and sort your email", "gmail_imap", "", ""),
+    "Gmail":      (DATA, "Agents read your email", "gmail_imap", "", ""),
     "Google Calendar": (DATA, "Agents see your events", "gcalendar", "", ""),
     "Google Drive": (DATA, "Agents search your files", "gdrive", "", ""),
     "Google Contacts": (DATA, "Agents know your contacts", "gcontacts", "", ""),
@@ -175,3 +175,30 @@ def sign_in_seen(name, new_titles, saw_login=False):
         if re.search(LOGIN_WORDS, t): login = True
         else: return saw_login or login, True
     return saw_login or login, False
+
+
+def permissions(name):
+    """(what Arvox may do, what it never does) with this app, for the Authorize screen."""
+    group, what = CATALOG[name][:2]
+    if group == DATA:
+        reads = what.replace("Agents ", "").rstrip(".")
+        return ([f"{reads[0].upper() + reads[1:]}, so your agents can use it", "Keep the connection on this PC only"],
+                ["Send, delete or change anything there without asking you", "Show your password or token to anyone",
+                 "Share it with anyone except the AI provider you chose for agents"])
+    can = ["Open " + name + " in your own browser", "Search, click and type there when you ask"]
+    if group == JOBS: can.insert(1, "Find jobs for you and read the job lists on the page")
+    return (can, ["See or keep your password: you sign in on " + name + " yourself",
+                  "Apply, send, post or pay without asking you first", "Read your browser's saved passwords or cookies"])
+
+
+def next_step(name):
+    """What happens after Authorize."""
+    group = CATALOG[name][0]
+    if group != DATA:
+        return (f"After Authorize, {name} opens in your browser. Sign in there; Arvox shows it connected once you are in."
+                if CATALOG[name][3] else f"{name} needs no sign-in: it connects at once.")
+    way = CONNECT.get(name, ("oauth",))[0]
+    return {"password": f"After Authorize, the page for an app password opens, and Arvox asks for your email and that password.",
+            "token": f"After Authorize, the {name} page for a token opens, and Arvox asks you to paste it.",
+            "folder": "After Authorize, you choose the folder.",
+            "oauth": f"After Authorize, {name} asks you in your browser to allow access."}[way]

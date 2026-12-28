@@ -140,7 +140,14 @@ def provider_for(router, providers):
 class Engine:
     def __init__(self):
         self.proc, self.port, self.token, self.job, self.provider, self.model = None, 0, "", None, "", ""
-        self.lock = threading.Lock(); self.started = 0.0; self.log = None
+        self.lock = threading.Lock(); self.started = 0.0; self.log = None; self.args = None
+
+    def note(self, text):
+        """A line from Arvox itself in engine.log, so the log tells why the engine stopped or started again."""
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            with open(os.path.join(DATA, "engine.log"), "a", encoding="utf-8") as f: f.write(time.strftime("[Arvox %Y-%m-%d %H:%M:%S] ") + text + "\n")
+        except OSError: pass
 
     # ------------------------------------------------------------ start and stop
     def running(self): return bool(self.proc and self.proc.poll() is None)
@@ -151,6 +158,7 @@ class Engine:
         with self.lock:
             if self.running(): return self.base()
             if not installed(): raise Problem("The agent engine is not part of this Arvox")
+            self.args = (router, providers, model)                               # to start it again if it stops answering
             name, host, key = provider_for(router, providers)
             if callable(model): model = model(name)
             self.model = model
@@ -167,14 +175,15 @@ class Engine:
             flags = 0x08000000 if os.name == "nt" else 0                  # CREATE_NO_WINDOW
             self.proc = subprocess.Popen([python(), "-I", "-c", BOOT], env=env, cwd=DATA, stdout=self.log, stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL, creationflags=flags)
-            self.started = time.time(); self.tie()
+            self.started = time.time(); self.tie(); self.note(f"started the engine (process {self.proc.pid}, port {self.port}, {name})")
         end = time.time() + wait
         while time.time() < end:
             if not self.running():
                 code = self.proc.poll() if self.proc else None
+                self.note(f"the engine ended while starting, exit code {code}")
                 raise Problem(f"The agent engine stopped while starting (code {code}). The last lines are in {os.path.join(DATA, 'engine.log')}")
             try:
-                if self.get("/health", timeout=2) is not None: return self.base()
+                if self.call("GET", "/health", None, 2, again=False) is not None: return self.base()          # not answering yet is normal here
             except Exception: pass
             time.sleep(.4)
         self.stop(); raise Problem("The agent engine did not start in time")
@@ -194,9 +203,10 @@ class Engine:
             self.job = job
         except Exception: self.job = None
 
-    def stop(self):
+    def stop(self, why="asked"):
         with self.lock:
             p, self.proc = self.proc, None
+            if p and p.poll() is None: self.note(f"Arvox stopped the engine (process {p.pid}): {why}")
             if p and p.poll() is None:
                 p.terminate()
                 try: p.wait(5)
@@ -208,7 +218,8 @@ class Engine:
     # ------------------------------------------------------------ talking to it
     def base(self): return f"http://127.0.0.1:{self.port}"
 
-    def call(self, method, path, body=None, timeout=60):
+    def call(self, method, path, body=None, timeout=60, again=True):
+        if not self.running() and again and self.args: self.heal("it was not running")
         if not self.running(): raise Problem("The agent engine is not running")
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base() + path, data=data, method=method,
@@ -222,7 +233,19 @@ class Engine:
             except Exception: detail = ""
             raise Problem(f"The agent engine said: {detail or e.reason} ({e.code})", "http")
         except (urllib.error.URLError, TimeoutError, socket.timeout) as e:
+            refused = isinstance(getattr(e, "reason", e), ConnectionError) or "refused" in str(e).lower() or "10061" in str(e)
+            if refused and again and self.args:
+                self.heal(f"nothing answered on port {self.port}")                # it ended or stopped listening: start it again and ask once more
+                return self.call(method, path, body, timeout, again=False)
             raise Problem(f"The agent engine did not answer ({getattr(e, 'reason', e)})", "net")
+
+    def heal(self, why):
+        p = self.proc; code = p.poll() if p else None
+        self.note(f"the engine stopped answering ({why}); its process {'ended with exit code ' + str(code) if p and code is not None else 'was still there'}; starting it again")
+        if p and code is None: self.stop("it stopped answering")
+        else:
+            with self.lock: self.proc = None
+        self.start(*self.args, wait=180)
 
     def events(self, path, body, timeout=300):
         """A streamed answer (text/event-stream): every JSON event, in order."""

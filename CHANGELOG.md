@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.37.4
+- Connect shows an Authorize screen first
+- It says what Arvox may do and what it never does
+- Already signed in? The website connects by itself
+- Agents start again on their own if the engine stops
+- engine.log now says why the engine stopped or started
+
 ## 0.37.3
 - Providers page: the one in use and its model on top
 - Search providers, and filter: All, Connected, On this PC

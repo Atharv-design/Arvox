@@ -35,6 +35,28 @@ def screen_titles(check=False):
     except Exception: return False if check else []
 
 
+def authorize(parent, k, name):
+    """Arvox's own Authorize screen: what Arvox may do with the app and what it never does. True when the person allows it."""
+    from PySide6.QtWidgets import QDialog, QLabel
+    group, what = apps.CATALOG[name][:2]
+    can, never = apps.permissions(name)
+    d = QDialog(parent); d.setWindowTitle(f"Connect {name}"); d.setModal(True); d.setMinimumWidth(380)
+    d.setStyleSheet(f"QDialog {{ background: {k.CREAM}; }}")
+    col = QVBoxLayout(d); col.setContentsMargins(22, 20, 22, 18); col.setSpacing(8)
+    col.addWidget(k.label(f"Arvox wants to connect to {name}", 17, 800))
+    col.addWidget(k.label(what, 12, 400, k.SOFT, True))
+    col.addWidget(k.label("Arvox will be able to", 13, 700, k.GOOD))
+    for line in can: col.addWidget(k.label("\u2713  " + line, 13, 400, k.INK, True))
+    col.addWidget(k.label("Arvox will never", 13, 700, k.RED))
+    for line in never: col.addWidget(k.label("\u2715  " + line, 13, 400, k.INK, True))
+    col.addWidget(k.label(apps.next_step(name), 12, 400, k.SOFT, True))
+    row = QHBoxLayout(); row.addStretch()
+    no = k.button("Cancel", "link", d.reject); yes = k.button("Authorize", "soft", d.accept)
+    yes.setDefault(True); yes.setAccessibleName(f"Authorize Arvox for {name}")
+    row.addWidget(no); row.addWidget(yes); col.addLayout(row)
+    return d.exec() == QDialog.Accepted
+
+
 def short(n):
     n = float(n or 0)
     return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{n / 1e3:.1f}k" if n >= 1e4 else f"{n:g}"
@@ -72,7 +94,7 @@ class Pages:
     def engine(self):
         """The engine, started if needed. Runs on a background thread. A new provider choice starts it again."""
         mine = self.app.cfg.get("agent_provider") or ""
-        if agents.engine.running() and mine and agents.engine.provider != mine: agents.engine.stop()
+        if agents.engine.running() and mine and agents.engine.provider != mine: agents.engine.stop(f"the provider for agents is now {mine}")
         return agents.engine.start(self.app.router, self.order(), self.model_for, wait=180)
 
     def state(self, text, good=None):
@@ -343,7 +365,7 @@ class Pages:
             if not models.get(name) or models[name] not in r: models[name] = agents.best_model(r) or models.get(name, "")
             self.app.put(agent_provider=name, agent_models=models); self.fill_providers()
             self.state(f"Agents now use {name}, {models[name]}. They start again with it.", True)
-            if agents.engine.running(): agents.engine.stop()
+            if agents.engine.running(): agents.engine.stop(f"Use for agents: {name}")
         self.later(lambda: agents.list_models(name, self.k.get_key(name), self.app.router), done)
 
     def fill_models(self, name):
@@ -358,7 +380,7 @@ class Pages:
         name = self.app.cfg.get("agent_provider") or ""
         if not name or not model: return
         models = dict(self.app.cfg.get("agent_models") or {}); models[name] = model; self.app.put(agent_models=models)
-        if agents.engine.running() and agents.engine.model != model: agents.engine.stop()
+        if agents.engine.running() and agents.engine.model != model: agents.engine.stop(f"the model for agents is now {model}")
 
     # ------------------------------------------------------------ Apps
     def apps_page(self):
@@ -404,6 +426,7 @@ class Pages:
 
     # websites: one Connect. The sign-in page opens in the person's browser; Arvox sees from window titles when they are in.
     def connect_app(self, name):
+        if not authorize(self.w, self.k, name): self.state(f"{name} was not connected.", None); return
         if apps.CATALOG[name][0] == apps.DATA: self.connect_data(name); return
         login, home = apps.CATALOG[name][3], apps.CATALOG[name][2]
         if not login: self.mark(name, True); webbrowser.open(home); self.state(f"{name} needs no sign-in. Connected.", True); return
@@ -420,6 +443,9 @@ class Pages:
         for name, w in list(self.watching.items()):
             new = [t for t in titles if t not in w["before"]]
             w["saw"], ok = apps.sign_in_seen(name, new, w["saw"])
+            if not ok and not w["saw"] and time.time() - w["start"] > 4:            # signed in already: the sign-in address went straight to the site
+                still_login, seen = apps.sign_in_seen(name, titles, False)
+                ok = seen and not still_login
             if ok:
                 del self.watching[name]; self.mark(name, True); self.state(f"{name} connected: Arvox saw you signed in.", True)
             elif time.time() - w["start"] > 300:
@@ -631,7 +657,7 @@ class Pages:
             on = bool(sched.get("enabled")); self.brief_on.blockSignals(True); self.brief_on.setChecked(on); self.brief_on.set_at(float(on)); self.brief_on.blockSignals(False)
         self.later(work, done)
 
-    def stop(self): agents.engine.stop(); self.state("The agent engine is stopped.")
+    def stop(self): agents.engine.stop("the Stop button"); self.state("The agent engine is stopped.")
 
     def show(self, text): self.result.setPlainText(text)
 
