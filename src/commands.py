@@ -114,7 +114,7 @@ FILE_EXAMPLES = [("mera resume khol do", {"do": "open", "what": "resume"}), ("do
                  ("iot ke notes dhoondho", {"do": "find", "what": "iot notes"}), ("chrome me new tab kholo", {"do": "other"})]
 FILE_DO = {"open", "find", "open_folder", "new_folder", "rename", "move", "copy", "delete", "select", "sort", "organize", "next", "previous", "undo"}
 FILE_THING = r"\b(files?|folders?|directory|pdfs?|documents?|docs?|photos?|images?|pictures?|tasveer\w*|screenshots?|downloads?|desktop|recycle bin|ppts?|presentations?|excel|word file|spreadsheets?|notes|resume|cv|assignments?|study material|ye wali|selected)\b"
-FILE_ACT = r"\b(kahan|kidhar|where|open|khol\w*|dikha\w*|show|find|dhoondh\w*|dhundh?\w*|khojo?|search|create|make|bana\w*|rename|naam|move|shift|daal\w*|dal do|copy|delete|hata\w*|mita\w*|remove|select|sort|organi[sz]e|arrange|saaf|clean|le jao|rakh\w*|undo|restore)\b"
+FILE_ACT = r"\b(kahan|kidhar|where|open|khol\w*|dikha\w*|show|find|dhoondh?\w*|dhundh?\w*|dhoodh?\w*|khojo?|search|create|make|bana\w*|rename|naam|move|shift|daal\w*|dal do|copy|delete|hata\w*|mita\w*|remove|select|sort|organi[sz]e|arrange|saaf|clean|le jao|rakh\w*|undo|restore)\b"
 # Commands said most often need no AI at all.
 SITES = {"youtube": "youtube.com", "gmail": "mail.google.com", "google": "google.com", "github": "github.com",
          "instagram": "instagram.com", "facebook": "facebook.com", "linkedin": "linkedin.com", "chatgpt": "chatgpt.com"}
@@ -145,8 +145,9 @@ def simple(raw):
 
 WRITE = r"^\W*(likho|likh do|likhna|type karo|type kar|\u0932\u093f\u0916\u094b|\u0932\u093f\u0916 \u0926\u094b|\u091f\u093e\u0907\u092a \u0915\u0930\u094b)(?=[\s,.:]|$)[\s,.:]*"
 NAME = r"^(hey |ok )?(arvo?x|arvoks|aarvoks|arvocs|arvaks|aravoks|arvok)\b"
-ACTS = r"\b(close|band kar\w*|band kr\w*|minimize|maximize|restore|switch|scroll|skip|click|tap karo|daba\w*|press|pause|resume|mute|unmute|volume|refresh|full screen|video (roko|rok do)|(new|naya|nayi|next|agla|agli|pichhla|pichla|previous|close|\d) tab|tab (band|close|khol\w*)|bookmark|window|(chhota|bada) kar\w*|open|khol\w*|launch|start karo|chal[au]\w*|play\w*|bajao?|baja do|sunao|search|dhoondh\w*|dhundh?\w*|khojo?|google karo|(pe|par|pr) (jao|chalo))\b"
-LOOK = r"\b(search|dhoondh\w*|dhundh?\w*|khojo?|dikhao?|dikha do|find|show)\b"
+ACTS = r"\b(close|band kar\w*|band kr\w*|minimize|maximize|restore|switch|scroll|skip|click|tap karo|daba\w*|press|pause|resume|mute|unmute|volume|refresh|full screen|video (roko|rok do)|(new|naya|nayi|next|agla|agli|pichhla|pichla|previous|close|\d) tab|tab (band|close|khol\w*)|bookmark|window|(chhota|bada) kar\w*|open|khol\w*|launch|start karo|chal[au]\w*|play\w*|bajao?|baja do|sunao|search|dhoondh?\w*|dhundh?\w*|dhoodh?\w*|khojo?|google karo|(pe|par|pr) (jao|chalo)|(?:ye |yeh |is |ab )?(?:message|msg|mail|email|reply)(?: ko)? (?:bhej\w*|send\w*))\b"
+SOFT_ACTS = r"\b(hata+\w*|nika+l\w*|bahar (jao|nikal\w*)|kill|shut|quit|exit|get rid of|cha+hi?ye|chaiye|chahie)\b"          # orders only next to an app's or a site's name
+LOOK = r"\b(search|dhoondh?\w*|dhundh?\w*|dhoodh?\w*|khojo?|dikhao?|dikha do|find|show)\b"
 PLAY = r"\b(play\w*|chal[au]\w*|bajao?|baja do|sunao|laga ?do|lagao)\b"
 PEOPLE = r"\b(tu|tum|tumhe|tujhe|tera|tumhara|aap|aapka|usko|unko|bhai|bro|yaar|sir|you|your|please tell)\b"
 
@@ -290,7 +291,7 @@ def decide(router, order, raw, spot):
     if not told:
         here = not writing and spot.site                                 # on YouTube or Google, a bare name is enough
         nowhere = spot.box == "none" and count <= 12                    # no place to write, so it is most likely something to do
-        if not re.search(ACTS, t) and not about_files(t) and not (quick(raw) or [("",)])[0][0] in ("file", "key") and not here and not nowhere and (writing or not quick(raw)): return None
+        if not (re.search(ACTS, t) or re.search(SOFT_ACTS, t) and names_target(t)) and not about_files(t) and not (quick(raw) or [("",)])[0][0] in ("file", "key") and not here and not nowhere and (writing or not quick(raw)): return None
     talk = writing and not told
     app, page = getattr(spot, "app", ""), getattr(spot, "page", False)
     if (app or page or spot.site in ("YouTube", "Google")) and not talk and len(t.split()) < 12 and not about_files(t) and not re.search(WEB, t):          # "search for X" on YouTube or Google: its own search box
@@ -492,15 +493,22 @@ THEN = r"(?:\b(?:aur (?:phir|fir|uske baad|haan)|and then|and also|uske baad|usk
 APPS = {"chrome", "google chrome", "edge", "microsoft edge", "firefox", "brave", "whatsapp", "telegram", "discord", "spotify", "notepad", "calculator", "paint", "word", "excel", "powerpoint", "outlook", "teams", "zoom", "vlc", "steam",
         "settings", "camera", "calendar", "photos", "file explorer", "explorer", "task manager", "vs code", "visual studio code", "cursor", "obs", "slack", "notion", "figma", "canva", "terminal"}
 ON_IT = r"(?: (?:kar|karo|kardo|karde|kr|kro|krdo|krde|kar do|do|de|dena|karna|krna|please|bhai|yaar|zara|jara|na))*"
-WINDOW = [("close", r"(?:band|close|exit|quit|bandh)"), ("min", r"(?:minimi[sz]e|chhota|chhoti|chota|choti|neeche)"), ("max", r"(?:maximi[sz]e|bada|badi)"), ("restore", r"restore"),
-          ("app", r"(?:open|launch|start|chalu|khol|kholo|kholna|khol do|kholdo|khol de)")]
+WINDOW = [("close", r"(?:band|close|exit|quit|bandh|hata+o|hata+ (?:do|de|dena)|hata+|nika+l (?:do|de|dena)|nika+lo|(?:se )?bahar (?:jao|nikalo|nikal do|aao)|kill|shut|get rid of)"), ("min", r"(?:minimi[sz]e|chhota|chhoti|chota|choti|neeche)"), ("max", r"(?:maximi[sz]e|bada|badi)"), ("restore", r"restore"),
+          ("app", r"(?:open|launch|start|chalu|khol|kholo|kholna|khol do|kholdo|khol de|chahiye|chaahiye|chaiye|chaahie|chahie)")]
 VIDEO = r"(?:(?:youtube|yt)(?: (?:ka|ki|ke|pe|par|pr|me|mein|wala|wali|wale))?(?: (?:jo|chal|raha|rahi|hai|he|wo|woh|vo|ye|us|usko|use))* )?(?:(?:the|ye|is|wo|jo) )*(?:(?:video|gaana|gana|song|music|movie|film)(?: (?:jo|chal|raha|rahi|hai|he|wo|woh|vo|us|usko|use))* )?(?:ko )?"
 installed = {"at": 0, "names": set()}
 
 
+def names_target(t):
+    """True when the words name an app on this PC or a known website, so that "hatao" or "chahiye" is an order, not a message."""
+    import engine
+    w = t.split()
+    return any(known_app(" ".join(w[i:j])) or " ".join(w[i:j]) in engine.SITE_NAMES for i in range(len(w)) for j in range(i + 1, min(len(w), i + 3) + 1))
+
+
 def known_app(name):
     """The name when it is surely a program on this PC, so that no AI is needed to understand it."""
-    name = " ".join(re.sub(r"\b(the|app|application|window|ko|dono|please|bhai|zara|jara|bro|yaar)\b", " ", name).split())
+    name = " ".join(re.sub(r"\b(the|app|application|window|ko|se|dono|please|bhai|zara|jara|bro|yaar|mujhe|muje|mere liye|abhi)\b", " ", name).split())
     if time.time() - installed["at"] > 600:
         try: installed.update(at=time.time(), names={plain(x) for x in list(start_menu()) + list(store_apps() if WIN else ())})
         except OSError: installed["at"] = time.time()
@@ -524,7 +532,7 @@ def one(t):
     if re.fullmatch(r"(?:(?:thoda|thoda sa|aur|page) )*(?:upar|oopar)(?: (?:jao|chalo|scroll))" + ON_IT, t): return ("scroll", "up", 0)
     for do, verb in WINDOW:
         m = re.fullmatch(rf"(?P<a>.+?) {verb}{ON_IT}", t) or re.fullmatch(rf"(?:please )?{verb}(?: (?:kar|karo|kro|do|the))* (?P<a>.+?)", t)
-        name = m and (known_app(m.group("a")) or (do != "app" and {"youtube": "YouTube", "yt": "YouTube", "gmail": "Gmail", "github": "GitHub", "instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "chatgpt": "ChatGPT"}.get(m.group("a").replace(" ko", "").strip())))
+        name = m and (known_app(m.group("a")) or (do != "app" and {"youtube": "YouTube", "yt": "YouTube", "gmail": "Gmail", "github": "GitHub", "instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "chatgpt": "ChatGPT"}.get(re.sub(r" (?:ko|se)$", "", m.group("a")).strip())))
         if name: return (do, name, 0)
     if re.fullmatch(VIDEO + r"(?:pause|paus|roko|rok|rok do|stop|resume)" + ON_IT, t) and re.search(r"\b(video|youtube|yt|gaana|gana|song|music|movie|film|pause|paus|resume)\b", t): return ("media", "pause", 0)
     if re.fullmatch(r"(?:pause|stop|resume)(?: the)?(?: (?:youtube|yt))?(?: (?:video|song|music|movie))?", t) and t != "stop": return ("media", "pause", 0)

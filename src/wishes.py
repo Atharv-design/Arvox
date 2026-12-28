@@ -338,9 +338,11 @@ def by_hand(t, raw, writing=False):
     if not writing:
         c = carry_wish(t) or result_wish(t)
         if c: return c
+    import apps
+    c = apps.job_wish(t)                                                          # a job search, even with the cursor in a box: it names a portal and says find
+    if c: return c
     if not writing:
-        import apps
-        c = apps.job_wish(t) or learn_wish(t, raw) or index_wish(t, raw)          # job searches before the social steps, which also know LinkedIn
+        c = learn_wish(t, raw) or index_wish(t, raw)
         if c: return c
     if not writing and len(t.split()) <= 40:
         c = social_wish(t, raw) or shop_wish(t, raw)

@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.37.2
+- In a chat box, commands now run instead of being typed
+- "YouTube hatao", "nikal do", "kill", "shut" close apps
+- "Mujhe Chrome chahiye" opens Chrome
+- Job searches work even with the cursor in a box
+- Messages like "photo bhej do" are still typed
+
 ## 0.37.1
 - Agents start again: the engine runs with its own Python
 - Apps: one Connect button for every app
