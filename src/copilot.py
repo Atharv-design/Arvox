@@ -349,12 +349,15 @@ def _decode_pdf_literal(s):
 
 
 def _extract_stream_text(raw, cmap, font_cmaps=None):
-    """Extract text tokens from a content stream, tracking /Font Tf switches and TJ kerning spaces."""
+    """Extract text from a content stream, preserving line breaks (Td/Tm/T*) and word spaces (TJ)."""
     parts = []
     cur_cmap = cmap
-    # Match font switches (/F1 12 Tf), TJ arrays, or standalone Tj strings (literal or hex)
+    prev_y = None
     tok_re = re.compile(
         rb"/([A-Za-z0-9_.\-]+)\s+[\d.\-]+\s+Tf"
+        rb"|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(?:Td|TD)"
+        rb"|[\d.\-]+\s+[\d.\-]+\s+[\d.\-]+\s+[\d.\-]+\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm"
+        rb"|\bT\*"
         rb"|\[(.*?)\]\s*TJ"
         rb"|\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj"
         rb"|<([0-9A-Fa-f\s]+)>\s*Tj",
@@ -366,23 +369,65 @@ def _extract_stream_text(raw, cmap, font_cmaps=None):
             if font_cmaps and fname in font_cmaps:
                 cur_cmap = font_cmaps[fname]
         elif m.group(2) is not None:
-            for it in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>|(-?\d+(?:\.\d+)?)", m.group(2)):
+            try:
+                tx, ty = float(m.group(2)), float(m.group(3))
+                if abs(ty) > 3:
+                    parts.append("\n")
+                elif tx > 1:
+                    parts.append(" ")
+            except ValueError:
+                pass
+        elif m.group(4) is not None:
+            try:
+                y = float(m.group(5))
+                if prev_y is not None:
+                    parts.append("\n" if abs(y - prev_y) > 3 else " ")
+                prev_y = y
+            except ValueError:
+                pass
+        elif m.group(6) is not None:
+            for it in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>|(-?\d+(?:\.\d+)?)", m.group(6)):
                 if it.group(1) is not None:
                     parts.append(_decode_pdf_literal(it.group(1)))
                 elif it.group(2) is not None:
                     parts.append(_decode_pdf_hex(it.group(2), cur_cmap))
                 elif it.group(3) is not None:
                     try:
-                        if float(it.group(3)) <= -120:
+                        if float(it.group(3)) <= -80:
                             parts.append(" ")
                     except ValueError:
                         pass
-            parts.append(" ")
-        elif m.group(3) is not None:
-            parts.append(_decode_pdf_literal(m.group(3)) + " ")
-        elif m.group(4) is not None:
-            parts.append(_decode_pdf_hex(m.group(4), cur_cmap) + " ")
+        elif m.group(7) is not None:
+            parts.append(_decode_pdf_literal(m.group(7)))
+        elif m.group(8) is not None:
+            parts.append(_decode_pdf_hex(m.group(8), cur_cmap))
+        else:
+            # T* moves to the next line
+            parts.append("\n")
     return "".join(parts)
+
+
+def _clean_pdf_text(text):
+    """Tidy extracted PDF text into readable lines with clean punctuation spacing."""
+    s = "".join(ch for ch in text if ch in "\n\t" or ord(ch) >= 32)
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    # Clear separators & bullets
+    s = re.sub(r"\s*[•●▪◦]\s*", "\n• ", s)
+    s = re.sub(r"\s*\|\s*", " | ", s)
+    s = re.sub(r"\s*&\s*", " & ", s)
+    # Spaces after commas, semicolons, colons (skip URLs like https:// and times like 10:30)
+    s = re.sub(r",([A-Za-z0-9])", r", \1", s)
+    s = re.sub(r";([A-Za-z0-9])", r"; \1", s)
+    s = re.sub(r":(?!//)(\s*)([A-Za-z])", r": \2", s)
+    # Space between month/word and 4-digit year (e.g. September2026 -> September 2026)
+    s = re.sub(r"([A-Za-z]{3,})(20\d{2}|19\d{2})\b", r"\1 \2", s)
+    # Space after closing paren before letter/digit
+    s = re.sub(r"\)([A-Za-z])", r") \1", s)
+    # Collapse horizontal spaces per line and remove excessive blank lines
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in s.split("\n")]
+    out = "\n".join(ln for ln in lines if ln)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
 
 
 def _decompress_pdf_stream(raw_bytes):
@@ -456,8 +501,7 @@ def extract_pdf_text(path, most=14000):
         if t.strip():
             chunks.append(t)
 
-    out = re.sub(r"[ \t]+", " ", " ".join(chunks)).strip()
-    out = "".join(ch for ch in out if ch in "\n\t" or ord(ch) >= 32)
+    out = _clean_pdf_text("\n".join(chunks))
     return out[:most]
 
 

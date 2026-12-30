@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.14
+- Preserves real PDF line breaks and bullets cleanly
+- Adds readable spacing around colons, commas and pipes
+- Tighter TJ kerning spacing keeps resume words separated
+
 ## 0.38.13
 - Smooth animated progress bar while uploading a resume
 - Shows attached resume file card with size and Ready tag
