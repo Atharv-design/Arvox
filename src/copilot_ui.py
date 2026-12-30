@@ -8,7 +8,7 @@ import threading
 import time
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -137,6 +137,15 @@ class InterviewWindow(QWidget):
         self.last_q = ""
         self.mode = "Mock" if ctx.get("interview_type") == "Mock Interview" else "Answer"
         self.font_pt = 12
+        self.saved_font_pt = 12
+        self.teleprompter_on = False
+        self.normal_size = (620, 380)
+        self.compact_on = False
+        self.docked = False
+        self.auto_dim_on = True
+        self.dim_active = False
+        self.last_active_at = time.time()
+        self.hovered = False
         self.opacity = 0.94
         self.busy = False
         self.private_on = False
@@ -152,7 +161,7 @@ class InterviewWindow(QWidget):
         self.setCursor(Qt.ArrowCursor)
         self.setWindowOpacity(self.opacity)
         self.resize(620, 380)
-        self.setMinimumSize(480, 290)
+        self.setMinimumSize(420, 260)
 
         self._build_ui()
         self._bind_shortcuts()
@@ -194,9 +203,14 @@ class InterviewWindow(QWidget):
         top.addWidget(self.timer_lbl)
 
         self.priv_btn = QPushButton("Visible")
-        self.priv_btn.setToolTip("Hide from screen share (Ctrl+Shift+H)")
+        self.priv_btn.setToolTip("Hide from screen share (Ctrl+H)")
         self.priv_btn.clicked.connect(self._toggle_private)
         top.addWidget(self.priv_btn)
+
+        self.dock_btn = QPushButton("Dock")
+        self.dock_btn.setToolTip("Snap to top-center under webcam (Ctrl+D)")
+        self.dock_btn.clicked.connect(self._dock_top_center)
+        top.addWidget(self.dock_btn)
 
         self.op_lbl = QPushButton(f"{int(self.opacity * 100)}%")
         self.op_lbl.setToolTip("Opacity: Ctrl+[ less / Ctrl+] more")
@@ -244,12 +258,12 @@ class InterviewWindow(QWidget):
         pm.addWidget(self.src_pick)
 
         self.listen_btn = QPushButton("Listen")
-        self.listen_btn.setToolTip("Start/stop listening (Ctrl+Shift+L)")
+        self.listen_btn.setToolTip("Start/stop listening (Ctrl+L)")
         self.listen_btn.clicked.connect(self._toggle_listen)
         pm.addWidget(self.listen_btn)
 
         self.screen_btn = QPushButton("Screen (S)")
-        self.screen_btn.setToolTip("Read screen & answer immediately (press S or Ctrl+Shift+S)")
+        self.screen_btn.setToolTip("Read screen & answer immediately (press S)")
         self.screen_btn.clicked.connect(lambda: self._read_screen(force_answer=True))
         pm.addWidget(self.screen_btn)
 
@@ -272,14 +286,35 @@ class InterviewWindow(QWidget):
             modes_row.addWidget(b)
         modes_row.addStretch()
 
+        self.slim_btn = QPushButton("Slim")
+        self.slim_btn.setToolTip("Compact 460px reading width (Ctrl+W)")
+        self.slim_btn.clicked.connect(self._toggle_compact)
+        modes_row.addWidget(self.slim_btn)
+
+        self.read_btn = QPushButton("Read")
+        self.read_btn.setToolTip("Teleprompter large-font mode (Ctrl+T)")
+        self.read_btn.clicked.connect(self._toggle_teleprompter)
+        modes_row.addWidget(self.read_btn)
+
+        self.dim_btn = QPushButton("Dim")
+        self.dim_btn.setObjectName("activePill")
+        self.dim_btn.setToolTip("Auto-dim after 10s idle")
+        self.dim_btn.clicked.connect(self._toggle_auto_dim)
+        modes_row.addWidget(self.dim_btn)
+
         self.hist_btn = QPushButton("History")
         self.hist_btn.clicked.connect(self._toggle_hist)
         modes_row.addWidget(self.hist_btn)
 
         copy_btn = QPushButton("Copy")
-        copy_btn.setToolTip("Copy answer (Ctrl+Shift+C)")
+        copy_btn.setToolTip("Copy answer")
         copy_btn.clicked.connect(self._copy_answer)
         modes_row.addWidget(copy_btn)
+
+        clear_btn = QPushButton("Clear")
+        clear_btn.setToolTip("Pause listening & clear screen/answer (Esc)")
+        clear_btn.clicked.connect(self._panic_clear)
+        modes_row.addWidget(clear_btn)
         root.addLayout(modes_row)
 
         # Optional collapsible history drawer
@@ -349,6 +384,7 @@ class InterviewWindow(QWidget):
         self._fill_models(self.prov_pick.currentText())
 
     def _scroll_answer(self, delta):
+        self._touch_active()
         bar = self.ans_box.verticalScrollBar()
         bar.setValue(bar.value() + delta)
 
@@ -357,12 +393,13 @@ class InterviewWindow(QWidget):
         QShortcut(QKeySequence("Down"), self, lambda: self._scroll_answer(54))
         QShortcut(QKeySequence("PageUp"), self, lambda: self._scroll_answer(-180))
         QShortcut(QKeySequence("PageDown"), self, lambda: self._scroll_answer(180))
-        QShortcut(QKeySequence("Ctrl+Shift+S"), self, lambda: self._read_screen(force_answer=True))
-        QShortcut(QKeySequence("Ctrl+Shift+L"), self, self._toggle_listen)
-        QShortcut(QKeySequence("Ctrl+Shift+H"), self, self._toggle_private)
+        QShortcut(QKeySequence("Ctrl+D"), self, self._dock_top_center)
+        QShortcut(QKeySequence("Ctrl+W"), self, self._toggle_compact)
+        QShortcut(QKeySequence("Ctrl+T"), self, self._toggle_teleprompter)
+        QShortcut(QKeySequence("Ctrl+L"), self, self._toggle_listen)
+        QShortcut(QKeySequence("Ctrl+H"), self, self._toggle_private)
         QShortcut(QKeySequence("Ctrl+["), self, lambda: self._step_opacity(-0.08))
         QShortcut(QKeySequence("Ctrl+]"), self, lambda: self._step_opacity(0.08))
-        QShortcut(QKeySequence("Ctrl+Shift+C"), self, self._copy_answer)
         QShortcut(QKeySequence("Escape"), self, self._on_esc)
         # Single-key 'S' captures screen and answers immediately (unless typing in the input box)
         self.s_key = QShortcut(QKeySequence("S"), self, self._on_s_key)
@@ -372,24 +409,45 @@ class InterviewWindow(QWidget):
     def eventFilter(self, obj, event):
         if obj is getattr(self, "inp", None):
             et = event.type()
-            if et == event.Type.FocusIn and hasattr(self, "s_key"):
-                self.s_key.setEnabled(False)
+            if et == event.Type.FocusIn:
+                self._touch_active()
+                if hasattr(self, "s_key"):
+                    self.s_key.setEnabled(False)
             elif et == event.Type.FocusOut and hasattr(self, "s_key"):
                 self.s_key.setEnabled(True)
         return super().eventFilter(obj, event)
 
+    def enterEvent(self, event):
+        self.hovered = True
+        self._touch_active()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.hovered = False
+        self.last_active_at = time.time()
+        super().leaveEvent(event)
+
+    def _touch_active(self):
+        self.last_active_at = time.time()
+        if self.dim_active:
+            self.dim_active = False
+            self.setWindowOpacity(self.opacity)
+
     def _on_s_key(self):
         if not self.inp.hasFocus():
+            self._touch_active()
             self._read_screen(force_answer=True)
 
     # ------------------------------------------------------------ window chrome
     def mousePressEvent(self, event):
+        self._touch_active()
         if event.button() == Qt.LeftButton and event.position().y() < 38:
             self.drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
 
     def mouseMoveEvent(self, event):
         if self.drag_pos is not None and event.buttons() & Qt.LeftButton:
+            self.docked = False
             self.move(event.globalPosition().toPoint() - self.drag_pos)
             event.accept()
 
@@ -399,23 +457,96 @@ class InterviewWindow(QWidget):
     def _tick(self):
         s = int(time.time() - self.started_at)
         self.timer_lbl.setText(f"{s // 60:02d}:{s % 60:02d}")
+        if self.auto_dim_on and not self.hovered and not self.busy and not self.inp.hasFocus():
+            idle = time.time() - self.last_active_at
+            if idle >= 10.0 and not self.dim_active:
+                self.dim_active = True
+                self.setWindowOpacity(max(0.42, round(self.opacity * 0.58, 2)))
+        elif self.dim_active:
+            self.dim_active = False
+            self.setWindowOpacity(self.opacity)
+
+    def _dock_top_center(self):
+        scr = self.screen() or QApplication.primaryScreen()
+        if not scr:
+            return
+        geo = scr.availableGeometry()
+        x = geo.left() + (geo.width() - self.width()) // 2
+        y = geo.top() + 8
+        self.move(x, y)
+        self.docked = True
+        self._touch_active()
+        self.set_status("Docked top-center under webcam (Ctrl+D)", True)
+
+    def _toggle_compact(self):
+        self._touch_active()
+        if not self.compact_on:
+            self.normal_size = (self.width(), self.height())
+            self.compact_on = True
+            self.resize(460, 360)
+            self._set_btn_state(self.slim_btn, "Slim", "activePill")
+            self.set_status("Compact reading width (460px · Ctrl+W)", True)
+        else:
+            self.compact_on = False
+            self.resize(*self.normal_size)
+            self._set_btn_state(self.slim_btn, "Slim", "")
+            self.set_status("Normal width restored (Ctrl+W)", None)
+        if self.docked:
+            scr = self.screen() or QApplication.primaryScreen()
+            if scr:
+                geo = scr.availableGeometry()
+                self.move(geo.left() + (geo.width() - self.width()) // 2, geo.top() + 8)
+
+    def _toggle_auto_dim(self):
+        self.auto_dim_on = not self.auto_dim_on
+        self._set_btn_state(self.dim_btn, "Dim", "activePill" if self.auto_dim_on else "")
+        if not self.auto_dim_on and self.dim_active:
+            self.dim_active = False
+            self.setWindowOpacity(self.opacity)
+        else:
+            self._touch_active()
+        self.set_status("Auto-dim ON (fades after 10s idle)" if self.auto_dim_on else "Auto-dim OFF", True if self.auto_dim_on else None)
+
+    def _toggle_teleprompter(self):
+        self._touch_active()
+        if not self.teleprompter_on:
+            self.saved_font_pt = self.font_pt
+            self.teleprompter_on = True
+            self.font_pt = 16
+            self._set_btn_state(self.read_btn, "Read", "activePill")
+            self.set_status("Teleprompter reading mode ON (Ctrl+T)", True)
+        else:
+            self.teleprompter_on = False
+            self.font_pt = self.saved_font_pt
+            self._set_btn_state(self.read_btn, "Read", "")
+            self.set_status("Normal font restored (Ctrl+T)", None)
+        self._apply_font()
 
     def _apply_font(self):
         f = self.ans_box.font()
         f.setPointSize(self.font_pt)
         self.ans_box.setFont(f)
+        doc = self.ans_box.document()
+        cur = QTextCursor(doc)
+        cur.select(QTextCursor.Document)
+        fmt = QTextBlockFormat()
+        fmt.setLineHeight(140 if self.teleprompter_on else 115, QTextBlockFormat.ProportionalHeight.value)
+        cur.mergeBlockFormat(fmt)
 
     def _resize_font(self, delta):
+        self._touch_active()
         self.font_pt = max(9, min(20, self.font_pt + delta))
         self._apply_font()
 
     def _step_opacity(self, delta):
+        self._touch_active()
         self.opacity = max(0.30, min(1.0, round(self.opacity + delta, 2)))
         self.setWindowOpacity(self.opacity)
         self.op_lbl.setText(f"{int(round(self.opacity * 100))}%")
         self.set_status(f"Opacity: {int(round(self.opacity * 100))}%  (Ctrl+[ / Ctrl+])", None)
 
     def _toggle_private(self):
+        self._touch_active()
         want = not self.private_on
         if not copilot.set_private_window(int(self.winId()), want):
             self.set_status("Screen-share privacy needs Windows 10 2004+ / Windows 11.", False)
@@ -425,21 +556,36 @@ class InterviewWindow(QWidget):
         self.set_status("Hidden from screen capture." if want else "Visible in screen capture.", True)
 
     def _toggle_hist(self):
+        self._touch_active()
         show = not self.q_list.isVisible()
         self.q_list.setVisible(show)
         self._set_btn_state(self.hist_btn, "History" if not show else "Hide hist", "activePill" if show else "")
 
     def _copy_answer(self):
+        self._touch_active()
         txt = self.ans_box.toPlainText()
         if txt:
             QApplication.clipboard().setText(txt)
             self.set_status("Answer copied.", True)
 
-    def _on_esc(self):
+    def _panic_clear(self):
         if self.listening:
-            self._toggle_listen()
-        elif self.inp.text():
+            self.listening = False
+            self.listen_stop.set()
+            self._set_btn_state(self.listen_btn, "Listen", "")
+        self.inp.clear()
+        self.ans_box.clear()
+        self.q_lbl.setText("Q: —")
+        self.last_q = ""
+        self._clear_shot()
+        self._touch_active()
+        self.set_status("Paused & cleared.", None)
+
+    def _on_esc(self):
+        if self.inp.hasFocus() and self.inp.text():
             self.inp.clear()
+            return
+        self._panic_clear()
 
     def _fill_models(self, provider):
         self.model_pick.blockSignals(True)
@@ -652,6 +798,8 @@ class InterviewWindow(QWidget):
             self.inp.clear()
             self.screen_text = ""
             self.ans_box.setPlainText(text)
+            self._apply_font()
+            self._touch_active()
             self.history.append({"role": "user", "content": shown})
             self.history.append({"role": "assistant", "content": text})
             self.transcript.append({"role": "Question", "mode": mode, "text": shown})

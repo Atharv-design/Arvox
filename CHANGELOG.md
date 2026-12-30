@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.15
+- Added top-center webcam Dock (Ctrl+D) and Slim width
+- Added Read teleprompter mode (Ctrl+T) and idle auto-dim
+- Simple 2-key shortcuts and one-tap Clear / Esc pause
+
 ## 0.38.14
 - Preserves real PDF line breaks and bullets cleanly
 - Adds readable spacing around colons, commas and pipes
