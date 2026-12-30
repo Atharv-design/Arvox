@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.17
+- Live streaming answers + 60s rate-limit auto-rotation
+- Connected-only providers, all models & strict rules
+- Vision-first screenshot routing and Ctrl+D shortcut fix
+
 ## 0.38.16
 - Hides normal Arvox dictation pill during interviews
 - Keeps pill hidden across timer ticks until End is clicked

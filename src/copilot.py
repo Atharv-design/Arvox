@@ -14,6 +14,8 @@ import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 import zlib
 from datetime import datetime
 
@@ -102,14 +104,60 @@ TYPE_HINTS = {
     "Mock Interview": "Focus: interactive practice with honest feedback.",
 }
 
-# Lower score = faster response (sorted first in model dropdown).
+# Lower score = faster response (super-fast models sorted first in model dropdown).
 _FAST_RANK = [
     (re.compile(r"auto:fast", re.I), 0),
-    (re.compile(r"instant|8b|flash-lite|nano|mini", re.I), 1),
-    (re.compile(r"20b|flash|small|fast|haiku|turbo", re.I), 2),
+    (re.compile(r"flash-lite|instant|8b|nano|mini|superfast|speed", re.I), 1),
+    (re.compile(r"20b|flash|small|fast|haiku|turbo|3b|4b|7b|9b", re.I), 2),
     (re.compile(r"auto$", re.I), 3),
     (re.compile(r"70b|120b|sonnet|pro", re.I), 4),
 ]
+
+_NOT_CHAT_RE = re.compile(
+    r"embed|whisper|tts|transcribe|audio|speech|moderation|guard|rerank|dall-e|imagen|sora|veo|flux|sdxl|stable-diffusion",
+    re.I,
+)
+VISION_MODEL_RE = re.compile(
+    r"gpt-4o|gpt-4\.1|gpt-5|gemini|claude-3|claude-4|llama-3\.2-.*vision|llama-4|qwen.*vl|llava|pixtral|vision|4o-mini",
+    re.I,
+)
+TEXT_ONLY_RE = re.compile(
+    r"deepseek-chat|deepseek-coder|deepseek-r1|llama-3\.1|llama-3\.3|mixtral|gemma2|qwen2\.5-coder",
+    re.I,
+)
+_VISION_REFUSAL_RE = re.compile(
+    r"(cannot|can't|do not have|don't have|unable to|no ability|not able to).{0,35}(see|view|read|access|analyze|process).{0,25}(image|screenshot|picture|visual|screen)",
+    re.I,
+)
+_RATE_LIMIT_RE = re.compile(r"429|rate|quota|limit|too many|capacity|overloaded|timeout|timed out", re.I)
+
+_LOCAL_KEYLESS = ("Ollama", "LM Studio", "FreeLLMAPI")
+_MODEL_CACHE = {}   # provider -> (fetched_at, [models])
+_MODEL_TTL = 120.0
+_COOLDOWN = {}      # (provider, model) -> ready_at_timestamp
+
+
+def is_vision_model(model_id):
+    s = str(model_id or "")
+    if not s or TEXT_ONLY_RE.search(s):
+        return False
+    return bool(VISION_MODEL_RE.search(s))
+
+
+def is_vision_refusal(text):
+    return bool(text and _VISION_REFUSAL_RE.search(str(text)[:300]))
+
+
+def _is_rate_limit(err):
+    return bool(_RATE_LIMIT_RE.search(str(err or "")))
+
+
+def _mark_cooldown(provider, model, seconds=60.0):
+    _COOLDOWN[(provider, model)] = time.time() + seconds
+
+
+def _in_cooldown(provider, model):
+    return _COOLDOWN.get((provider, model), 0.0) > time.time()
 
 
 def speed_rank(model_id):
@@ -153,30 +201,88 @@ def _provider_key(router, provider):
         return ""
 
 
-def list_models_fast(router, provider):
-    """Return available chat models for a provider sorted fastest-first."""
+def _fetch_models_http(url, key, timeout=4.0):
+    """Stdlib OpenAI-compatible GET /models fallback for extra providers."""
+    if not url:
+        return []
+    req = urllib.request.Request(url.rstrip("/") + "/models", method="GET")
+    if key:
+        req.add_header("Authorization", f"Bearer {key}")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", "ignore"))
+        items = data.get("data") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        return [str(x.get("id") or "") for x in items if isinstance(x, dict) and x.get("id")]
+    except Exception:
+        return []
+
+
+def connected_providers(router, cfg=None):
+    """Return ONLY providers that are actually connected in Arvox or Providers (no unconnected entries)."""
+    cfg = cfg or {}
+    cands = []
+    # Put user's chosen providers first if set
+    for first in (cfg.get("agent_provider"), cfg.get("provider")):
+        if first:
+            cands.append(first)
+    for p in PROVIDERS:
+        if p not in cands:
+            cands.append(p)
+    try:
+        import agents
+        for p in agents.NAMES:
+            if p not in cands:
+                cands.append(p)
+    except Exception:
+        pass
+
+    out = []
+    for p in cands:
+        key = _provider_key(router, p)
+        if key:
+            out.append(p)
+        elif p in _LOCAL_KEYLESS:
+            # Include local keyless providers only if enabled in cfg or actually reachable via router
+            if cfg.get("agent_provider") == p or cfg.get("provider") == p:
+                out.append(p)
+    return out
+
+
+def list_models_fast(router, provider, refresh=False):
+    """Fetch ALL chat models for a provider (core + Agents + /models fallback) sorted super-fast first."""
     if not provider:
         return []
+    now = time.time()
+    cached = _MODEL_CACHE.get(provider)
+    if not refresh and cached and (now - cached[0]) < _MODEL_TTL:
+        return list(cached[1])
+
     raw = []
     if router:
         try:
-            raw = [m[0] for m in router.models(provider, "chat") if m and m[0]]
+            raw.extend(m[0] for m in router.models(provider, "chat") if m and m[0])
         except Exception:
-            raw = []
+            pass
+    key = _provider_key(router, provider)
+    try:
+        import agents
+        if key or not agents.needs_key(provider):
+            raw.extend(m for m in agents.list_models(provider, key, router) if m and not agents.NOT_CHAT.search(m))
+    except Exception:
+        pass
     if not raw:
-        try:
-            import agents
-            key = _provider_key(router, provider)
-            if key or not agents.needs_key(provider):
-                raw = [m for m in agents.list_models(provider, key, router) if m and not agents.NOT_CHAT.search(m)]
-        except Exception:
-            raw = []
+        url = _provider_url(router, provider)
+        if url and (key or provider in _LOCAL_KEYLESS):
+            raw.extend(_fetch_models_http(url, key))
+
     seen, out = set(), []
     for m in sorted(raw, key=speed_rank):
-        if m not in seen:
-            seen.add(m)
-            out.append(m)
-    return out
+        ms = str(m).strip()
+        if ms and ms not in seen and not _NOT_CHAT_RE.search(ms):
+            seen.add(ms)
+            out.append(ms)
+    _MODEL_CACHE[provider] = (now, out)
+    return list(out)
 
 
 def load_context():
@@ -532,8 +638,15 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
         if lang == "Hinglish"
         else "Reply in clear, natural English."
     )
-    parts = [
-        "You are Arvox Interview Copilot. Answer directly and concisely for live speaking.",
+    extra = (ctx.get("extra") or "").strip()
+    parts = []
+    if extra:
+        parts.append(
+            "HIGHEST PRIORITY MANDATORY INSTRUCTION (ALWAYS OBEY STRICTLY — overrides default length, tone, and format):\n"
+            + guide.private(extra)[:800]
+        )
+    parts += [
+        "You are Arvox Interview Copilot. Answer immediately and concisely for live speaking.",
         TYPE_HINTS.get(ctx.get("interview_type", ""), ""),
         MODE_PROMPTS.get(mode, MODE_PROMPTS["Answer"]),
         lang_rule,
@@ -541,21 +654,21 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
     role, company = (ctx.get("role") or "").strip(), (ctx.get("company") or "").strip()
     if role or company:
         parts.append(f"TARGET ROLE: {role}" + (f" at {company}" if company else ""))
-    if (ctx.get("extra") or "").strip():
-        parts.append("PREFERENCES: " + guide.private(ctx["extra"].strip())[:1000])
     if (ctx.get("resume") or "").strip():
-        parts.append("RESUME:\n" + guide.private(ctx["resume"].strip())[:8000])
+        parts.append("RESUME:\n" + guide.private(ctx["resume"].strip())[:3500])
     if (ctx.get("notes") or "").strip():
-        parts.append("JOB / NOTES:\n" + guide.private(ctx["notes"].strip())[:5000])
+        parts.append("JOB / NOTES:\n" + guide.private(ctx["notes"].strip())[:1800])
     if screen_text and screen_text.strip():
-        parts.append("SCREEN TEXT:\n" + guide.private(screen_text.strip())[:7000])
+        parts.append("SCREEN TEXT:\n" + guide.private(screen_text.strip())[:3500])
 
     system = "\n\n".join(p for p in parts if p)
     msgs = [{"role": "system", "content": system}]
-    for m in (history or [])[-10:]:
+    for m in (history or [])[-4:]:
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
-            msgs.append({"role": m["role"], "content": str(m["content"])[:1800]})
-    q_text = guide.private((question or "").strip())[:3500]
+            msgs.append({"role": m["role"], "content": str(m["content"])[:800]})
+    q_text = guide.private((question or "").strip())[:2500]
+    if extra:
+        q_text = f"{q_text}\n[Must follow: {guide.private(extra)[:220]}]"
     if image_b64:
         msgs.append({
             "role": "user",
@@ -569,10 +682,80 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
     return msgs
 
 
+def _strip_think(s):
+    return re.sub(r"<think>.*?</think>", "", s, flags=re.S).strip()
+
+
+def stream_chat(url, key, model, messages, timeout, provider, max_tokens=360, on_chunk=None):
+    """Stdlib OpenAI-compatible SSE streaming with graceful fallback to non-streaming chat()."""
+    if not on_chunk:
+        return chat(url, key, model, messages, timeout, provider).strip()
+    body = {"model": model, "messages": messages, "stream": True, "max_tokens": max_tokens}
+    if "gpt-oss" in model:
+        body["reasoning_effort"] = "low"
+    elif provider == "Google":
+        body["reasoning_effort"] = "minimal"
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(
+        url.rstrip("/") + "/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/event-stream" not in ctype:
+                raw_json = json.loads(resp.read().decode("utf-8", "ignore"))
+                txt = raw_json["choices"][0]["message"].get("content") or ""
+                out = _strip_think(txt)
+                if out:
+                    on_chunk(out)
+                return out
+            acc = []
+            last_emit = 0.0
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", "ignore").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    ev = json.loads(payload)
+                    delta = ev["choices"][0].get("delta", {}).get("content") or ""
+                except Exception:
+                    continue
+                if delta:
+                    acc.append(delta)
+                    now = time.time()
+                    if now - last_emit >= 0.04:
+                        cur = _strip_think("".join(acc))
+                        if cur and "<think>" not in cur:
+                            on_chunk(cur)
+                        last_emit = now
+            final = _strip_think("".join(acc))
+            if final:
+                on_chunk(final)
+            return final
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", "ignore")[:200]
+        except Exception:
+            pass
+        if e.code == 429:
+            raise Problem(f"Rate limit (429) on {provider}/{model}", "limit")
+        if e.code == 400 and "stream" in err_body.lower():
+            return chat(url, key, model, messages, timeout, provider).strip()
+        raise Problem(f"HTTP {e.code} on {provider}/{model}: {err_body}", "server")
+
+
 def ask(router, providers, mode, question, ctx=None, screen_text="", history=None,
-        provider="", model="", image_b64="", limit=22):
-    """Call Arvox's AI router (or a chosen provider+model first, with fast automatic fallback).
-    If image_b64 is given, tries sending the screenshot image first, then falls back to text-only."""
+        provider="", model="", image_b64="", limit=18, on_chunk=None):
+    """Stream ultra-fast answers with rate-limit cooldown failover and vision-first screenshot routing."""
     if not router or not providers:
         raise Problem("Add an AI key first on Set up or Providers.", "bad")
     if mode == "Code" and not screen_text and not image_b64:
@@ -594,46 +777,70 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
     elif provider:
         order = [provider] + order
 
-    msg_attempts = [build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64=image_b64)]
-    if image_b64:
-        msg_attempts.append(build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64=""))
+    max_tok = 900 if mode == "Code" else 360
+    # Build ordered (provider, model) candidate list across ALL connected providers
+    cands = []
+    seen_c = set()
 
-    # Try explicitly selected provider/model first (works for both core & Agents providers).
-    errors = []
-    for msgs in msg_attempts:
-        if provider and model and model != "Auto (fastest)":
-            key, url = _provider_key(router, provider), _provider_url(router, provider)
-            if url and (key or provider in ("Ollama", "LM Studio", "FreeLLMAPI")):
-                try:
-                    text = chat(url, key, model, msgs, min(limit, 14), provider).strip()
-                    if text:
-                        return clean_answer(text, mode), provider, model
-                except Exception as e:
-                    errors.append(f"{provider}/{model}: {e}")
+    def add_cand(p_n, m_n):
+        if p_n and m_n and m_n != "Auto (fastest)" and (p_n, m_n) not in seen_c:
+            seen_c.add((p_n, m_n))
+            cands.append((p_n, m_n))
 
-        def work(p_name, url, key, m_name, how, left, _m=msgs):
-            return chat(url, key, m_name, _m, min(left, 16), p_name).strip()
+    if provider and model and model != "Auto (fastest)":
+        add_cand(provider, model)
+    for p_n in order:
+        for m_n in list_models_fast(router, p_n)[:4]:
+            add_cand(p_n, m_n)
 
-        try:
-            res = router.run("chat", order, work, limit, patience=0.9)
-            if res and res[0]:
-                return clean_answer(res[0], mode), res[1], res[2]
-        except Exception as e:
-            errors.append(str(e))
-
-        # Direct fallback for extra Agents providers (not inside core ai.PROVIDERS).
-        for p_name in order:
-            url, key = _provider_url(router, p_name), _provider_key(router, p_name)
-            if not url or not key:
+    def try_candidates(cand_list, msgs, per_timeout, require_vision=False):
+        non_cool = [c for c in cand_list if not _in_cooldown(c[0], c[1])]
+        use_list = non_cool if non_cool else cand_list
+        errs = []
+        for p_n, m_n in use_list:
+            url, key = _provider_url(router, p_n), _provider_key(router, p_n)
+            if not url or (not key and p_n not in _LOCAL_KEYLESS):
                 continue
-            models = list_models_fast(router, p_name)[:2]
-            for m_name in models:
-                try:
-                    text = chat(url, key, m_name, msgs, 14, p_name).strip()
-                    if text:
-                        return clean_answer(text, mode), p_name, m_name
-                except Exception as e:
-                    errors.append(f"{p_name}/{m_name}: {e}")
+            try:
+                text = stream_chat(
+                    url, key, m_n, msgs, per_timeout, p_n, max_tokens=max_tok,
+                    on_chunk=(lambda t, _m=mode: on_chunk(clean_answer(t, _m))) if (on_chunk and not require_vision) else None,
+                )
+                if not text:
+                    continue
+                if require_vision and is_vision_refusal(text):
+                    errs.append(f"{p_n}/{m_n}: text-only model refused screenshot")
+                    continue
+                if on_chunk and require_vision:
+                    on_chunk(clean_answer(text, mode))
+                return clean_answer(text, mode), p_n, m_n, errs
+            except Exception as e:
+                if _is_rate_limit(e):
+                    _mark_cooldown(p_n, m_n, 60.0)
+                errs.append(f"{p_n}/{m_n}: {e}")
+        return "", "", "", errs
+
+    errors = []
+    if image_b64:
+        msgs_img = build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64=image_b64)
+        vis_cands = [c for c in cands if is_vision_model(c[1])]
+        if vis_cands:
+            txt, up, um, errs = try_candidates(vis_cands, msgs_img, 10.0, require_vision=True)
+            errors.extend(errs)
+            if txt:
+                return txt, up, um
+        # Try OCR / screen_text fallback if no vision model answered
+        if not screen_text:
+            raise Problem(
+                "No vision model connected to read screenshots. Add a Gemini, OpenAI (gpt-4o-mini) or Groq Vision key on Providers.",
+                "bad",
+            )
+
+    msgs_txt = build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64="")
+    txt, up, um, errs = try_candidates(cands, msgs_txt, 7.5, require_vision=False)
+    errors.extend(errs)
+    if txt:
+        return txt, up, um
 
     raise Problem(errors[-1] if errors else "No connected AI provider answered. Check your API key.", "bad")
 

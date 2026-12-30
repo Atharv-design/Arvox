@@ -389,22 +389,52 @@ class InterviewWindow(QWidget):
         bar.setValue(bar.value() + delta)
 
     def _bind_shortcuts(self):
-        QShortcut(QKeySequence("Up"), self, lambda: self._scroll_answer(-54))
-        QShortcut(QKeySequence("Down"), self, lambda: self._scroll_answer(54))
-        QShortcut(QKeySequence("PageUp"), self, lambda: self._scroll_answer(-180))
-        QShortcut(QKeySequence("PageDown"), self, lambda: self._scroll_answer(180))
-        QShortcut(QKeySequence("Ctrl+D"), self, self._dock_top_center)
-        QShortcut(QKeySequence("Ctrl+W"), self, self._toggle_compact)
-        QShortcut(QKeySequence("Ctrl+T"), self, self._toggle_teleprompter)
-        QShortcut(QKeySequence("Ctrl+L"), self, self._toggle_listen)
-        QShortcut(QKeySequence("Ctrl+H"), self, self._toggle_private)
-        QShortcut(QKeySequence("Ctrl+["), self, lambda: self._step_opacity(-0.08))
-        QShortcut(QKeySequence("Ctrl+]"), self, lambda: self._step_opacity(0.08))
-        QShortcut(QKeySequence("Escape"), self, self._on_esc)
+        self._shortcuts = []
+        bindings = [
+            ("Up", lambda: self._scroll_answer(-54)),
+            ("Down", lambda: self._scroll_answer(54)),
+            ("PageUp", lambda: self._scroll_answer(-180)),
+            ("PageDown", lambda: self._scroll_answer(180)),
+            ("Ctrl+D", self._dock_top_center),
+            ("Ctrl+W", self._toggle_compact),
+            ("Ctrl+T", self._toggle_teleprompter),
+            ("Ctrl+L", self._toggle_listen),
+            ("Ctrl+H", self._toggle_private),
+            ("Ctrl+[", lambda: self._step_opacity(-0.08)),
+            ("Ctrl+]", lambda: self._step_opacity(0.08)),
+            ("Escape", self._on_esc),
+        ]
+        for key, fn in bindings:
+            sc = QShortcut(QKeySequence(key), self, fn)
+            sc.setContext(Qt.ApplicationShortcut)
+            self._shortcuts.append(sc)
         # Single-key 'S' captures screen and answers immediately (unless typing in the input box)
         self.s_key = QShortcut(QKeySequence("S"), self, self._on_s_key)
         self.s_key.setContext(Qt.WindowShortcut)
+        self._shortcuts.append(self.s_key)
         self.inp.installEventFilter(self)
+
+    def keyPressEvent(self, event):
+        mods = event.modifiers()
+        key = event.key()
+        if mods & Qt.ControlModifier:
+            if key == Qt.Key_D:
+                self._dock_top_center(); event.accept(); return
+            if key == Qt.Key_W:
+                self._toggle_compact(); event.accept(); return
+            if key == Qt.Key_T:
+                self._toggle_teleprompter(); event.accept(); return
+            if key == Qt.Key_L:
+                self._toggle_listen(); event.accept(); return
+            if key == Qt.Key_H:
+                self._toggle_private(); event.accept(); return
+            if key == Qt.Key_BracketLeft:
+                self._step_opacity(-0.08); event.accept(); return
+            if key == Qt.Key_BracketRight:
+                self._step_opacity(0.08); event.accept(); return
+        if key == Qt.Key_Escape:
+            self._on_esc(); event.accept(); return
+        super().keyPressEvent(event)
 
     def eventFilter(self, obj, event):
         if obj is getattr(self, "inp", None):
@@ -474,6 +504,7 @@ class InterviewWindow(QWidget):
         x = geo.left() + (geo.width() - self.width()) // 2
         y = geo.top() + 8
         self.move(x, y)
+        self.raise_()
         self.docked = True
         self._touch_active()
         self.set_status("Docked top-center under webcam (Ctrl+D)", True)
@@ -777,12 +808,26 @@ class InterviewWindow(QWidget):
             self._add_question(shown)
 
         t0 = time.time()
+        first_tok = [None]
+
+        def on_chunk(partial):
+            if first_tok[0] is None:
+                first_tok[0] = time.time() - t0
+            def _show(txt=partial, ttft=first_tok[0]):
+                if not self.busy:
+                    return
+                self.ans_box.setPlainText(txt)
+                self._apply_font()
+                self._touch_active()
+                if ttft is not None:
+                    self.set_status(f"Streaming… first word {ttft:.1f}s", True)
+            self.app.events.put(("call", _show))
 
         def work():
             return copilot.ask(
                 self.router, order, mode, q,
                 ctx=self.ctx, screen_text=screen_text, history=list(self.history),
-                provider=sel_p, model=sel_m, image_b64=img_b64,
+                provider=sel_p, model=sel_m, image_b64=img_b64, on_chunk=on_chunk,
             )
 
         def done(r):

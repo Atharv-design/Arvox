@@ -65,6 +65,10 @@ class Pages:
         mine = self.app.cfg.get("agent_provider") or ""
         return ([mine] if mine else []) + [p for p in self.k.providers(self.app.cfg) if p != mine]
 
+    def copilot_providers(self):
+        """Return ALL actually connected providers (core + Agents) for Interview Copilot."""
+        return copilot.connected_providers(self.app.router, self.app.cfg)
+
     def engine(self):
         """The engine, started if needed. Runs on a background thread. A new provider choice starts it again."""
         mine = self.app.cfg.get("agent_provider") or ""
@@ -446,14 +450,14 @@ class Pages:
         self._cp_update_count()
         self.cp_type.setCurrentText(ctx["interview_type"])
         self.cp_lang.setCurrentText(ctx["language"])
-        order = self.order()
+        order = self.copilot_providers()
         self.cp_prov.blockSignals(True); self.cp_prov.clear()
         self.cp_prov.addItems(order or ["None"])
         pick_p = ctx.get("provider") if ctx.get("provider") in order else (order[0] if order else "None")
         self.cp_prov.setCurrentText(pick_p); self.cp_prov.blockSignals(False)
         self._cp_fill_models(pick_p, ctx.get("model", ""))
         self.fill_cp_history()
-        self.state(f"Ready for interview ({pick_p})" if order else "Add an AI key on Set up or Providers first.", bool(order))
+        self.state(f"Ready for interview ({len(order)} connected: {', '.join(order[:3])}{'…' if len(order) > 3 else ''})" if order else "Add an AI key on Set up or Providers first.", bool(order))
 
     def cp_load_file(self):
         if getattr(self, "cp_uploading", False): return
@@ -524,7 +528,7 @@ class Pages:
             self.state(f"Could not save setup: {e}", False)
 
     def cp_start(self):
-        order = self.order()
+        order = self.copilot_providers()
         if not order:
             self.state("Add an AI key on Set up or Providers first.", False); return
         self.cp_save()
@@ -544,7 +548,7 @@ class Pages:
             self.w.show(); self.w.raise_(); self.w.activateWindow()
             self.fill_cp_history()
             self.state("Interview ended & transcript saved." if saved_path else "Interview ended. Back to normal Arvox.", True)
-        self.cp_win = copilot_ui.InterviewWindow(self.app, self.app.router, self.order, ctx, on_close=ended)
+        self.cp_win = copilot_ui.InterviewWindow(self.app, self.app.router, self.copilot_providers, ctx, on_close=ended)
         self.cp_win.show(); self.cp_win.raise_(); self.cp_win.activateWindow()
 
     def fill_cp_history(self):
