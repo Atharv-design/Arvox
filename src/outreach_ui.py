@@ -138,9 +138,10 @@ MESSAGES = {
     "discover": ["Looking for teams hiring right now\u2026", "Skipping the 1,000-applicant posts\u2026", "Peeking at fresh startup boards\u2026",
                  "Asking the internet nicely\u2026", "Almost there, finding the good ones\u2026"],
     0: ["Reading the job post\u2026", "Noting what they really need\u2026", "Spotting the must-haves\u2026"],
-    1: ["Visiting their website\u2026", "Finding out what they build\u2026", "Peeking at their careers page\u2026"],
+    1: ["Finding their real website\u2026", "Making sure it is really theirs\u2026", "Finding out what they build\u2026", "Peeking at their careers page\u2026"],
     2: ["Looking for the person hiring\u2026", "Checking public profiles\u2026", "Matching names with the team\u2026"],
     3: ["Knocking on their mail server\u2026", "Checking the address quietly, nothing is sent\u2026", "Finding the right inbox\u2026"],
+    "noaddr": ["No public inbox, but you can still reach them"],
     4: ["Writing in your voice\u2026", "Picking your best projects for this role\u2026", "Making it short and friendly\u2026"],
 }
 
@@ -584,11 +585,17 @@ class OutreachWindow(QDialog):
             right = {"reading": "reading\u2026", "read": ev.get("label", ""), "failed": "could not read"}[ev["state"]]
             self.feed_row("p:" + ev["url"], ev["url"], right, ev["state"])
         elif kind == "search":
-            right = {"searching": "searching\u2026", "done": f"{ev.get('count', 0)} results", "failed": "search failed"}[ev["state"]]
-            self.feed_row("s:" + ev["query"], ev.get("shown") or ("Searching: " + ev["query"]), right, ev["state"], icon=False)
+            n, kept = ev.get("count", 0), ev.get("kept", ev.get("count", 0))
+            name = ((getattr(self, "job", {}) or {}).get("company") or "them")
+            done = f"{n} results" if kept == n else (f"{n} found \u00b7 none about {name}, skipped" if not kept else f"{kept} of {n} about {name}")
+            right = {"searching": "searching\u2026", "done": done, "failed": "search failed"}[ev["state"]]
+            self.feed_row("s:" + ev["query"], ev.get("shown") or ("Searching: " + ev["query"]), right,
+                          "unsure" if ev["state"] == "done" and n and not kept else ev["state"], icon=False)
         elif kind == "company":
             self.comp = ev
-            if ev.get("what"): self.chip(1, ev["what"]); self.show_quote(ev["what"])
+            if ev.get("domain"):
+                self.chip(1, ev["domain"] + (" \u00b7 " + ev["how"] if ev.get("how") else ""))
+            if ev.get("what"): self.show_quote(ev["what"])
         elif kind == "people":
             self.show_who(ev["people"])
             self.clear_people()
@@ -744,7 +751,8 @@ class OutreachWindow(QDialog):
         self.addr_text = QLabel(""); self.addr_text.setAlignment(Qt.AlignCenter); self.addr_text.setMinimumHeight(46)
         self.addr_text.setStyleSheet(f"background: #F6F7F9; border-radius: 12px; font-family: Consolas, 'Courier New', monospace; font-size: 19px; color: {k.INK}; padding: 8px;")
         bl.addWidget(self.addr_text)
-        self.addr_note = k.label("", 12, 400, k.SOFT, True); self.addr_note.setAlignment(Qt.AlignCenter); bl.addWidget(self.addr_note)
+        self.addr_note = k.label("Arvox asks their mail server which inboxes exist. Nothing is sent.", 12, 400, k.SOFT, True)
+        self.addr_note.setAlignment(Qt.AlignCenter); bl.addWidget(self.addr_note)
         self.ticks = []
         dom = (getattr(self, "comp", {}) or {}).get("domain", "")
         for n, name in enumerate(("Found their website", "How they most likely write addresses", "The exact address")):
@@ -752,8 +760,10 @@ class OutreachWindow(QDialog):
             lab = k.label(name, 14, 600, k.SOFT); r.addWidget(lab); r.addStretch()
             side = k.label("", 12, 400, k.SOFT); r.addWidget(side); bl.addLayout(r); self.ticks.append((d, lab, side))
         self.stage(box, hold=2.2)
-        self.tick(0, "done" if dom else "failed", dom or "no website found")
-        self.tick(1, "working"); self.type_into(self.addr_text, ("\u2022\u2022\u2022@" + dom) if dom else "\u2022\u2022\u2022")
+        self.tick(0, "done" if dom else "failed", dom or "no website of theirs found")
+        if not dom: self.tick(1, "failed", "needs their website")
+        else: self.tick(1, "working")
+        if not dom: self.tick(2, "working"); self.type_into(self.addr_text, ("\u2022\u2022\u2022@" + dom) if dom else "\u2022\u2022\u2022")
         for name, ev in getattr(self, "waiting_reveals", []): QTimer.singleShot(500, lambda n=name, e=ev: getattr(self, n)(e))
         self.waiting_reveals = []
 
@@ -816,10 +826,12 @@ class OutreachWindow(QDialog):
         c = card(14, "#FBF8F4", k.LINE); lay = QHBoxLayout(c); lay.setContentsMargins(12, 8, 12, 8); lay.setSpacing(10)
         lay.addWidget(avatar(k, p.get("name") or p.get("role", ""), 32))
         col = QVBoxLayout(); col.setSpacing(0)
-        col.addWidget(k.label(p.get("name") or p.get("role", ""), 13, 700)); col.addWidget(k.label(p.get("why", "") if p.get("is_role") else (p.get("title") or p.get("why", "")), 11, 400, k.SOFT, True))
-        lay.addLayout(col, 1)
+        why = " ".join(str(p.get("why", "") if p.get("is_role") else (p.get("title") or p.get("why", ""))).split())
+        col.addWidget(k.label(p.get("name") or p.get("role", ""), 13, 700))
+        col.addWidget(k.label(why if len(why) <= 42 else why[:41] + "\u2026", 11, 400, k.SOFT))
+        c.setMinimumHeight(52); lay.addLayout(col, 1)
         conf = k.label("a role" if p.get("is_role") else f"{p.get('confidence', 0)}%", 12, 700, k.SOFT if p.get("is_role") else (k.GOOD if p.get("confidence", 0) >= 70 else k.AMBER)); lay.addWidget(conf)
-        c.setToolTip(p.get("why", ""))
+        c.setToolTip(" ".join(x for x in (p.get("title", ""), p.get("why", "")) if x))
         return c
 
     # ------------------------------------------------------------ the email
@@ -838,12 +850,15 @@ class OutreachWindow(QDialog):
             self.rlay.addWidget(strip); appear(strip)
         head = QHBoxLayout(); head.addWidget(k.label("Your email", 20, 800)); head.addStretch()
         sure = d.get("confidence", 0)
-        chip = QLabel(f"{sure}% sure of the address"); chip.setStyleSheet(
+        chip = QLabel(f"{sure}% sure of the address" if d.get("to") else "Address needed"); chip.setStyleSheet(
             f"color: {k.GOOD if sure >= 80 else k.AMBER}; border: 1px solid {k.GOOD if sure >= 80 else k.AMBER}; border-radius: 10px; padding: 2px 10px; font-weight: 700;")
+        if not d.get("to"): chip.setToolTip(d.get("how", ""))
         head.addWidget(chip); self.rlay.addLayout(head)
+        if not d.get("to"): self.no_address_help(job, comp)
         box = card(18, "white"); bl = QVBoxLayout(box); bl.setContentsMargins(20, 16, 20, 16); bl.setSpacing(8)
         to = QHBoxLayout(); to.addWidget(k.label("To", 12, 700, k.SOFT))
-        self.to = QLineEdit(d["to"]); self.to.setStyleSheet(f"border: none; border-bottom: 1px solid {k.LINE}; font-size: 14px; padding: 4px; color: {k.INK};")
+        self.to = QLineEdit(d["to"]); self.to.setPlaceholderText("Paste their email here, if you find it")
+        self.to.setStyleSheet(f"border: none; border-bottom: 1px solid {k.LINE}; font-size: 14px; padding: 4px; color: {k.INK};")
         to.addWidget(self.to, 1)
         if d.get("to_name"): to.addWidget(k.label(d["to_name"], 12, 600, k.SOFT))
         bl.addLayout(to)
@@ -871,6 +886,34 @@ class OutreachWindow(QDialog):
         self.rlay.addLayout(acts)
         self.typed, self.full = 0, d["body"]; self.gmail.setEnabled(False); self.timer.start()
         appear(box, 0, 360); QTimer.singleShot(120, lambda: Confetti(self.right))
+
+    def no_address_help(self, job, comp):
+        """No public address: a friendly card with what Arvox tried and two quick ways to still reach them."""
+        k = self.k; name = job.get("company") or "them"
+        box = QFrame(); box.setObjectName("help"); box.setStyleSheet(f"#help {{ background: #FFF6E5; border: 1px solid #F3D9A4; border-radius: 16px; }}")
+        bl = QHBoxLayout(box); bl.setContentsMargins(16, 12, 16, 12); bl.setSpacing(14)
+        bl.addWidget(Buddy(k, "noaddr", 46, text=False))
+        col = QVBoxLayout(); col.setSpacing(4)
+        col.addWidget(k.label(f"{name} has no public email Arvox could find", 14, 800))
+        tried = "Checked " + (comp.get("domain") + " and the usual hiring inboxes" if comp.get("domain") else "for their website, but none was clearly theirs")
+        col.addWidget(k.label(tried + ". Your email is ready: send it as a LinkedIn message, or paste their address above.", 12, 400, k.SOFT, True))
+        acts = QHBoxLayout(); acts.setSpacing(8)
+        acts.addWidget(k.button("Copy for a LinkedIn message", "soft", self.copy_dm))
+        acts.addWidget(k.button(f"Open {name} on LinkedIn", "link", lambda: webbrowser.open(self.company_link(job))))
+        acts.addStretch(); col.addLayout(acts)
+        bl.addLayout(col, 1)
+        self.rlay.addWidget(box); appear(box, 200)
+
+    def company_link(self, job):
+        page = job.get("company_page") or ""
+        if "linkedin.com/company/" in page: return page
+        return "https://www.linkedin.com/search/results/companies/?keywords=" + urllib.parse.quote(job.get("company", ""))
+
+    def copy_dm(self):
+        """LinkedIn messages are short: the email without its sign-off links, under LinkedIn's limit."""
+        text = self.body.toPlainText().strip()
+        QGuiApplication.clipboard().setText(text[:1900])
+        self.say("Copied. Open their LinkedIn, press Message, and paste.", True)
 
     def make_followup(self):
         if not getattr(self, "draft", None): return

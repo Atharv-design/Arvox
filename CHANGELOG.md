@@ -1,5 +1,14 @@
 # What's new in Arvox
 
+## 0.38.23
+- Job Outreach never takes an unrelated website
+- Their website from their own LinkedIn page first
+- Their name as a web address, checked twice
+- Search results not about the company are skipped
+- An email written in the job post comes first
+- No address found: copy for a LinkedIn message
+- Tidier people cards; friendlier, clearer screens
+
 ## 0.38.22
 - Job Outreach always finds someone to write to
 - No name in public? It aims at the role that hires

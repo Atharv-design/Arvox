@@ -327,6 +327,45 @@ def linkedin_fields(markup):
             "company_page": html.unescape(company_link.group(1)).split("?")[0] if company_link else ""}
 
 
+def name_keys(company):
+    """The company's name as plain letters, to tell its own pages and domains from unrelated ones:
+    "CoinsLive Pvt Ltd" -> ["coinslive"]; "Acme Labs" -> ["acmelabs", "acme"]."""
+    company = re.sub(r"['\u2019]", "", company or "")
+    words = [w for w in re.findall(r"[a-z0-9]+", company.lower())
+             if w not in {"pvt", "private", "ltd", "limited", "inc", "llc", "llp", "corp", "co", "the", "india", "technologies", "technology", "tech",
+                          "solutions", "services", "software", "group", "global", "labs", "lab", "ai", "hq", "com", "in", "io"}]
+    keys = []
+    for k in ("".join(words), "".join(re.findall(r"[a-z0-9]+", (company or "").lower()))):
+        if len(k) >= 3 and k not in keys: keys.append(k)
+    return keys
+
+
+def about(text, keys):
+    """True when a title, address or snippet is about the company (its name appears in it, spaces and dots ignored)."""
+    flat = re.sub(r"[^a-z0-9]", "", (text or "").lower())
+    return any(k in flat for k in keys)
+
+
+def domain_fits(domain, keys):
+    """The domain's name part carries the company's name: coinslive.com, getcoinslive.io, coinslive.in."""
+    label = re.sub(r"[^a-z0-9]", "", (domain or "").split(".")[0].lower())
+    return any((k in label if len(k) >= 5 else (label == k or label in (k + "hq", "get" + k, "try" + k, k + "app")))
+               or (len(label) >= 5 and label in k) for k in keys)
+
+
+def linkedin_company_site(markup):
+    """The Website written on a company's public LinkedIn page, or ""."""
+    m = re.search(r'data-tracking-control-name="about_website"[^>]*href="([^"]+)"', markup) or \
+        re.search(r'href="([^"]+)"[^>]*data-tracking-control-name="about_website"', markup)
+    if not m:
+        m = re.search(r'Website</dt>\s*<dd[^>]*>\s*<a[^>]*href="([^"]+)"', markup, re.S)
+    if not m: return ""
+    url = html.unescape(m.group(1))
+    if "linkedin.com/redir" in url:
+        url = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("url", [""])[0]
+    return url if url.startswith("http") and "linkedin." not in url else ""
+
+
 # ------------------------------------------------------------------ the run
 class Run:
     """One outreach, from a job link to a draft. `ask(messages, limit) -> text` is Arvox's AI; `emit(kind, data)` shows
@@ -377,12 +416,16 @@ class Run:
             self.emit("page", {"url": url, "label": label, "state": "failed", "error": str(e), "step": step})
             return None
 
-    def look(self, query, step, shown=""):
+    def look(self, query, step, shown="", keys=None):
+        """A web search, shown live. With keys, results that never name the company are shown as skipped and not used."""
         self.check(); self.emit("search", {"query": query, "shown": shown, "state": "searching", "step": step})
         try: rows = self.search(query)
         except Problem as e:
             self.emit("search", {"query": query, "shown": shown, "state": "failed", "error": str(e), "step": step}); return []
-        self.emit("search", {"query": query, "shown": shown, "state": "done", "count": len(rows), "results": [{"title": t, "url": u} for t, u, _ in rows[:5]], "step": step})
+        got = len(rows)
+        if keys: rows = [r for r in rows if about(" ".join(r), keys)]
+        self.emit("search", {"query": query, "shown": shown, "state": "done", "count": got, "kept": len(rows) if keys else got,
+                             "results": [{"title": t, "url": u} for t, u, _ in rows[:5]], "step": step})
         for t, u, s in rows: self.sources[u] = f"{t}\n{s}"
         return rows
 
@@ -488,7 +531,8 @@ class Run:
         job = {"title": got.get("title") or facts.get("title", ""), "company": got.get("company") or facts.get("company", ""),
                "location": got.get("location") or facts.get("location", ""), "must_have": [str(x) for x in (got.get("must_have") or [])][:5],
                "team": got.get("team", ""), "summary": got.get("summary", ""), "website": got.get("company_website", ""),
-               "poster": facts.get("poster"), "emails": facts.get("emails", []), "company_page": facts.get("company_page", "")}
+               "poster": facts.get("poster"), "company_page": facts.get("company_page", ""),
+               "emails": sorted(set(facts.get("emails") or []) | set(e.lower().rstrip(".") for e in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", facts.get("text") or "")))}
         if not job["company"]: raise Problem("Could not tell which company posted this job.")
         self.result["job"] = job
         self.emit("job", job)
@@ -498,32 +542,15 @@ class Run:
     # -------------------------------------------------- 2. the company
     def company(self, job):
         self.step(1, "working", job["company"])
-        site = job.get("website") or ""
-        if site and any(b in site for b in NOT_COMPANY): site = ""
-        if not site: site = self.directory(job["company"])
-        if not site:
-            for q in (f"{job['company']} official website", f"{job['company']}"):
-                for t, u, s in self.look(q, 1, f"Searching: {q}"):
-                    if not any(b in u for b in NOT_COMPANY): site = u; break
-                if site: break
-        # Direct slug domain check if search engines returned nothing
-        if not site:
-            slug = re.sub(r"[^a-z0-9]", "", (job["company"] or "").lower())
-            if len(slug) >= 3:
-                for tld in (".com", ".in", ".io", ".co", ".ai"):
-                    cand = slug + tld
-                    if self.mx_hosts(cand):
-                        site = "https://" + cand
-                        self.emit("check", {"what": cand, "state": "done", "detail": "domain verified via MX"})
-                        break
-
+        site, how = self.find_site(job)
+        self.result["site_how"] = how
         if not site:
             # Never hard-stop the outreach pipeline just because search returned 0 results!
             comp = {"name": job["company"], "site": "", "domain": "", "emails": list(job.get("emails") or []),
                     "what": job.get("summary", ""), "hire": "", "signal": "", "pages": [], "people_text": ""}
             self.result["company"] = comp
-            self.emit("company", comp)
-            self.step(1, "done", "No public website yet — using job post")
+            comp["how"] = how; self.emit("company", comp)
+            self.step(1, "done", "No website of theirs found")
             return comp
 
         domain = domain_of(site); root = f"https://{urllib.parse.urlsplit(site if '//' in site else 'https://' + site).netloc}"
@@ -539,7 +566,7 @@ class Run:
                 got = self.read(link, {"about": "Who they are", "careers": "How they hire", "team": "Who works there"}[key], 1)
                 if got: pages[key] = got[1][:3000]; emails |= set(got[3]); people_text.append(got[1][:3000])
         # Public funding / growth signal lookup (never invented; empty if nothing found)
-        sig_rows = self.look(f'"{job["company"]}" raised OR funding OR launched 2025 OR 2026', 1, f"Growth signals: {job['company']}")
+        sig_rows = self.look(f'"{job["company"]}" raised OR funding OR launched 2025 OR 2026', 1, f"Growth signals: {job['company']}", name_keys(job["company"]))
         sig_text = "\n".join(f"{t}: {s}" for t, _, s in sig_rows[:4])[:1800]
         mine = sorted(e for e in emails if e.split("@")[-1].endswith(domain))
         summary = self.ai_json(
@@ -551,9 +578,61 @@ class Run:
                 "hire": summary.get("how_they_hire", ""), "signal": summary.get("signal", ""),
                 "pages": list(pages), "people_text": "\n".join(people_text)[:6000]}
         self.result["company"] = comp
-        self.emit("company", comp)
+        comp["how"] = how; self.emit("company", comp)
         self.step(1, "done", domain)
         return comp
+
+    def find_site(self, job):
+        """The company's own website, from the surest source first. A site is used only when it is clearly this company's:
+        LinkedIn's own company page says so, or the domain or the homepage carries the company's name."""
+        keys = name_keys(job["company"])
+        # 1. LinkedIn's public company page lists the website
+        page = job.get("company_page") or ""
+        if "linkedin.com/company/" in page:
+            got = None
+            self.check(); self.emit("page", {"url": page, "label": "Their LinkedIn page", "state": "reading", "step": 1})
+            try:
+                final, markup = self.fetch(page)
+                got = linkedin_company_site(markup)
+                self.emit("page", {"url": page, "label": "Their LinkedIn page", "state": "read", "title": f"{job['company']} on LinkedIn",
+                                   "lines": ("Website: " + got) if got else "No website listed here", "step": 1})
+            except Problem as e:
+                self.emit("page", {"url": page, "label": "Their LinkedIn page", "state": "failed", "error": str(e), "step": 1})
+            if got and not any(b in got for b in NOT_COMPANY): return got, "listed on their LinkedIn page"
+        # 2. the post itself names it
+        site = job.get("website") or (page if page.startswith("http") and "linkedin.com" not in page else "")
+        if site and not any(b in site for b in NOT_COMPANY) and (domain_fits(domain_of(site), keys) or self.homepage_is(site, keys)):
+            return site, "written in the job post"
+        # 3. a free company directory
+        site = self.directory(job["company"])
+        if site: return site, "from a company directory"
+        # 4. the name as a domain, with a mail server and the name on its homepage
+        for k in keys[:2]:
+            for tld in (".com", ".in", ".io", ".ai", ".co", ".app", ".tech"):
+                cand = k + tld; self.check()
+                self.emit("check", {"what": cand, "state": "checking"})
+                if not self.mx_hosts(cand):
+                    self.emit("check", {"what": cand, "state": "failed", "detail": "no mail server"}); continue
+                if self.homepage_is("https://" + cand, keys, show=False):
+                    self.emit("check", {"what": cand, "state": "done", "detail": f"takes email and says {job['company']}"})
+                    return "https://" + cand, "their name as a web address, checked"
+                self.emit("check", {"what": cand, "state": "unsure", "detail": f"takes email, but its homepage does not say {job['company']}"})
+        # 5. web search, keeping only results whose address carries the name
+        for q in (f"{job['company']} official website", f"{job['company']} company"):
+            for t, u, _ in self.look(q, 1, f"Searching: {q}", keys):
+                if any(b in u for b in NOT_COMPANY): continue
+                if domain_fits(domain_of(u), keys) or (about(t, keys) and self.homepage_is(u, keys, show=False)):
+                    return u, "found by web search, its address carries the name"
+        return "", ""
+
+    def homepage_is(self, url, keys, show=True):
+        """True when the site's homepage names the company (its title or the start of its text)."""
+        root = f"https://{urllib.parse.urlsplit(url if '//' in url else 'https://' + url).netloc}"
+        try:
+            final, markup = self.fetch(root, timeout=10)
+        except Problem: return False
+        title, text, _, _ = page_text(markup, final)
+        return about(title, keys) or about(text[:1500], keys)
 
     def directory(self, company):
         """The company's own domain from Clearbit's free company directory (no key), when its name matches."""
@@ -584,7 +663,7 @@ class Run:
         for q, shown in ((f"\"{job['company']}\" (\"talent acquisition\" OR recruiter OR \"hiring\") {place} site:linkedin.com/in",
                           f"Public profiles: {job['company']} recruiters" + (f" in {place}" if place else "")),
                          (f"\"{job['company']}\" \"{team}\" (manager OR lead OR head) site:linkedin.com/in", f"Public profiles: {job['company']} {team} managers")):
-            rows += self.look(q, 2, shown)
+            rows += self.look(q, 2, shown, name_keys(job["company"]))
             if len(rows) >= 8: break
         results = [{"title": t, "url": u, "snippet": s} for t, u, s in rows][:12]
         got = self.ai_json(
@@ -631,7 +710,20 @@ class Run:
     def email(self, comp, people):
         self.step(3, "working")
         domain = comp.get("domain") or ""
+        in_post = [e for e in ((self.result.get("job") or {}).get("emails") or []) if "@" in e and not e.split("@")[-1].endswith(("example.com", "linkedin.com"))]
+        own_post = [e for e in in_post if domain and e.split("@")[-1].endswith(domain)]
+        if own_post:                                                           # the post says where to write, at the company's own domain
+            best = {"email": own_post[0], "person": "", "confidence": 92, "how": "written in the job post, at the company's own domain"}
+            self.result["emails"] = [best]; self.emit("emails", {"emails": [best]})
+            self.step(3, "done", f"{best['email']} \u00b7 in the post")
+            return best
+        other_post = [{"email": e, "person": "", "confidence": 55, "how": "written in the job post, but not at the company's own domain: check it is really theirs"}
+                      for e in in_post if e not in own_post][:2]
         published = [e for e in comp.get("emails", []) if "@" in e and (not domain or e.split("@")[-1].endswith(domain)) and e.split("@")[-1] not in FREE_MAIL]
+        if not domain and other_post:
+            self.result["emails"] = other_post; self.emit("emails", {"emails": other_post})
+            self.step(3, "done", f"{other_post[0]['email']} \u00b7 in the post, not confirmed")
+            return other_post[0]
         if not domain:
             if published:
                 best = {"email": published[0], "person": "", "confidence": 85, "how": "found directly in the job post"}
