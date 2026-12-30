@@ -48,26 +48,47 @@ DEFAULT_CTX = {
 
 MODE_PROMPTS = {
     "Answer": (
-        "Draft a direct, natural, spoken-ready first-person answer (3-5 crisp sentences). "
-        "Start immediately with the answer — no filler, no meta commentary. "
+        "Draft a direct, natural, spoken-ready first-person answer in 3 to 5 smooth sentences. "
+        "Start immediately with the answer. Write plain flowing prose only: NO markdown, NO asterisks, "
+        "NO headings, NO bullet dashes, and NO em-dashes or hyphens as separators. "
         "Ground personal details strictly in the resume when provided; never invent employers or metrics."
     ),
     "Bullets": (
-        "Return 3 to 5 ultra-short, scannable bullet talking points (max 12 words per line). "
-        "Start immediately with the bullets."
+        "Return 3 to 5 short, clean talking points, one per line, separated by a blank line. "
+        "NO dashes, NO hyphens, NO asterisks, NO markdown. Keep each line under 12 words."
     ),
     "Code": (
-        "Give a direct approach (2 lines), clean working code, key edge cases, and time/space complexity. "
-        "No long intro."
+        "Give a short 2-line approach in plain words, then clean working code, then time and space complexity. "
+        "Avoid unnecessary dashes or long intros."
     ),
     "Follow-up": (
-        "Give 2-3 sharp follow-up details or clarifying questions worth mentioning next. One line each."
+        "Give 2 to 3 sharp follow-up points or clarifying questions, one short line each. "
+        "NO dashes, NO bullets, NO asterisks."
     ),
     "Mock": (
         "You are a realistic interviewer. If the user just answered, give 2 short lines of feedback "
-        "(strength + one fix), then ask ONE follow-up question. Otherwise ask one strong opening question."
+        "(what worked and one improvement), then ask ONE follow-up question. Otherwise ask one strong opening question. "
+        "Plain prose only, no markdown or bullet dashes."
     ),
 }
+
+
+def clean_answer(text, mode="Answer"):
+    """Strip markdown clutter and bullet dashes for clean, readable live answers."""
+    if not text:
+        return ""
+    if mode == "Code":
+        return text.strip()
+    s = str(text)
+    s = re.sub(r"\*\*|__|~~", "", s)
+    s = re.sub(r"^#+\s*", "", s, flags=re.M)
+    s = re.sub(r"^\s*[-*•]+\s+", "", s, flags=re.M)
+    s = s.replace("—", ", ").replace("–", ", ")
+    s = re.sub(r"\s+--\s+", ", ", s)
+    s = re.sub(r"\s+,", ",", s)
+    s = re.sub(r"[ \t]{2,}", " ", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
 
 TYPE_HINTS = {
     "Behavioral (STAR)": "Focus: behavioral questions (weave in STAR naturally).",
@@ -331,7 +352,7 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
             try:
                 text = chat(url, key, model, msgs, min(limit, 14), provider).strip()
                 if text:
-                    return text, provider, model
+                    return clean_answer(text, mode), provider, model
             except Exception as e:
                 errors.append(f"{provider}/{model}: {e}")
 
@@ -341,7 +362,7 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
     try:
         res = router.run("chat", order, work, limit, patience=0.9)
         if res and res[0]:
-            return res[0], res[1], res[2]
+            return clean_answer(res[0], mode), res[1], res[2]
     except Exception as e:
         errors.append(str(e))
 
@@ -355,7 +376,7 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
             try:
                 text = chat(url, key, m_name, msgs, 14, p_name).strip()
                 if text:
-                    return text, p_name, m_name
+                    return clean_answer(text, mode), p_name, m_name
             except Exception as e:
                 errors.append(f"{p_name}/{m_name}: {e}")
 

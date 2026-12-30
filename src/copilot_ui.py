@@ -26,39 +26,39 @@ from PySide6.QtWidgets import (
 
 import copilot
 
-BG = "#FCF5EC"
-PANEL = "#FFFFFF"
-ALT = "#FDEBDD"
-BORDER = "#EFE5D8"
-INK = "#2F2E2A"
-MUTED = "#6F685E"
-ACCENT = "#C4531F"
-ACCENT_HOVER = "#E16A32"
-GREEN = "#2E7D5B"
-BAD = "#B3392F"
+BG = "#000000"
+PANEL = "#050505"
+ALT = "#0C1A15"
+BORDER = "#143529"
+INK = "#00FF9C"
+MUTED = "#00C8D7"
+ACCENT = "#00FF9C"
+ACCENT_HOVER = "#5CFFC0"
+GREEN = "#00FF9C"
+BAD = "#FF5C77"
 
 STYLE = f"""
 QWidget#root {{
     background: {BG};
     border: 1px solid {BORDER};
-    border-radius: 16px;
+    border-radius: 14px;
     color: {INK};
 }}
-QLabel {{ color: {INK}; background: transparent; }}
+QLabel {{ color: {MUTED}; background: transparent; }}
 QPushButton {{
     background: {PANEL};
-    color: {INK};
+    color: {MUTED};
     border: 1px solid {BORDER};
-    border-radius: 10px;
+    border-radius: 8px;
     padding: 4px 9px;
     font-size: 11px;
     font-weight: 600;
 }}
-QPushButton:hover {{ background: {ALT}; border-color: {BORDER}; }}
-QPushButton:disabled {{ color: {MUTED}; opacity: 0.6; }}
+QPushButton:hover {{ background: {ALT}; color: {INK}; border-color: {ACCENT}; }}
+QPushButton:disabled {{ color: #2D4D42; }}
 QPushButton#accent {{
     background: {ACCENT};
-    color: #FFFFFF;
+    color: #000000;
     border: 1px solid {ACCENT};
 }}
 QPushButton#accent:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
@@ -68,20 +68,20 @@ QPushButton#activePill {{
     color: {ACCENT};
 }}
 QPushButton#ok {{
-    background: #E8F4EE;
+    background: #062118;
     border: 1px solid {GREEN};
     color: {GREEN};
 }}
 QComboBox {{
     background: {PANEL};
-    color: {INK};
+    color: {MUTED};
     border: 1px solid {BORDER};
-    border-radius: 10px;
+    border-radius: 8px;
     padding: 3px 8px;
     font-size: 11px;
 }}
 QComboBox QAbstractItemView {{
-    background: {PANEL};
+    background: {BG};
     color: {INK};
     border: 1px solid {BORDER};
     selection-background-color: {ALT};
@@ -91,12 +91,26 @@ QLineEdit, QPlainTextEdit, QListWidget {{
     background: {PANEL};
     color: {INK};
     border: 1px solid {BORDER};
-    border-radius: 12px;
+    border-radius: 10px;
     padding: 7px 9px;
     selection-background-color: {ALT};
     selection-color: {INK};
 }}
-QListWidget::item {{ padding: 4px 6px; border-radius: 6px; }}
+QScrollBar:vertical {{
+    background: {BG};
+    width: 5px;
+    margin: 2px;
+}}
+QScrollBar::handle:vertical {{
+    background: {BORDER};
+    border-radius: 2px;
+    min-height: 24px;
+}}
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
+    height: 0;
+    background: none;
+}}
+QListWidget::item {{ padding: 4px 6px; border-radius: 5px; color: {MUTED}; }}
 QListWidget::item:selected {{ background: {ALT}; color: {ACCENT}; }}
 QCheckBox {{ color: {MUTED}; font-size: 11px; spacing: 4px; }}
 QCheckBox::indicator {{ width: 13px; height: 13px; border-radius: 4px; border: 1px solid {BORDER}; background: {PANEL}; }}
@@ -133,6 +147,7 @@ class InterviewWindow(QWidget):
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(STYLE)
+        self.setCursor(Qt.ArrowCursor)
         self.setWindowOpacity(self.opacity)
         self.resize(620, 380)
         self.setMinimumSize(480, 290)
@@ -280,6 +295,9 @@ class InterviewWindow(QWidget):
 
         self.ans_box = QPlainTextEdit()
         self.ans_box.setReadOnly(True)
+        self.ans_box.setTextInteractionFlags(Qt.NoTextInteraction)
+        self.ans_box.setCursor(Qt.ArrowCursor)
+        self.ans_box.viewport().setCursor(Qt.ArrowCursor)
         self.ans_box.setPlaceholderText("Answer appears here instantly. Click Listen, Screen, or type below.")
         self._apply_font()
         root.addWidget(self.ans_box, 1)
@@ -288,6 +306,7 @@ class InterviewWindow(QWidget):
         bot = QHBoxLayout()
         bot.setSpacing(5)
         self.inp = QLineEdit()
+        self.inp.setCursor(Qt.ArrowCursor)
         self.inp.setPlaceholderText("Ask or paste question (Enter to answer)…")
         self.inp.returnPressed.connect(lambda: self._ask_now(self.inp.text()))
         bot.addWidget(self.inp, 1)
@@ -308,7 +327,15 @@ class InterviewWindow(QWidget):
 
         self._fill_models(self.prov_pick.currentText())
 
+    def _scroll_answer(self, delta):
+        bar = self.ans_box.verticalScrollBar()
+        bar.setValue(bar.value() + delta)
+
     def _bind_shortcuts(self):
+        QShortcut(QKeySequence("Up"), self, lambda: self._scroll_answer(-54))
+        QShortcut(QKeySequence("Down"), self, lambda: self._scroll_answer(54))
+        QShortcut(QKeySequence("PageUp"), self, lambda: self._scroll_answer(-180))
+        QShortcut(QKeySequence("PageDown"), self, lambda: self._scroll_answer(180))
         QShortcut(QKeySequence("Ctrl+Shift+S"), self, self._read_screen)
         QShortcut(QKeySequence("Ctrl+Shift+L"), self, self._toggle_listen)
         QShortcut(QKeySequence("Ctrl+Shift+H"), self, self._toggle_private)

@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.5
+- Pure black Interview overlay with neon green and cyan
+- Clean answers with no bullet dashes or markdown clutter
+- Arrow cursor always, Up/Down keys scroll the answer
+
 ## 0.38.4
 - Hears interviewer on headphones or speakers directly
 - Built-in Windows WASAPI loopback, zero extra setup
