@@ -275,6 +275,7 @@ def _parse_pdf_cmap(stream_bytes):
             except Exception:
                 pass
     for block in re.findall(rb"beginbfrange\s*(.*?)\s*endbfrange", stream_bytes, re.S):
+        # Range form: <start> <end> <dst>
         for start, end, dst in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block):
             try:
                 s_i, e_i, d_i = int(start, 16), int(end, 16), int(dst, 16)
@@ -283,6 +284,15 @@ def _parse_pdf_cmap(stream_bytes):
                     continue
                 for n in range(e_i - s_i + 1):
                     cmap[f"{s_i + n:0{w}X}"] = chr(d_i + n)
+            except Exception:
+                pass
+        # Array form: <start> <end> [<u1> <u2> ...]
+        for start, end, arr in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]+)\]", block):
+            try:
+                s_i, w = int(start, 16), len(start)
+                vals = re.findall(rb"<([0-9A-Fa-f]+)>", arr)
+                for n, v in enumerate(vals):
+                    cmap[f"{s_i + n:0{w}X}"] = bytes.fromhex(v.decode()).decode("utf-16-be", "ignore")
             except Exception:
                 pass
     return cmap
@@ -320,12 +330,53 @@ def _decode_pdf_hex(hex_bytes, cmap):
         return ""
 
 
+def _decode_pdf_literal(s):
+    s = re.sub(rb"\\([0-7]{1,3})", lambda x: bytes([int(x.group(1), 8) & 0xFF]), s)
+    s = (
+        s.replace(rb"\n", b"\n")
+        .replace(rb"\r", b" ")
+        .replace(rb"\t", b" ")
+        .replace(rb"\(", b"(")
+        .replace(rb"\)", b")")
+        .replace(rb"\\", b"\\")
+    )
+    try:
+        return s.decode("utf-8")
+    except Exception:
+        return s.decode("latin-1", "ignore")
+
+
+def _extract_stream_text(raw, cmap):
+    """Extract text tokens from a content stream, keeping word spaces for TJ kerning offsets."""
+    parts = []
+    # Match TJ arrays or standalone strings (literal or hex)
+    for m in re.finditer(rb"\[(.*?)\]\s*TJ|\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj|<([0-9A-Fa-f\s]+)>\s*Tj", raw, re.S):
+        if m.group(1) is not None:
+            for it in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>|(-?\d+(?:\.\d+)?)", m.group(1)):
+                if it.group(1) is not None:
+                    parts.append(_decode_pdf_literal(it.group(1)))
+                elif it.group(2) is not None:
+                    parts.append(_decode_pdf_hex(it.group(2), cmap))
+                elif it.group(3) is not None:
+                    try:
+                        if float(it.group(3)) <= -120:
+                            parts.append(" ")
+                    except ValueError:
+                        pass
+            parts.append(" ")
+        elif m.group(2) is not None:
+            parts.append(_decode_pdf_literal(m.group(2)) + " ")
+        elif m.group(3) is not None:
+            parts.append(_decode_pdf_hex(m.group(3), cmap) + " ")
+    return "".join(parts)
+
+
 def extract_pdf_text(path, most=14000):
-    """Extract readable text from PDFs (plain, FlateDecode, and ToUnicode CID/hex fonts) using stdlib only."""
+    """Extract readable text from PDFs (plain, FlateDecode, ToUnicode CMap & TJ spacing) using stdlib only."""
     with open(path, "rb") as f:
         data = f.read()
     streams = []
-    cmap = {}
+    cmaps = []
     for m in re.finditer(rb"stream(?:\r\n|\n|\r)(.*?)(?:\r\n|\n|\r)?endstream", data, re.S):
         raw = m.group(1).strip(b"\r\n")
         try:
@@ -335,38 +386,27 @@ def extract_pdf_text(path, most=14000):
                 raw = zlib.decompress(m.group(1))
             except Exception:
                 pass
-        streams.append(raw)
         if b"beginbfchar" in raw or b"beginbfrange" in raw:
-            cmap.update(_parse_pdf_cmap(raw))
+            cm = _parse_pdf_cmap(raw)
+            if cm:
+                cmaps.append(cm)
+        streams.append(raw)
+
+    # First-seen mapping per code (avoid later subset fonts overwriting A -> Z)
+    cmap = {}
+    for cm in cmaps:
+        for k, v in cm.items():
+            cmap.setdefault(k, v)
 
     chunks = []
     for raw in streams:
         if b"BT" not in raw and b"Tj" not in raw and b"TJ" not in raw:
             continue
-        # Decode literal (text) strings and <hex> strings inside text blocks
-        for tok in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>", raw):
-            if tok.group(1) is not None:
-                s = tok.group(1)
-                s = re.sub(rb"\\([0-7]{1,3})", lambda x: bytes([int(x.group(1), 8) & 0xFF]), s)
-                s = (
-                    s.replace(rb"\n", b"\n")
-                    .replace(rb"\r", b" ")
-                    .replace(rb"\t", b" ")
-                    .replace(rb"\(", b"(")
-                    .replace(rb"\)", b")")
-                    .replace(rb"\\", b"\\")
-                )
-                try:
-                    txt = s.decode("utf-8")
-                except Exception:
-                    txt = s.decode("latin-1", "ignore")
-            else:
-                txt = _decode_pdf_hex(tok.group(2), cmap)
-            txt = " ".join(txt.split())
-            if txt:
-                chunks.append(txt)
+        t = _extract_stream_text(raw, cmap)
+        if t.strip():
+            chunks.append(t)
 
-    out = re.sub(r"\s+", " ", " ".join(chunks)).strip()
+    out = re.sub(r"[ \t]+", " ", " ".join(chunks)).strip()
     out = "".join(ch for ch in out if ch in "\n\t" or ord(ch) >= 32)
     return out[:most]
 

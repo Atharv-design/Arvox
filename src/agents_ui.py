@@ -140,77 +140,100 @@ class Pages:
     def new_chat(self): self.history.clear(); self.chat_view.setPlainText("")
 
     # ------------------------------------------------------------ Copilot
-    def _cp_group(self, title, widget):
-        col = QVBoxLayout(); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(4)
-        col.addWidget(self.k.label(title, 11, 700, self.k.SOFT))
+    def _cp_group(self, title, widget, extra_bottom=0):
+        wrap = QWidget()
+        col = QVBoxLayout(wrap)
+        col.setContentsMargins(0, 0, 0, extra_bottom)
+        col.setSpacing(6)
+        lbl = self.k.label(title, 11, 700, self.k.SOFT)
+        lbl.setMinimumHeight(16)
+        col.addWidget(lbl)
         col.addWidget(widget)
-        return col
+        return wrap
 
     def copilot_page(self):
         k = self.k; p, col = self.page()
+        col.setSpacing(14)
         self.cp_win = None; self.cp_sessions = []
         inp_css = (
             f"QLineEdit, QPlainTextEdit {{ background: {k.CREAM}; border: 1px solid #E4D7C8; "
-            f"border-radius: 10px; padding: 7px 10px; color: {k.INK}; }}"
+            f"border-radius: 10px; padding: 8px 10px; color: {k.INK}; }}"
             f"QLineEdit:focus, QPlainTextEdit:focus {{ border: 1px solid {k.CORAL}; background: #FFFFFF; }}"
             f"QScrollBar:vertical {{ background: transparent; width: 6px; margin: 3px; }}"
             f"QScrollBar::handle:vertical {{ background: #D9CBB9; border-radius: 3px; min-height: 20px; }}"
             f"QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: none; }}"
         )
 
-        c = self.card("Interview Copilot", "Set up your role and resume once, then click Start Interview.")
-        c.box.setSpacing(10)
+        # Card 1: Interview Setup
+        c1 = self.card("Interview Setup", "Choose your role, language, provider and fastest model.")
+        c1.box.setSpacing(12)
 
-        r1 = QHBoxLayout(); r1.setSpacing(10)
+        r1 = QHBoxLayout(); r1.setSpacing(12)
         self.cp_role = self.field("e.g. Full Stack Developer")
         self.cp_company = self.field("Optional")
-        self.cp_role.setMinimumHeight(34); self.cp_company.setMinimumHeight(34)
+        self.cp_role.setMinimumHeight(38); self.cp_company.setMinimumHeight(38)
         self.cp_role.setStyleSheet(inp_css); self.cp_company.setStyleSheet(inp_css)
-        r1.addLayout(self._cp_group("Role", self.cp_role), 1)
-        r1.addLayout(self._cp_group("Company", self.cp_company), 1)
-        c.box.addLayout(r1)
+        r1.addWidget(self._cp_group("Role", self.cp_role), 1)
+        r1.addWidget(self._cp_group("Company", self.cp_company), 1)
+        c1.box.addLayout(r1)
 
-        r2 = QHBoxLayout(); r2.setSpacing(10)
-        self.cp_type = k.Combo(); self.cp_type.addItems(copilot.INTERVIEW_TYPES); self.cp_type.setMinimumHeight(34)
-        self.cp_lang = k.Combo(); self.cp_lang.addItems(copilot.LANGUAGES); self.cp_lang.setMinimumHeight(34)
-        r2.addLayout(self._cp_group("Interview type", self.cp_type), 1)
-        r2.addLayout(self._cp_group("Language", self.cp_lang), 1)
-        c.box.addLayout(r2)
+        r2 = QHBoxLayout(); r2.setSpacing(12)
+        self.cp_type = k.Combo(); self.cp_type.addItems(copilot.INTERVIEW_TYPES); self.cp_type.setMinimumHeight(36)
+        self.cp_lang = k.Combo(); self.cp_lang.addItems(copilot.LANGUAGES); self.cp_lang.setMinimumHeight(36)
+        r2.addWidget(self._cp_group("Interview type", self.cp_type), 1)
+        r2.addWidget(self._cp_group("Language", self.cp_lang), 1)
+        c1.box.addLayout(r2)
 
-        r3 = QHBoxLayout(); r3.setSpacing(10)
-        self.cp_prov = k.Combo(); self.cp_prov.currentTextChanged.connect(self._cp_fill_models); self.cp_prov.setMinimumHeight(34)
-        self.cp_model = k.Combo(); self.cp_model.setMinimumHeight(34)
-        r3.addLayout(self._cp_group("Provider", self.cp_prov), 1)
-        r3.addLayout(self._cp_group("Model (fastest first)", self.cp_model), 1)
-        c.box.addLayout(r3)
+        r3 = QHBoxLayout(); r3.setSpacing(12)
+        self.cp_prov = k.Combo(); self.cp_prov.currentTextChanged.connect(self._cp_fill_models); self.cp_prov.setMinimumHeight(36)
+        self.cp_model = k.Combo(); self.cp_model.setMinimumHeight(36)
+        r3.addWidget(self._cp_group("Provider", self.cp_prov), 1)
+        r3.addWidget(self._cp_group("Model (fastest first)", self.cp_model), 1)
+        c1.box.addLayout(r3)
+        col.addWidget(c1)
+
+        # Card 2: Resume & Context (generous vertical room, zero overlap)
+        c2 = self.card("Resume & Context", "Upload a PDF or paste text. Saved locally on this PC.")
+        c2.box.setSpacing(14)
 
         self.cp_resume = QPlainTextEdit()
-        self.cp_resume.setPlaceholderText("Paste resume text or click Upload PDF below")
-        self.cp_resume.setFont(k.font(12)); self.cp_resume.setFixedHeight(78)
+        self.cp_resume.setPlaceholderText("Paste resume text or click Upload PDF / txt below")
+        self.cp_resume.setFont(k.font(12))
+        self.cp_resume.setMinimumHeight(112)
+        self.cp_resume.setMaximumHeight(130)
         self.cp_resume.setStyleSheet(inp_css)
-        c.box.addLayout(self._cp_group("Resume", self.cp_resume))
+        c2.box.addWidget(self._cp_group("Resume", self.cp_resume, extra_bottom=4))
 
         self.cp_notes = QPlainTextEdit()
         self.cp_notes.setPlaceholderText("Job description or meeting notes (optional)")
-        self.cp_notes.setFont(k.font(12)); self.cp_notes.setFixedHeight(64)
+        self.cp_notes.setFont(k.font(12))
+        self.cp_notes.setMinimumHeight(90)
+        self.cp_notes.setMaximumHeight(110)
         self.cp_notes.setStyleSheet(inp_css)
-        c.box.addLayout(self._cp_group("Job description / notes", self.cp_notes))
+        c2.box.addWidget(self._cp_group("Job description / notes", self.cp_notes, extra_bottom=4))
 
         self.cp_extra = self.field("e.g. keep answers crisp and under 45 seconds")
-        self.cp_extra.setMinimumHeight(34); self.cp_extra.setStyleSheet(inp_css)
-        c.box.addLayout(self._cp_group("Extra instructions", self.cp_extra))
+        self.cp_extra.setMinimumHeight(38)
+        self.cp_extra.setStyleSheet(inp_css)
+        c2.box.addWidget(self._cp_group("Extra instructions", self.cp_extra, extra_bottom=4))
 
-        row = QHBoxLayout(); row.setSpacing(10)
+        row = QHBoxLayout(); row.setSpacing(12)
         row.addWidget(k.button("Upload PDF / txt", "link", self.cp_load_file))
         row.addWidget(k.button("Save setup", "link", self.cp_save))
         row.addStretch()
-        row.addWidget(k.button("Start Interview", "soft", self.cp_start))
-        c.box.addLayout(row); col.addWidget(c)
+        start_btn = k.button("Start Interview", "soft", self.cp_start)
+        start_btn.setMinimumHeight(38)
+        row.addWidget(start_btn)
+        c2.box.addLayout(row)
+        col.addWidget(c2)
 
-        c = self.card("Past interviews", "Saved locally when you end an interview.")
-        c.box.setSpacing(8)
-        self.cp_hist_rows = QVBoxLayout(); self.cp_hist_rows.setSpacing(6)
-        c.box.addLayout(self.cp_hist_rows); col.addWidget(c)
+        # Card 3: Past interviews
+        c3 = self.card("Past interviews", "Saved locally when you end an interview.")
+        c3.box.setSpacing(8)
+        self.cp_hist_rows = QVBoxLayout(); self.cp_hist_rows.setSpacing(8)
+        c3.box.addLayout(self.cp_hist_rows)
+        col.addWidget(c3)
+        col.addSpacing(8)
         return p
 
     def _cp_ctx(self):

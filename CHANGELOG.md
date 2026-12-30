@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.10
+- Spacious 3-card layout on the Interview Copilot page
+- Fixed text box borders overlapping labels below them
+- Fixed PDF letter mapping and spacing for resumes
+
 ## 0.38.9
 - Smarter PDF resume reading (Word, Docs, Canva, Chrome)
 - Clean form hierarchy with zero overlap on Copilot page
