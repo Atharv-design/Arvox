@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.18
+- Added Small / Medium / Large length picker in overlay
+- Changing length applies right away and saves preference
+- Stops AI asking follow-up questions in Answer mode
+
 ## 0.38.17
 - Live streaming answers + 60s rate-limit auto-rotation
 - Connected-only providers, all models & strict rules

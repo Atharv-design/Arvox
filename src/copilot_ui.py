@@ -51,7 +51,7 @@ QPushButton {{
     color: {MUTED};
     border: 1px solid {BORDER};
     border-radius: 8px;
-    padding: 4px 9px;
+    padding: 4px 7px;
     font-size: 11px;
     font-weight: 600;
 }}
@@ -135,7 +135,8 @@ class InterviewWindow(QWidget):
         self.screen_text = ""
         self.image_b64 = ""
         self.last_q = ""
-        self.mode = "Mock" if ctx.get("interview_type") == "Mock Interview" else "Answer"
+        self.mode = "Answer"
+        self.length = ctx.get("length") if ctx.get("length") in copilot.LENGTHS else "Medium"
         self.font_pt = 12
         self.saved_font_pt = 12
         self.teleprompter_on = False
@@ -256,6 +257,13 @@ class InterviewWindow(QWidget):
         self.src_pick.setToolTip("Audio source: Call audio captures interviewer even on headphones")
         self.src_pick.addItems(["Call", "Mic"])
         pm.addWidget(self.src_pick)
+
+        self.len_pick = QComboBox()
+        self.len_pick.setToolTip("Answer length: applies immediately to every answer")
+        self.len_pick.addItems(copilot.LENGTHS)
+        self.len_pick.setCurrentText(self.length)
+        self.len_pick.currentTextChanged.connect(self._length_changed)
+        pm.addWidget(self.len_pick)
 
         self.listen_btn = QPushButton("Listen")
         self.listen_btn.setToolTip("Start/stop listening (Ctrl+L)")
@@ -636,6 +644,20 @@ class InterviewWindow(QWidget):
             copilot.save_context(self.ctx)
         except OSError:
             pass
+
+    def _length_changed(self, length):
+        if length not in copilot.LENGTHS:
+            return
+        self.length = length
+        self.ctx["length"] = length
+        try:
+            copilot.save_context(self.ctx)
+        except OSError:
+            pass
+        self._touch_active()
+        self.set_status(f"Answer length: {length}", True)
+        if self.last_q and not self.busy:
+            self._ask_now(self.last_q, add_to_list=False)
 
     def set_status(self, text, good=None):
         color = GREEN if good else BAD if good is False else MUTED

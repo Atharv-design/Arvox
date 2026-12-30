@@ -37,12 +37,20 @@ INTERVIEW_TYPES = [
 ]
 LANGUAGES = ["English", "Hinglish"]
 MODES = ["Answer", "Bullets", "Code", "Follow-up", "Mock"]
+LENGTHS = ["Small", "Medium", "Large"]
+
+LENGTH_SPECS = {
+    "Small": ("LENGTH: Keep it SHORT and crisp — 2 sentences maximum (~25 to 40 words). Get straight to the point.", 160),
+    "Medium": ("LENGTH: Keep it MODERATE and balanced — 4 to 5 smooth sentences (~60 to 90 words). Neither too short nor too long.", 360),
+    "Large": ("LENGTH: Give a DETAILED, thorough spoken answer — 6 to 9 sentences with a brief example or trade-off (~120 to 180 words).", 680),
+}
 
 DEFAULT_CTX = {
     "role": "",
     "company": "",
     "interview_type": "Behavioral (STAR)",
     "language": "English",
+    "length": "Medium",
     "provider": "",
     "model": "",
     "extra": "",
@@ -54,21 +62,22 @@ DEFAULT_CTX = {
 
 MODE_PROMPTS = {
     "Answer": (
-        "Draft a direct, natural, spoken-ready first-person answer in 3 to 5 smooth sentences. "
+        "Draft a direct, natural, spoken-ready first-person answer. "
         "Start immediately with the answer. Write plain flowing prose only: NO markdown, NO asterisks, "
         "NO headings, NO bullet dashes, and NO em-dashes or hyphens as separators. "
+        "NEVER ask a question back to the user or end with a follow-up question. "
         "Ground personal details strictly in the resume when provided; never invent employers or metrics."
     ),
     "Bullets": (
-        "Return 3 to 5 short, clean talking points, one per line, separated by a blank line. "
-        "NO dashes, NO hyphens, NO asterisks, NO markdown. Keep each line under 12 words."
+        "Return clean, short talking points, one per line, separated by a blank line. "
+        "NO dashes, NO hyphens, NO asterisks, NO markdown. NEVER ask a question back."
     ),
     "Code": (
         "Give a short 2-line approach in plain words, then clean working code, then time and space complexity. "
-        "Avoid unnecessary dashes or long intros."
+        "Avoid unnecessary dashes or long intros. NEVER ask a question back."
     ),
     "Follow-up": (
-        "Give 2 to 3 sharp follow-up points or clarifying questions, one short line each. "
+        "Give 2 to 3 sharp follow-up points or clarifying details, one short line each. "
         "NO dashes, NO bullets, NO asterisks."
     ),
     "Mock": (
@@ -639,6 +648,8 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
         else "Reply in clear, natural English."
     )
     extra = (ctx.get("extra") or "").strip()
+    length = ctx.get("length") if ctx.get("length") in LENGTH_SPECS else "Medium"
+    len_rule, _ = LENGTH_SPECS[length]
     parts = []
     if extra:
         parts.append(
@@ -649,6 +660,7 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
         "You are Arvox Interview Copilot. Answer immediately and concisely for live speaking.",
         TYPE_HINTS.get(ctx.get("interview_type", ""), ""),
         MODE_PROMPTS.get(mode, MODE_PROMPTS["Answer"]),
+        len_rule,
         lang_rule,
     ]
     role, company = (ctx.get("role") or "").strip(), (ctx.get("company") or "").strip()
@@ -777,7 +789,9 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
     elif provider:
         order = [provider] + order
 
-    max_tok = 900 if mode == "Code" else 360
+    length = (ctx or {}).get("length") if (ctx or {}).get("length") in LENGTH_SPECS else "Medium"
+    _, len_tok = LENGTH_SPECS[length]
+    max_tok = 900 if mode == "Code" else len_tok
     # Build ordered (provider, model) candidate list across ALL connected providers
     cands = []
     seen_c = set()
