@@ -15,14 +15,16 @@ import time
 import webbrowser
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QVBoxLayout, QWidget)
 
 import agents
 import apps
 import auth
 import auth_ui
+import copilot
+import copilot_ui
 
-TABS = ["Chat", "Agents", "Providers", "Apps", "Data sources", "Logs", "Engine"]
+TABS = ["Chat", "Copilot", "Agents", "Providers", "Apps", "Data sources", "Logs", "Engine"]
 DEFAULT_AGENT = "orchestrator"
 SHOWN_AGENTS = ["orchestrator", "simple", "deep_research", "native_react", "monitor_operative", "morning_digest"]
 
@@ -106,12 +108,13 @@ class Pages:
 
     def build(self):
         self.states = []
-        return [self.chat_page(), self.agents_page(), self.providers_page(), self.apps_page(), self.data_page(), self.logs_page(), self.engine_page()]
+        return [self.chat_page(), self.copilot_page(), self.agents_page(), self.providers_page(), self.apps_page(), self.data_page(), self.logs_page(), self.engine_page()]
 
     def shown(self, name):
         """A page came into view: its numbers are fetched again (the engine is started first if needed)."""
         if name == "Providers": self.fill_providers(); return                  # keys and providers need no engine
         if name == "Apps": self.fill_apps(); return                            # websites need no engine; data apps start it on Connect
+        if name == "Copilot": self.load_copilot(); return                      # uses Arvox's own AI router, needs no engine
         if not agents.installed(): self.state("The agent engine is not part of this Arvox build.", False); return
         if not agents.engine.running(): self.state("Starting the agent engine\u2026 (the first time can take half a minute)")
         fetch = {"Agents": self.load_agents, "Data sources": self.load_data, "Logs": self.load_logs, "Engine": self.load_engine}.get(name)
@@ -135,6 +138,129 @@ class Pages:
         col.addWidget(c); return p
 
     def new_chat(self): self.history.clear(); self.chat_view.setPlainText("")
+
+    # ------------------------------------------------------------ Copilot
+    def copilot_page(self):
+        k = self.k; p, col = self.page()
+        self.cp_win = None; self.cp_sessions = []
+
+        c = self.card("Interview Copilot", "Set up your role and resume once. Click Start Interview to open the dedicated dark Parakeet-style overlay. End Interview returns right back to normal Arvox.")
+        r1 = QHBoxLayout(); r1.setSpacing(6)
+        self.cp_role = self.field("Role (e.g. Software Engineer)")
+        self.cp_company = self.field("Company (optional)")
+        r1.addWidget(self.cp_role, 1); r1.addWidget(self.cp_company, 1)
+        c.box.addLayout(r1)
+
+        r2 = QHBoxLayout(); r2.setSpacing(6)
+        r2.addWidget(k.label("Type", 12, 600))
+        self.cp_type = k.Combo(); self.cp_type.addItems(copilot.INTERVIEW_TYPES)
+        r2.addWidget(self.cp_type, 2)
+        r2.addWidget(k.label("Language", 12, 600))
+        self.cp_lang = k.Combo(); self.cp_lang.addItems(copilot.LANGUAGES)
+        r2.addWidget(self.cp_lang, 1)
+        c.box.addLayout(r2)
+
+        self.cp_resume = QPlainTextEdit(); self.cp_resume.setPlaceholderText("Paste your resume summary or key projects (saved locally, redacted before sending to AI)")
+        self.cp_resume.setFont(k.font(12)); self.cp_resume.setFixedHeight(86)
+        self.cp_resume.setStyleSheet(f"QPlainTextEdit {{ background: {k.CREAM}; border: 1px solid {k.LINE}; border-radius: 10px; padding: 6px; color: {k.INK}; }}")
+        c.box.addWidget(self.cp_resume)
+
+        self.cp_notes = QPlainTextEdit(); self.cp_notes.setPlaceholderText("Job description or meeting notes (optional)")
+        self.cp_notes.setFont(k.font(12)); self.cp_notes.setFixedHeight(60)
+        self.cp_notes.setStyleSheet(f"QPlainTextEdit {{ background: {k.CREAM}; border: 1px solid {k.LINE}; border-radius: 10px; padding: 6px; color: {k.INK}; }}")
+        c.box.addWidget(self.cp_notes)
+
+        self.cp_extra = self.field("Extra instructions (e.g. keep answers under 45 seconds)")
+        c.box.addWidget(self.cp_extra)
+
+        row = QHBoxLayout(); row.setSpacing(6)
+        row.addWidget(k.button("Load resume (.txt/.md)", "link", self.cp_load_file))
+        row.addWidget(k.button("Save setup", "link", self.cp_save))
+        row.addStretch()
+        row.addWidget(k.button("Start Interview", "soft", self.cp_start))
+        c.box.addLayout(row); col.addWidget(c)
+
+        c = self.card("Past interviews", "Transcripts saved locally on this PC when you end an interview.")
+        self.cp_hist_rows = QVBoxLayout(); self.cp_hist_rows.setSpacing(4)
+        c.box.addLayout(self.cp_hist_rows); col.addWidget(c)
+        return p
+
+    def _cp_ctx(self):
+        return {
+            "role": self.cp_role.text().strip(),
+            "company": self.cp_company.text().strip(),
+            "interview_type": self.cp_type.currentText(),
+            "language": self.cp_lang.currentText(),
+            "extra": self.cp_extra.text().strip(),
+            "resume": self.cp_resume.toPlainText(),
+            "notes": self.cp_notes.toPlainText(),
+        }
+
+    def load_copilot(self):
+        ctx = copilot.load_context()
+        if not self.cp_role.text(): self.cp_role.setText(ctx["role"])
+        if not self.cp_company.text(): self.cp_company.setText(ctx["company"])
+        if not self.cp_extra.text(): self.cp_extra.setText(ctx["extra"])
+        if not self.cp_resume.toPlainText(): self.cp_resume.setPlainText(ctx["resume"])
+        if not self.cp_notes.toPlainText(): self.cp_notes.setPlainText(ctx["notes"])
+        self.cp_type.setCurrentText(ctx["interview_type"])
+        self.cp_lang.setCurrentText(ctx["language"])
+        self.fill_cp_history()
+        order = self.order()
+        self.state(f"Ready for interview ({order[0]})" if order else "Add an AI key on Set up or Providers first.", bool(order))
+
+    def cp_load_file(self):
+        path, _ = QFileDialog.getOpenFileName(self.w, "Load resume or notes", "", "Text files (*.txt *.md);;All files (*.*)")
+        if not path: return
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as f:
+                self.cp_resume.setPlainText(f.read(14000))
+            self.cp_save()
+        except OSError as e:
+            self.state(f"Could not read file: {e}", False)
+
+    def cp_save(self):
+        try:
+            copilot.save_context(self._cp_ctx())
+            self.state("Interview setup saved on this PC.", True)
+        except OSError as e:
+            self.state(f"Could not save setup: {e}", False)
+
+    def cp_start(self):
+        order = self.order()
+        if not order:
+            self.state("Add an AI key on Set up or Providers first.", False); return
+        self.cp_save()
+        if self.cp_win is not None:
+            try:
+                self.cp_win.show(); self.cp_win.raise_(); self.cp_win.activateWindow(); return
+            except RuntimeError:
+                self.cp_win = None
+        ctx = self._cp_ctx()
+        self.w.hide()
+        def ended(saved_path):
+            self.cp_win = None
+            self.w.show(); self.w.raise_(); self.w.activateWindow()
+            self.fill_cp_history()
+            self.state("Interview ended & transcript saved." if saved_path else "Interview ended. Back to normal Arvox.", True)
+        self.cp_win = copilot_ui.InterviewWindow(self.app, self.app.router, self.order, ctx, on_close=ended)
+        self.cp_win.show(); self.cp_win.raise_(); self.cp_win.activateWindow()
+
+    def fill_cp_history(self):
+        k = self.k; self.clear(self.cp_hist_rows)
+        sessions = copilot.list_sessions()
+        if not sessions:
+            self.cp_hist_rows.addWidget(k.label("No saved interviews yet.", 12, 400, k.SOFT)); return
+        for s in sessions[:8]:
+            role = s.get("role") or "Interview"
+            comp = f" · {s['company']}" if s.get("company") else ""
+            when = (s.get("created_at") or "").replace("T", " ")[:16]
+            row = QHBoxLayout(); row.setSpacing(6)
+            row.addWidget(k.label(f"{role}{comp}  ({when})", 12, 600), 1)
+            row.addWidget(k.button("View", "link", lambda d=s: QMessageBox.information(self.w, role, copilot.format_session(d))))
+            row.addWidget(k.button("Copy", "link", lambda d=s: (QApplication.clipboard().setText(copilot.format_session(d)), self.state("Transcript copied.", True))))
+            row.addWidget(k.button("Delete", "link", lambda p=s["path"]: (copilot.delete_session(p), self.fill_cp_history())))
+            self.cp_hist_rows.addLayout(row)
 
     def say(self, who, text):
         self.chat_view.appendPlainText(f"{who}: {text}\n"); self.chat_view.verticalScrollBar().setValue(self.chat_view.verticalScrollBar().maximum())
