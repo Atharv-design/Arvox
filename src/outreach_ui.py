@@ -137,6 +137,7 @@ class OutreachWindow(QDialog):
         self.link.returnPressed.connect(self.start)
         top.addWidget(self.link, 1)
         self.go = k.button("Find and write", "primary", self.start); self.go.setMinimumHeight(40); top.addWidget(self.go)
+        top.addWidget(k.button("Discover", "link", self.open_discover))
         top.addWidget(k.button("Your profile", "link", self.edit_profile))
         top.addWidget(k.button("History", "link", self.show_history))
         outer.addLayout(top)
@@ -300,8 +301,81 @@ class OutreachWindow(QDialog):
         self.go.setText("Stop"); self.go.clicked.disconnect(); self.go.clicked.connect(lambda: self.stop())
         self.say("Working\u2026 you can watch every page and check below.", None)
         self.run = outreach.Run(url, prof, self.pages.outreach_ask, lambda kind, data: self.bridge.got.emit(kind, data),
-                                hunter_key=self.k.get_key("Hunter"))
+                                hunter_key=self.k.get_key("Hunter"), read_open_tab=self.read_open_tab)
         threading.Thread(target=self.run.go, daemon=True).start()
+
+    def read_open_tab(self):
+        """Read text from the browser tab behind Arvox (sanctioned Windows UIA via guide.py)."""
+        try:
+            import guide
+            page = guide.read_page(wait=0.5, fresh=True)
+            if not page: return ""
+            return guide.as_text(page, most=12000) or ""
+        except Exception:
+            return ""
+
+    def use_open_tab_now(self):
+        self.say("Reading the job from your open browser tab…", None)
+        txt = self.read_open_tab()
+        if len((txt or "").strip()) < 80:
+            self.say("Click your browser window with the job open, or paste the job text instead.", False)
+            return
+        self.link.setText(txt.strip()[:12000])
+        self.start()
+
+    def paste_job_text(self):
+        txt, ok = QInputDialog.getMultiLineText(self, "Paste job text", "Copy the job description from your browser and paste it here:")
+        if ok and txt.strip():
+            self.link.setText(txt.strip()[:12000])
+            self.start()
+
+    def open_discover(self):
+        role, ok = QInputDialog.getText(self, "Discover hiring startups", "Role or skill (e.g. Full Stack, Python, React):", text="Full Stack Developer")
+        if not ok: return
+        where, _ = QInputDialog.getText(self, "Location (optional)", "City or Remote (leave blank for anywhere):")
+        self.clear_right()
+        k = self.k
+        self.rlay.addWidget(k.label(f"Finding fresh direct-hiring posts for “{role.strip() or 'engineer'}”…", 15, 800))
+        self.rlay.addStretch()
+        self.say("Searching public HN 'Who is hiring?' threads & startup boards…", None)
+
+        def work():
+            return outreach.discover_roles(role.strip(), where.strip(), limit=10)
+
+        def done(rows):
+            self.clear_right()
+            self.rlay.addWidget(k.label(f"Fresh hiring posts ({len(rows)})", 18, 800))
+            self.rlay.addWidget(k.label("Click any role to run the full 5-step email outreach.", 12, 400, k.SOFT, True))
+            if not rows:
+                self.rlay.addWidget(k.label("No matching posts found right now. Try a broader role.", 13, 400, k.SOFT))
+                self.rlay.addStretch()
+                self.say("No matches found.", None)
+                return
+            sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+            holder = QWidget(); holder.setStyleSheet("background: transparent;")
+            col = QVBoxLayout(holder); col.setContentsMargins(0, 4, 0, 4); col.setSpacing(8)
+            for item in rows:
+                rc = card(14, "white", k.LINE)
+                rl = QHBoxLayout(rc); rl.setContentsMargins(14, 10, 14, 10); rl.setSpacing(10)
+                info = QVBoxLayout(); info.setSpacing(2)
+                info.addWidget(k.label(f"{item['company']}  ·  {item['title']}", 13, 700, k.INK, True))
+                info.addWidget(k.label(f"{item['source']}  ·  {item['signal']}  ·  {item['location']}", 11, 400, k.SOFT, True))
+                rl.addLayout(info, 1)
+                seed = item.get("text") if len(item.get("text") or "") > 100 else item["url"]
+                rl.addWidget(k.button("Reach out", "soft", lambda s=seed: (self.link.setText(s), self.start())))
+                col.addWidget(rc)
+            col.addStretch(); sc.setWidget(holder)
+            self.rlay.addWidget(sc, 1)
+            self.say(f"Found {len(rows)} fresh hiring posts. Pick one to draft your email.", True)
+
+        self.bridge_run(work, done)
+
+    def bridge_run(self, work, done):
+        def _t():
+            try: r = work()
+            except Exception as e: r = e
+            QTimer.singleShot(0, lambda res=r: done(res))
+        threading.Thread(target=_t, daemon=True).start()
 
     def stop(self):
         if self.run: self.run.stop.set()
@@ -409,11 +483,29 @@ class OutreachWindow(QDialog):
         acts = QHBoxLayout(); acts.setSpacing(10)
         self.gmail = k.button("Open in Gmail", "primary", self.open_gmail); acts.addWidget(self.gmail)
         acts.addWidget(k.button("Copy", "soft", self.copy))
+        acts.addWidget(k.button("Follow-up", "link", self.make_followup))
         acts.addWidget(k.button("Write again", "link", self.start))
         acts.addStretch()
         acts.addWidget(k.label(f"{outreach.opened_today()} of {outreach.DAILY_LIMIT} today", 12, 400, k.SOFT))
         self.rlay.addLayout(acts)
         self.typed, self.full = 0, d["body"]; self.gmail.setEnabled(False); self.timer.start()
+
+    def make_followup(self):
+        if not getattr(self, "draft", None): return
+        self.say("Writing a short 3-day follow-up…", None)
+        orig = {"subject": self.subject.text(), "body": self.body.toPlainText(), "to_name": self.draft.get("to_name", "")}
+
+        def work():
+            return outreach.write_followup(self.pages.outreach_ask, orig, outreach.profile())
+
+        def done(res):
+            if isinstance(res, Exception):
+                self.say(f"Could not draft follow-up: {res}", False); return
+            self.subject.setText(res.get("subject", orig["subject"]))
+            self.body.setPlainText(res.get("body", ""))
+            self.say("Follow-up drafted. Review and Open in Gmail when ready.", True)
+
+        self.bridge_run(work, done)
 
     def type_more(self):
         """The email appears as if being written, a few letters at a time; then it can be edited."""
@@ -438,9 +530,14 @@ class OutreachWindow(QDialog):
 
     def show_error(self, message):
         k = self.k
-        box = card(16, "white"); bl = QVBoxLayout(box); bl.setContentsMargins(18, 14, 18, 14)
+        box = card(16, "white"); bl = QVBoxLayout(box); bl.setContentsMargins(18, 14, 18, 14); bl.setSpacing(8)
         bl.addWidget(k.label("Stopped here", 15, 800, k.RED)); bl.addWidget(k.label(message, 13, 400, k.INK, True))
-        bl.addWidget(k.button("Try again", "soft", self.start), 0, Qt.AlignLeft)
+        btns = QHBoxLayout(); btns.setSpacing(8)
+        btns.addWidget(k.button("Read open tab", "soft", self.use_open_tab_now))
+        btns.addWidget(k.button("Paste job text", "soft", self.paste_job_text))
+        btns.addWidget(k.button("Try again", "link", self.start))
+        btns.addStretch()
+        bl.addLayout(btns)
         self.rlay.insertWidget(0, box)
 
     # ------------------------------------------------------------ profile and history

@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.20
+- Fixes LinkedIn 429 with open-tab & search fallbacks
+- Added Discover feed, Ashby boards & funding signals
+- Added 1-click Follow-up email draft & status tracking
+
 ## 0.38.19
 - Job Outreach: a job link becomes an email to the hirer
 - Watch every page, search and check as it happens

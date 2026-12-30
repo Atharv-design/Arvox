@@ -185,7 +185,7 @@ def guesses(name, domain, first=""):
 
 # ------------------------------------------------------------------ where the job post comes from
 def job_source(url):
-    """(kind, address to read, what to show). LinkedIn's public job page, the job boards' public APIs, or the page itself."""
+    """(kind, address to read, what to show). LinkedIn, Greenhouse, Lever, Ashby public APIs, or the page itself."""
     u = url.strip()
     m = re.search(r"linkedin\.com/.*?(?:jobs/view/(?:[^/?]*-)?|currentJobId=)(\d{6,})", u)
     if m: return "linkedin", f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m.group(1)}", f"linkedin.com/jobs/view/{m.group(1)}"
@@ -193,7 +193,69 @@ def job_source(url):
     if m: return "greenhouse", f"https://boards-api.greenhouse.io/v1/boards/{m.group(1)}/jobs/{m.group(2)}", u
     m = re.search(r"jobs\.lever\.co/([^/?#]+)/([0-9a-f-]{36})", u)
     if m: return "lever", f"https://api.lever.co/v0/postings/{m.group(1)}/{m.group(2)}", u
+    m = re.search(r"jobs\.ashbyhq\.com/([^/?#]+)/([0-9a-f-]{36})", u)
+    if m: return "ashby", f"https://api.ashbyhq.com/posting-api/job-board/{m.group(1)}?includeCompensation=true", u
     return "page", u, u
+
+
+def discover_roles(role="", where="", limit=10):
+    """Find fresh direct-hiring startup posts from public HN 'Who is hiring?' threads & public web search.
+    Returns [{title, company, location, summary, url, source, signal}]. Zero keys, zero scraping of gated sites."""
+    role = (role or "software engineer").strip()
+    where = (where or "").strip()
+    q = f"{role} {where}".strip()
+    out = []
+    # 1. Public Hacker News Algolia API (direct founder / engineering team posts, free & fast)
+    try:
+        hn_url = "https://hn.algolia.com/api/v1/search_by_date?" + urllib.parse.urlencode(
+            {"query": f"{role} hiring {where}".strip(), "tags": "comment", "hitsPerPage": 20}
+        )
+        _, raw = fetch(hn_url, timeout=10, accept="application/json")
+        hits = json.loads(raw).get("hits") or []
+        for h in hits:
+            story = (h.get("story_title") or "")
+            txt = html.unescape(re.sub(r"<[^>]+>", " ", h.get("comment_text") or ""))
+            txt = re.sub(r"\s+", " ", txt).strip()
+            if len(txt) < 80: continue
+            if "hiring" not in (story + " " + txt).lower(): continue
+            first = txt.split("|")[0].strip()[:80]
+            parts = [p.strip() for p in txt.split("|")[:4] if p.strip()]
+            company = parts[0][:50] if parts else first[:40]
+            url_m = re.search(r"https?://[^\s\)\]>\"']+", txt)
+            link = url_m.group(0).rstrip(".,;") if url_m else f"https://news.ycombinator.com/item?id={h.get('objectID')}"
+            out.append({
+                "title": (parts[1][:70] if len(parts) > 1 else role),
+                "company": company,
+                "location": (parts[2][:40] if len(parts) > 2 else (where or "Remote / check post")),
+                "summary": txt[:260],
+                "url": link,
+                "text": txt[:8000],
+                "source": "HN Who's Hiring",
+                "signal": "Direct founder / team post",
+            })
+            if len(out) >= limit: break
+    except (Problem, ValueError, KeyError):
+        pass
+
+    # 2. Public web search for recently funded startups hiring on open ATS boards
+    if len(out) < limit:
+        try:
+            sq = f'"{role}" {where} (site:jobs.ashbyhq.com OR site:boards.greenhouse.io OR site:jobs.lever.co)'.strip()
+            for t, u, s in search(sq, limit=max(4, limit - len(out))):
+                out.append({
+                    "title": t[:80],
+                    "company": domain_of(u).split(".")[0].title(),
+                    "location": where or "See post",
+                    "summary": s[:240],
+                    "url": u,
+                    "text": "",
+                    "source": "Startup board",
+                    "signal": "Open ATS listing",
+                })
+                if len(out) >= limit: break
+        except Problem:
+            pass
+    return out[:limit]
 
 
 def linkedin_fields(markup):
@@ -219,8 +281,9 @@ class Run:
 
     fetch, search, mx_hosts, smtp_says = staticmethod(fetch), staticmethod(search), staticmethod(mx_hosts), staticmethod(smtp_says)
 
-    def __init__(self, url, profile, ask, emit, hunter_key=""):
+    def __init__(self, url, profile, ask, emit, hunter_key="", read_open_tab=None):
         self.url, self.profile, self.ask, self.emit, self.hunter_key = url.strip(), profile or {}, ask, emit, hunter_key
+        self.read_open_tab = read_open_tab
         self.stop, self.sources, self.result = threading.Event(), {}, {"url": self.url}
 
     # -------------------------------------------------- helpers
@@ -266,6 +329,38 @@ class Run:
         except ValueError: raise Problem("the AI's answer could not be read")
 
     # -------------------------------------------------- 1. the job post
+    def _fallback_job_text(self, shown, err_msg):
+        """When LinkedIn/site returns 429 or requires sign-in, try sanctioned fallbacks:
+        1) text from a browser tab the user already has open, 2) public search snippet for this job ID."""
+        # 1. Read user's already-open browser tab (if provided)
+        if self.read_open_tab:
+            try:
+                self.emit("check", {"what": "Open browser tab", "state": "checking"})
+                tab_text = (self.read_open_tab() or "").strip()
+                if len(tab_text) >= 120:
+                    self.emit("check", {"what": "Open browser tab", "state": "done", "detail": "read from your open tab"})
+                    self.emit("page", {"url": shown, "label": "The job post (open tab)", "state": "read",
+                                       "title": "Read from your open browser tab", "lines": tab_text[:400], "step": 0})
+                    return {"kind": "text", "text": tab_text[:12000]}
+                self.emit("check", {"what": "Open browser tab", "state": "failed", "detail": "no job text in open tab"})
+            except Exception:
+                self.emit("check", {"what": "Open browser tab", "state": "failed", "detail": "could not read tab"})
+
+        # 2. Public search snippet fallback (e.g. for linkedin.com/jobs/view/<id>)
+        m_id = re.search(r"(\d{7,})", shown)
+        if m_id:
+            try:
+                rows = self.look(f"linkedin.com/jobs/view/{m_id.group(1)}", 0, f"Public search for job {m_id.group(1)}")
+                if rows:
+                    combo = "\n".join(f"{t}\n{s}" for t, _, s in rows[:4] if t or s)
+                    if len(combo.strip()) >= 40:
+                        self.emit("page", {"url": shown, "label": "The job post (search)", "state": "read",
+                                           "title": rows[0][0][:90], "lines": combo[:400], "step": 0})
+                        return {"kind": "text", "text": combo[:12000]}
+            except Exception:
+                pass
+        return None
+
     def job(self):
         self.step(0, "working")
         if not re.match(r"https?://|www\.", self.url) and len(self.url) > 60:          # the job's own text, pasted (for posts behind a sign-in)
@@ -274,10 +369,18 @@ class Run:
             return self.understand(facts)
         kind, address, shown = job_source(self.url)
         self.emit("page", {"url": shown, "label": "The job post", "state": "reading", "step": 0})
-        try: final, body = self.fetch(address, accept="application/json,text/html")
+        try:
+            final, body = self.fetch(address, accept="application/json,text/html")
         except Problem as e:
             self.emit("page", {"url": shown, "label": "The job post", "state": "failed", "error": str(e), "step": 0})
-            raise Problem(f"Could not read the job post: {e}. If the link needs a sign-in, copy the job's text and paste it in the box instead.")
+            fb = self._fallback_job_text(shown, str(e))
+            if fb:
+                self.sources[shown] = fb.get("text", "")
+                return self.understand(fb)
+            raise Problem(
+                f"Could not read the job post: {e}. "
+                "Keep the job open in your browser and click 'Read open tab', or paste the job's text."
+            )
         facts = {"kind": kind}
         if kind == "linkedin": facts.update(linkedin_fields(body))
         elif kind == "greenhouse":
@@ -287,6 +390,18 @@ class Run:
             d = json.loads(body); facts.update(title=d.get("text", ""), location=(d.get("categories") or {}).get("location", ""),
                                                company=self.url.split("lever.co/")[1].split("/")[0], text=(d.get("descriptionPlain") or "")[:12000],
                                                company_page=d.get("hostedUrl", ""))
+        elif kind == "ashby":
+            d = json.loads(body)
+            jid = self.url.rstrip("/").split("/")[-1].split("?")[0]
+            item = next((j for j in (d.get("jobs") or []) if str(j.get("id", "")).lower() == jid.lower()), {})
+            if not item and d.get("jobs"):
+                item = d["jobs"][0]
+            facts.update(
+                title=item.get("title", ""),
+                company=self.url.split("ashbyhq.com/")[1].split("/")[0].replace("-", " ").title(),
+                location=item.get("location", ""),
+                text=page_text(html.unescape(item.get("descriptionHtml") or item.get("descriptionPlain") or ""))[1][:12000],
+            )
         else:
             title, text, links, emails = page_text(body, final); facts.update(title=title, text=text[:12000], emails=emails)
         self.sources[shown] = facts.get("text", "")
@@ -328,11 +443,18 @@ class Run:
                 if not link: continue
                 got = self.read(link, {"about": "Who they are", "careers": "How they hire", "team": "Who works there"}[key], 1)
                 if got: pages[key] = got[1][:3000]; emails |= set(got[3]); people_text.append(got[1][:3000])
+        # Public funding / growth signal lookup (never invented; empty if nothing found)
+        sig_rows = self.look(f'"{job["company"]}" raised OR funding OR launched 2025 OR 2026', 1, f"Growth signals: {job['company']}")
+        sig_text = "\n".join(f"{t}: {s}" for t, _, s in sig_rows[:4])[:1800]
         mine = sorted(e for e in emails if e.split("@")[-1].endswith(domain))
-        summary = self.ai_json("You summarize a company for a job seeker. Return {\"what_they_do\": one sentence, \"how_they_hire\": one sentence or \"\"}.",
-                               {"company": job["company"], "pages": pages}) if pages else {}
+        summary = self.ai_json(
+            "You summarize a company for a job seeker. Return {\"what_they_do\": one sentence, \"how_they_hire\": one sentence or \"\", "
+            "\"signal\": one concise real growth/funding/launch fact from the search snippets only, else \"\"}. Never invent funding.",
+            {"company": job["company"], "pages": pages, "recent_news": sig_text},
+        ) if (pages or sig_text) else {}
         comp = {"name": job["company"], "site": root, "domain": domain, "emails": mine, "what": summary.get("what_they_do", ""),
-                "hire": summary.get("how_they_hire", ""), "pages": list(pages), "people_text": "\n".join(people_text)[:6000]}
+                "hire": summary.get("how_they_hire", ""), "signal": summary.get("signal", ""),
+                "pages": list(pages), "people_text": "\n".join(people_text)[:6000]}
         self.result["company"] = comp
         self.emit("company", comp)
         self.step(1, "done", domain)
@@ -444,17 +566,19 @@ class Run:
         if not (p.get("resume") or "").strip(): raise Problem("Add your resume first (Job Outreach \u2192 Your profile), so the email is about you.")
         got = self.ai_json(
             "You write a short cold email from a job seeker to the person hiring. Use ONLY facts from the resume: never invent employers, numbers, "
-            "skills or projects. Link 2 of the job's needs to real things in the resume. 110 to 160 words, plain text, no buzzwords, no flattery, "
+            "skills or projects. If company.signal is non-empty, open with one natural line referencing it (never invent funding). "
+            "Link 2 of the job's needs to real things in the resume. 110 to 160 words, plain text, no buzzwords, no flattery, "
             "a clear ask for a short call or for the resume to reach the team. Greet the person by first name when given, else 'Hi'. "
             f"Tone: {p.get('tone') or 'Friendly and professional'}. Language: {p.get('language') or 'English'}. "
             "End with the sender's name and links from the profile. Return {\"subject\": under 60 characters, \"body\": the email}.",
-            {"job": {k: job[k] for k in ("title", "company", "must_have", "summary")}, "company": {"what_they_do": comp.get("what", "")},
+            {"job": {k: job[k] for k in ("title", "company", "must_have", "summary")},
+             "company": {"what_they_do": comp.get("what", ""), "signal": comp.get("signal", "")},
              "to": {"name": person.get("name", ""), "title": person.get("title", "")} if person else {}, "resume": p.get("resume", "")[:8000],
              "sender": {"name": p.get("name", ""), "links": p.get("links", "")}}, limit=60)
         subject, body = str(got.get("subject", "")).strip()[:120], str(got.get("body", "")).strip()
         if not body: raise Problem("The AI did not write the email. Try again.")
         draft = {"to": to["email"], "to_name": person.get("name", "") if person else "", "confidence": to["confidence"], "how": to["how"],
-                 "subject": subject, "body": body}
+                 "subject": subject, "body": body, "signal": comp.get("signal", "")}
         self.result["draft"] = draft
         self.emit("draft", draft)
         self.step(4, "done", "Ready for you to read")
@@ -506,11 +630,44 @@ def save_run(result):
     store(HISTORY, rows[:300])
 
 
-def mark_opened(at):
+def write_followup(ask, original_draft, profile_data=None):
+    """Draft a polite, short (60-90 word) 3-day follow-up email referencing the first outreach."""
+    p = profile_data or profile()
+    messages = [
+        {"role": "system", "content": (
+            "Write a short, polite 3-day follow-up email in plain text (55 to 85 words). "
+            "No guilt-tripping, no buzzwords, one crisp reminder of value and a simple ask. "
+            f"Tone: {p.get('tone') or 'Friendly and professional'}. Language: {p.get('language') or 'English'}. "
+            "Return JSON only: {\"subject\": \"Re: ...\", \"body\": \"...\"}."
+        )},
+        {"role": "user", "content": json.dumps({
+            "original_subject": original_draft.get("subject", ""),
+            "original_body": original_draft.get("body", "")[:1500],
+            "to_name": original_draft.get("to_name", ""),
+            "sender_name": p.get("name", ""),
+        }, ensure_ascii=False)},
+    ]
+    text = ask(messages, 30)
+    m = re.search(r"\{.*\}", text or "", re.S)
+    if not m: raise Problem("Could not draft follow-up email.")
+    d = json.loads(m.group(0))
+    return {"subject": str(d.get("subject") or ("Re: " + original_draft.get("subject", "")))[:120],
+            "body": str(d.get("body") or "").strip()}
+
+
+def mark_status(at, status):
+    """Update a tracked outreach row's status (drafted, opened in Gmail, replied, interview)."""
     rows = history()
     for r in rows:
-        if abs(r.get("at", 0) - at) < 0.001: r["status"] = "opened in Gmail"; r["opened_at"] = time.time()
+        if abs(r.get("at", 0) - at) < 0.001:
+            r["status"] = status
+            if status == "opened in Gmail":
+                r["opened_at"] = time.time()
     store(HISTORY, rows)
+
+
+def mark_opened(at):
+    mark_status(at, "opened in Gmail")
 
 
 def opened_today():
