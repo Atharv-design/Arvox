@@ -19,3 +19,4 @@ grpcio==1.86.1
 typing-extensions
 cffi==2.1.1
 pycparser==3.12
+pypdf==7.4.2

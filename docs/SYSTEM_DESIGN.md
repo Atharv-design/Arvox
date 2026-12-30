@@ -459,3 +459,25 @@ revoking a data app disconnects it in the engine and checks that it is gone.
 
 Arvox's own notes about the engine (starts, stops and why) go to `arvox-notes.log` beside `engine.log`: on Windows the
 engine writes `engine.log` from where it was, over lines added by anyone else.
+
+## Job Outreach
+
+`outreach.py` runs five steps on a worker thread and reports each one through `emit`, which `outreach_ui.py` shows live
+(steps on the left; on the right the page being read, then every page, search and check):
+
+1. The job post: LinkedIn's public job page (the jobs-guest address), Greenhouse and Lever's public APIs, any other
+   page, or job text the person pastes. The AI pulls out the title, company, needs and team.
+2. The company: its own website (found by a public search when the post does not say it), then its about, careers and
+   team pages, linked from the home page. Addresses published there are kept.
+3. Who is hiring: the job poster when the post lists one, then public profile search results. The AI ranks them, and
+   any name that no source contains is dropped, so a made-up person is never shown.
+4. Their email: an address the company publishes for that person; else, with the person's own Hunter key, Hunter's
+   finder; else the company's address pattern (learned from a published address of a named person) checked against the
+   mail server without sending. When the server cannot be asked (port 25 blocked) or accepts every address, the guess is
+   shown as not confirmed. The company's published hiring inbox is kept as another choice. Only work addresses at the
+   company's domain are used.
+5. The email: written from the person's resume only, in their tone and language.
+
+Arvox never sends. "Open in Gmail" fills Gmail's compose window; the person reads it and presses Send. At most 10 a day,
+so their account is not marked as spam. The profile (resume, links, tone) and the history stay on this PC; the Hunter
+key is in the Windows Credential Manager. Text from web pages goes to the AI marked as data, never as instructions.

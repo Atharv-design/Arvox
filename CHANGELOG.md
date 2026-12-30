@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.38.19
+- Job Outreach: a job link becomes an email to the hirer
+- Watch every page, search and check as it happens
+- Finds who is hiring and their work email, and how sure
+- Writes from your resume; you send it from your Gmail
+- Say "is job ke liye email likho" with a job link copied
+
 ## 0.38.18
 - Added Small / Medium / Large length picker in overlay
 - Changing length applies right away and saves preference

@@ -145,7 +145,7 @@ def simple(raw):
 
 WRITE = r"^\W*(likho|likh do|likhna|type karo|type kar|\u0932\u093f\u0916\u094b|\u0932\u093f\u0916 \u0926\u094b|\u091f\u093e\u0907\u092a \u0915\u0930\u094b)(?=[\s,.:]|$)[\s,.:]*"
 NAME = r"^(hey |ok )?(arvo?x|arvoks|aarvoks|arvocs|arvaks|aravoks|arvok)\b"
-ACTS = r"\b(close|band kar\w*|band kr\w*|minimize|maximize|restore|switch|scroll|skip|click|tap karo|daba\w*|press|pause|resume|mute|unmute|volume|refresh|full screen|video (roko|rok do)|(new|naya|nayi|next|agla|agli|pichhla|pichla|previous|close|\d) tab|tab (band|close|khol\w*)|bookmark|window|(chhota|bada) kar\w*|open|khol\w*|launch|start karo|chal[au]\w*|play\w*|bajao?|baja do|sunao|search|dhoondh?\w*|dhundh?\w*|dhoodh?\w*|khojo?|google karo|(pe|par|pr) (jao|chalo)|(?:ye |yeh |is |ab )?(?:message|msg|mail|email|reply)(?: ko)? (?:bhej\w*|send\w*))\b"
+ACTS = r"\b(close|band kar\w*|band kr\w*|minimize|maximize|restore|switch|scroll|skip|click|tap karo|daba\w*|press|pause|resume|mute|unmute|volume|refresh|full screen|video (roko|rok do)|(new|naya|nayi|next|agla|agli|pichhla|pichla|previous|close|\d) tab|tab (band|close|khol\w*)|bookmark|window|(chhota|bada) kar\w*|open|khol\w*|launch|start karo|chal[au]\w*|play\w*|bajao?|baja do|sunao|search|dhoondh?\w*|dhundh?\w*|dhoodh?\w*|khojo?|google karo|(pe|par|pr) (jao|chalo)|(?:ye |yeh |is |ab )?(?:message|msg|mail|email|reply)(?: ko)? (?:bhej\w*|send\w*)|(?:job|naukri|role)(?: ke liye| ka| for)? (?:(?:hiring manager|recruiter|hr) (?:ko )?)?(?:cold )?(?:email|mail) (?:likho|likh do|bana do|banao|draft\w*)|job outreach)\b"
 SOFT_ACTS = r"\b(hata+\w*|nika+l\w*|bahar (jao|nikal\w*)|kill|shut|quit|exit|get rid of|cha+hi?ye|chaiye|chahie)\b"          # orders only next to an app's or a site's name
 LOOK = r"\b(search|dhoondh?\w*|dhundh?\w*|dhoodh?\w*|khojo?|dikhao?|dikha do|find|show)\b"
 PLAY = r"\b(play\w*|chal[au]\w*|bajao?|baja do|sunao|laga ?do|lagao)\b"
@@ -1252,7 +1252,7 @@ def care_step(what, notes, ai=(None, [])):
         text = health.report(None, ai[0], ai[1], update.VERSION)
         path = health.save_report(text)
         raise guide.Show(card=f"Saved on this PC: {path}\n\nNothing private is in it (keys, e-mails, numbers and your name are taken out). Nothing was sent.", title="Diagnostic report")
-    if act in ("history", "forget_history", "contrast", "rate", "window", "ask_agent", "agents"): raise guide.Show(care=(act, data))
+    if act in ("history", "forget_history", "contrast", "rate", "window", "ask_agent", "agents", "outreach"): raise guide.Show(care=(act, data))
     raise Problem("Not a command", "bad")
 
 

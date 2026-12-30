@@ -29,6 +29,12 @@ SHAPES = {"gola": "circle", "ghera": "circle", "circle": "circle", "arrow": "arr
 teaching = {"on": False}                # a lesson is running, so "next" and "stop" belong to it
 
 
+
+OUTREACH = (r"(?:(?:is|iss|ye|yeh|this) )?(?:job|naukri|role)(?: ke liye| ka| for)? (?:(?:hiring manager|recruiter|hr) (?:ko )?)?(?:cold )?(?:email|mail) "
+            r"(?:likho|likh do|bana do|banao|write|draft karo|draft)"
+            r"|(?:write|draft) (?:a |an )?(?:cold )?(?:email|mail) (?:for|to the hiring manager for) (?:this|the) (?:job|role)"
+            r"|job outreach(?: (?:kholo|khol do|open|chalu karo|start karo|shuru karo))?|open job outreach")
+
 def about_screen(t, raw, site="", writing=False):
     """The steps for a wish about the screen, or None. t is raw in plain small letters. In a text box these words are usually
     a message to somebody, so there only very clear ones count."""
@@ -152,10 +158,12 @@ def care_wish(t, raw):
     m = re.match(r"(?:hey |ok |hi )?agents?[,:.!]? (?:se )?(?:(?:poochho|pucho|puchho|bolo|kaho|ask|tell|please) )?(?P<q>.+)", raw.strip(), re.I)
     if m and len(m.group("q").split()) >= 2 and not re.fullmatch(r"(?:kholo|khol do|open|dikhao|show|band karo|close)", m.group("q").strip(" .!?").lower()):
         return [("care", ("ask_agent", m.group("q").strip()), 0)]
-    m = re.fullmatch(r"(?:(?:agents?|agent ka|agents ka) ?)?(?P<p>chat|agents?|providers?|apps|data sources?|logs?|engine|briefing|research)(?: (?:page|wala page|section))? (?:kholo|khol do|dikhao|open|show|open karo)|(?:open|show) (?:the )?(?:agents? )?(?P<q>chat|agents?|providers?|apps|data sources?|logs?|engine)(?: page)?|agents? (?:kholo|khol do|open|dikhao|open karo)", words)
+    if re.fullmatch(OUTREACH, words):
+        return [("care", ("outreach", ""), 0)]                                   # the copied job link is used when there is one
+    m = re.fullmatch(r"(?:(?:agents?|agent ka|agents ka) ?)?(?P<p>chat|agents?|providers?|apps|jobs|data sources?|logs?|engine|briefing|research)(?: (?:page|wala page|section))? (?:kholo|khol do|dikhao|open|show|open karo)|(?:open|show) (?:the )?(?:agents? )?(?P<q>chat|agents?|providers?|apps|data sources?|logs?|engine)(?: page)?|agents? (?:kholo|khol do|open|dikhao|open karo)", words)
     if m:
         page = (m.group("p") or m.group("q") or "agents").replace("agent", "Agent")
-        page = {"chat": "Chat", "Agents": "Agents", "Agent": "Agents", "provider": "Providers", "providers": "Providers", "apps": "Apps", "data source": "Data sources", "data sources": "Data sources", "log": "Logs", "logs": "Logs",
+        page = {"chat": "Chat", "Agents": "Agents", "Agent": "Agents", "provider": "Providers", "providers": "Providers", "apps": "Apps", "jobs": "Jobs", "data source": "Data sources", "data sources": "Data sources", "log": "Logs", "logs": "Logs",
                 "engine": "Engine", "briefing": "Engine", "research": "Engine"}.get(page, "Agents")
         return [("care", ("agents", page), 0)]
     m = re.fullmatch(r"(?:alias|shortcut) (?:banao|bana do|bnao|create karo) (?P<x>.+?) (?:matlab|means|ka matlab|=) (?P<y>.+)|jab (?:main|mai|mein|bhi main) (?P<a>.+?) (?:bolu|bolun|bolu to|kahu|kahun|bolunga)(?: to| toh)? (?P<b>.+?)(?: karna| karo| kar do| kar dena)?|when(?:ever)? i say (?P<c>.+?),? (?:do|then do|you should do|then) (?P<d>.+)", words)
@@ -341,6 +349,7 @@ def by_hand(t, raw, writing=False):
     import apps
     c = apps.job_wish(t)                                                          # a job search, even with the cursor in a box: it names a portal and says find
     if c: return c
+    if re.fullmatch(OUTREACH, t): return [("care", ("outreach", ""), 0)]            # "is job ke liye email likho", even in a box
     if not writing:
         c = learn_wish(t, raw) or index_wish(t, raw)
         if c: return c

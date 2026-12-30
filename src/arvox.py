@@ -2261,6 +2261,9 @@ class Arvox:
         elif act == "ask_agent":                                      # "Agent, ..." goes to the agents' chat
             self.open(); w = self.window
             if w: w.show_tab("Chat"); w.tabs.paint("Chat"); w.agent_pages.send(str(data or "")) if data else None
+        elif act == "outreach":                                       # "is job ke liye email likho": Job Outreach, with the copied link
+            self.open(); w = self.window
+            if w: w.show_tab("Jobs"); w.tabs.paint("Jobs"); w.agent_pages.open_outreach()
         elif act == "agents":
             self.open(); w = self.window
             if w: w.show_tab(data if data in agents_ui.TABS else "Agents"); w.tabs.paint(data if data in agents_ui.TABS else "Agents")

@@ -24,7 +24,7 @@ import auth_ui
 import copilot
 import copilot_ui
 
-TABS = ["Chat", "Copilot", "Agents", "Providers", "Apps"]
+TABS = ["Chat", "Copilot", "Agents", "Providers", "Apps", "Jobs"]
 DEFAULT_AGENT = "orchestrator"
 SHOWN_AGENTS = ["orchestrator", "simple", "deep_research", "native_react", "monitor_operative", "morning_digest"]
 
@@ -112,13 +112,14 @@ class Pages:
 
     def build(self):
         self.states = []
-        return [self.chat_page(), self.copilot_page(), self.agents_page(), self.providers_page(), self.apps_page()]
+        return [self.chat_page(), self.copilot_page(), self.agents_page(), self.providers_page(), self.apps_page(), self.jobs_page()]
 
     def shown(self, name):
         """A page came into view: its numbers are fetched again (the engine is started first if needed)."""
         if name == "Providers": self.fill_providers(); return                  # keys and providers need no engine
         if name == "Apps": self.fill_apps(); return                            # websites need no engine; data apps start it on Connect
         if name == "Copilot": self.load_copilot(); return                      # uses Arvox's own AI router, needs no engine
+        if name == "Jobs": self.fill_jobs(); return                            # Job Outreach uses Arvox's own AI router, needs no engine
         if not agents.installed(): self.state("The agent engine is not part of this Arvox build.", False); return
         if not agents.engine.running(): self.state("Starting the agent engine\u2026 (the first time can take half a minute)")
         fetch = {"Agents": self.load_agents, "Data sources": self.load_data, "Logs": self.load_logs, "Engine": self.load_engine}.get(name)
@@ -801,6 +802,56 @@ class Pages:
         if agents.engine.running() and agents.engine.model != model: agents.engine.stop(f"the model for agents is now {model}")
 
     # ------------------------------------------------------------ Apps
+    # ------------------------------------------------------------ Jobs (Job Outreach)
+    def jobs_page(self):
+        """From a job link to an email to the person hiring, in a big window that shows every step live."""
+        k = self.k; p, col = self.page()
+        c = self.card("Job Outreach", "Paste a job link. Arvox reads the post, looks up the company, finds who is hiring and their work email, "
+                      "and writes to them from your resume. You read it and send it from your own Gmail.")
+        self.job_link = self.field("Job link (LinkedIn, Greenhouse, Lever, a company's job page)"); self.job_link.setAccessibleName("Job link")
+        self.job_link.returnPressed.connect(lambda: self.open_outreach())
+        c.box.addWidget(self.job_link)
+        row = QHBoxLayout(); row.addWidget(k.button("Open Job Outreach", "soft", self.open_outreach)); row.addStretch()
+        row.addWidget(k.button("Your profile", "link", self.outreach_profile)); c.box.addLayout(row)
+        col.addWidget(c)
+        c = self.card("Recent emails", "What Arvox wrote for you, newest first. Opened ones were opened in your Gmail.")
+        self.job_rows = QVBoxLayout(); self.job_rows.setSpacing(4); c.box.addLayout(self.job_rows); col.addWidget(c)
+        return p
+
+    def fill_jobs(self):
+        import outreach
+        k = self.k; self.clear(self.job_rows)
+        rows = outreach.history()[:8]
+        if not rows: self.job_rows.addWidget(k.label("None yet.", 13, 400, k.SOFT)); return
+        for r in rows:
+            self.job_rows.addWidget(k.label(f"{r.get('title') or 'Job'} at {r.get('company', '')}  \u00b7  {r.get('to', '')}  \u00b7  {r.get('status', '')}",
+                                            12, 400, k.GOOD if r.get("status") == "opened in Gmail" else k.SOFT, True))
+        QTimer.singleShot(0, self.w.fit)
+
+    def open_outreach(self, url=None):
+        import outreach_ui
+        if url is None: url = self.job_link.text().strip() if hasattr(self, "job_link") else ""
+        if not url:                                                             # a job link already copied is used as is
+            got = QApplication.clipboard().text().strip()
+            if got.startswith("http") and len(got) < 400: url = got
+        w = outreach_ui.OutreachWindow(self, url); self.outreach_win = w
+        w.finished.connect(lambda _: self.fill_jobs()); w.show(); w.raise_(); w.activateWindow()
+
+    def outreach_profile(self):
+        import outreach_ui
+        holder = QWidget(); holder.setStyleSheet(self.w.styleSheet())
+        outreach_ui.ProfileDialog(holder, self.k).exec()
+
+    def outreach_ask(self, messages, limit):
+        """Arvox's AI for Job Outreach: the user's providers in their order, the first answer wins."""
+        import ai
+
+        def work(provider, url, key, model, how, left):
+            text = ai.chat(url, key, model, messages, min(left, limit), provider)
+            if not (text or "").strip(): raise ai.Problem("Empty reply", "bad")
+            return text
+        return self.app.router.run("chat", self.k.providers(self.app.cfg), work, limit, 2.0, count=False)[0]
+
     def apps_page(self):
         """Job portals, everyday websites and the agents' data apps, each connected through the Authorize window."""
         p, col = self.page(); k = self.k
