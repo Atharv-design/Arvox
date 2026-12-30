@@ -1,5 +1,12 @@
 # What's new in Arvox
 
+## 0.38.0
+- Interview Copilot: floating dark overlay for interviews
+- Resume, role, live mic, coding help and mock practice
+- End Interview saves transcript and returns to Arvox
+- Screen-share privacy toggle (Windows 10 2004+ / 11)
+- Normal Arvox stays unchanged outside interviews
+
 ## 0.37.5
 - One Authorize window for every app: Allow or Deny
 - Connects for real after you allow it, step by step
