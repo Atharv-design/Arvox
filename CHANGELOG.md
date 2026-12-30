@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.12
+- Fixed Copilot cards getting squished and cutting text
+- Larger Resume (196px) and Notes (140px) text boxes
+- Generous spacing and auto-sized Past interviews card
+
 ## 0.38.11
 - Framed text boxes with crisp borders and zero clipping
 - Live resume char count, clear button and coral Start CTA
