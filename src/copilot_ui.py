@@ -221,8 +221,13 @@ class InterviewWindow(QWidget):
         self.model_pick.currentTextChanged.connect(self._model_changed)
         pm.addWidget(self.model_pick, 1)
 
+        self.src_pick = QComboBox()
+        self.src_pick.setToolTip("Audio source: Call audio captures interviewer even on headphones")
+        self.src_pick.addItems(["Call", "Mic"])
+        pm.addWidget(self.src_pick)
+
         self.listen_btn = QPushButton("Listen")
-        self.listen_btn.setToolTip("Start/stop mic listening (Ctrl+Shift+L)")
+        self.listen_btn.setToolTip("Start/stop listening (Ctrl+Shift+L)")
         self.listen_btn.clicked.connect(self._toggle_listen)
         pm.addWidget(self.listen_btn)
 
@@ -449,13 +454,16 @@ class InterviewWindow(QWidget):
 
         self.listening = True
         self.listen_stop.clear()
+        src = self.src_pick.currentText()
         self._set_btn_state(self.listen_btn, "Listening…", "ok")
-        self.set_status("Listening for a question…", True)
+        self.set_status("Listening to call audio (headphones/speakers)…" if src == "Call" else "Listening to mic…", True)
 
         def loop():
             while self.listening and not self.listen_stop.is_set():
                 try:
-                    pcm = copilot.record_until_silence(
+                    use_call = (self.src_pick.currentText() == "Call")
+                    rec = copilot.record_system_until_silence if use_call else copilot.record_until_silence
+                    pcm = rec(
                         self.listen_stop,
                         on_speech=lambda: self.app.events.put(("call", lambda: self.set_status("Hearing speech…", True))),
                     )
@@ -477,7 +485,7 @@ class InterviewWindow(QWidget):
                         self.app.events.put(("call", lambda: self.set_status("Listening…", True)))
                 except Exception as e:
                     msg = str(e)
-                    self.app.events.put(("call", lambda m=msg: (self.ans_box.setPlainText(f"[Mic error] {m}"), self.set_status(f"Mic error: {m}", False))))
+                    self.app.events.put(("call", lambda m=msg: (self.ans_box.setPlainText(f"[Audio error] {m}"), self.set_status(f"Audio error: {m}", False))))
                     time.sleep(2.0)
 
         threading.Thread(target=loop, daemon=True).start()

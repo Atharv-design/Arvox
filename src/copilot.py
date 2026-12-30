@@ -509,3 +509,46 @@ def record_until_silence(stop_event, max_seconds=14.0, silence_seconds=1.1, on_s
         return b""
     pcm = b"".join(frames)
     return _resample_16k(pcm, rate)
+
+
+def record_system_until_silence(stop_event, max_seconds=14.0, silence_seconds=1.1, on_speech=None):
+    """Capture interviewer audio directly from Windows output (headphones, Bluetooth, speakers) via WASAPI loopback."""
+    import loopback
+
+    stream = loopback.LoopbackStream()
+    pre = []
+    frames = []
+    floor = 40.0
+    heard = False
+    quiet = 0
+    started = time.time()
+    try:
+        while not stop_event.is_set() and (time.time() - started) < max_seconds:
+            raw = stream.read_16k(80)
+            if not raw:
+                continue
+            level = _pcm_rms(raw)
+            if not heard:
+                pre.append(raw)
+                if len(pre) > 6:
+                    pre.pop(0)
+                if level >= max(75.0, floor * 2.2):
+                    heard = True
+                    frames.extend(pre)
+                    frames.append(raw)
+                    quiet = 0
+                    if on_speech:
+                        on_speech()
+                else:
+                    floor = max(25.0, min(350.0, floor * 0.92 + level * 0.08))
+            else:
+                frames.append(raw)
+                if level >= max(60.0, floor * 1.8):
+                    quiet = 0
+                else:
+                    quiet += 1
+                    if quiet * 0.08 >= silence_seconds:
+                        break
+    finally:
+        stream.close()
+    return b"".join(frames) if heard else b""

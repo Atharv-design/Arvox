@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.4
+- Hears interviewer on headphones or speakers directly
+- Built-in Windows WASAPI loopback, zero extra setup
+- Switch Call audio or Mic right inside the overlay
+
 ## 0.38.3
 - Fixed Mic error with WASAPI and auto rate fallback
 - Filters speech providers so Agents keys never crash mic
