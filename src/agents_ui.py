@@ -24,7 +24,7 @@ import auth_ui
 import copilot
 import copilot_ui
 
-TABS = ["Chat", "Copilot", "Agents", "Providers", "Apps", "Data sources", "Logs", "Engine"]
+TABS = ["Chat", "Copilot", "Agents", "Providers", "Apps"]
 DEFAULT_AGENT = "orchestrator"
 SHOWN_AGENTS = ["orchestrator", "simple", "deep_research", "native_react", "monitor_operative", "morning_digest"]
 
@@ -108,7 +108,7 @@ class Pages:
 
     def build(self):
         self.states = []
-        return [self.chat_page(), self.copilot_page(), self.agents_page(), self.providers_page(), self.apps_page(), self.data_page(), self.logs_page(), self.engine_page()]
+        return [self.chat_page(), self.copilot_page(), self.agents_page(), self.providers_page(), self.apps_page()]
 
     def shown(self, name):
         """A page came into view: its numbers are fetched again (the engine is started first if needed)."""
@@ -246,12 +246,19 @@ class Pages:
         self.state(f"Ready for interview ({pick_p})" if order else "Add an AI key on Set up or Providers first.", bool(order))
 
     def cp_load_file(self):
-        path, _ = QFileDialog.getOpenFileName(self.w, "Load resume or notes", "", "Text files (*.txt *.md);;All files (*.*)")
+        path, _ = QFileDialog.getOpenFileName(self.w, "Load resume or notes", "", "Resume files (*.pdf *.txt *.md);;All files (*.*)")
         if not path: return
         try:
-            with open(path, encoding="utf-8", errors="ignore") as f:
-                self.cp_resume.setPlainText(f.read(14000))
+            if path.lower().endswith(".pdf"):
+                text = copilot.extract_pdf_text(path, 14000)
+                if not text:
+                    self.state("Could not extract text from PDF (scanned image PDF?). Paste text instead.", False); return
+                self.cp_resume.setPlainText(text)
+            else:
+                with open(path, encoding="utf-8", errors="ignore") as f:
+                    self.cp_resume.setPlainText(f.read(14000))
             self.cp_save()
+            self.state("Resume loaded and saved on this PC.", True)
         except OSError as e:
             self.state(f"Could not read file: {e}", False)
 

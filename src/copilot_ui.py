@@ -3,10 +3,11 @@
 """Compact, Parakeet-AI-style floating Interview Overlay for Arvox.
 
 Shown ONLY during an active interview; ending it saves the transcript and returns straight to normal Arvox."""
+import base64
 import threading
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QBuffer, QIODevice, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -132,6 +133,7 @@ class InterviewWindow(QWidget):
         self.history = []
         self.transcript = []
         self.screen_text = ""
+        self.image_b64 = ""
         self.last_q = ""
         self.mode = "Mock" if ctx.get("interview_type") == "Mock Interview" else "Answer"
         self.font_pt = 12
@@ -286,6 +288,25 @@ class InterviewWindow(QWidget):
         self.q_list.hide()
         self.q_list.itemClicked.connect(self._reask_item)
         root.addWidget(self.q_list)
+
+        # Screenshot thumbnail preview bar (shown after pressing S / Screen)
+        self.shot_bar = QWidget()
+        srow = QHBoxLayout(self.shot_bar)
+        srow.setContentsMargins(0, 0, 0, 0)
+        srow.setSpacing(6)
+        self.shot_img = QLabel()
+        self.shot_img.setFixedSize(136, 76)
+        self.shot_img.setStyleSheet(f"border: 1px solid {BORDER}; border-radius: 6px; background: {PANEL};")
+        self.shot_img.setAlignment(Qt.AlignCenter)
+        srow.addWidget(self.shot_img)
+        self.shot_info = QLabel("Screenshot attached")
+        self.shot_info.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
+        srow.addWidget(self.shot_info, 1)
+        x_btn = QPushButton("Clear")
+        x_btn.clicked.connect(self._clear_shot)
+        srow.addWidget(x_btn)
+        self.shot_bar.hide()
+        root.addWidget(self.shot_bar)
 
         # Main answer area with compact question line
         self.q_lbl = QLabel("Q: —")
@@ -462,29 +483,66 @@ class InterviewWindow(QWidget):
         threading.Thread(target=run, daemon=True).start()
 
     # ------------------------------------------------------------ actions
+    def _clear_shot(self):
+        self.image_b64 = ""
+        self.screen_text = ""
+        self.shot_img.clear()
+        self.shot_bar.hide()
+
+    def _capture_shot_jpeg(self):
+        """Capture the full primary screen via Qt and return (pixmap, base64_jpeg)."""
+        scr = QApplication.primaryScreen()
+        if not scr:
+            return None, ""
+        pix = scr.grabWindow(0)
+        if pix.isNull():
+            return None, ""
+        if pix.width() > 1280:
+            pix = pix.scaledToWidth(1280, Qt.SmoothTransformation)
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        pix.save(buf, "JPEG", 72)
+        b64 = base64.b64encode(bytes(buf.data())).decode("ascii")
+        buf.close()
+        return pix, b64
+
     def _read_screen(self, force_answer=False):
         if self.busy:
             return
-        self.set_status("Reading screen…")
+        self.set_status("Taking screenshot…")
         self.screen_btn.setEnabled(False)
 
+        old_op = self.opacity
+        self.setWindowOpacity(0.0)
+        QApplication.processEvents()
+        time.sleep(0.10)
+        try:
+            pix, b64 = self._capture_shot_jpeg()
+        finally:
+            self.setWindowOpacity(old_op)
+
+        if pix is not None and b64:
+            self.image_b64 = b64
+            thumb = pix.scaled(self.shot_img.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            self.shot_img.setPixmap(thumb)
+            self.shot_info.setText(f"Screenshot ready ({pix.width()}x{pix.height()})")
+            self.shot_bar.show()
+
         def work():
-            old_op = self.opacity
-            self.app.events.put(("call", lambda: self.setWindowOpacity(0.0)))
-            time.sleep(0.14)
             try:
                 return copilot.read_screen_context()
-            finally:
-                self.app.events.put(("call", lambda: self.setWindowOpacity(old_op)))
+            except Exception:
+                return ""
 
-        def done(r):
+        def done(txt):
             self.screen_btn.setEnabled(True)
-            if isinstance(r, Exception) or not r:
-                self.set_status("Could not read screen text.", False)
+            self.screen_text = txt if isinstance(txt, str) else ""
+            if not self.image_b64 and not self.screen_text:
+                self.set_status("Could not capture screen.", False)
                 return
-            self.screen_text = r
-            self.set_status(f"Screen captured ({len(r)} chars). Answering…" if (force_answer or self.auto_cb.isChecked()) else f"Screen captured ({len(r)} chars).", True)
-            if force_answer or self.auto_cb.isChecked():
+            do_ans = force_answer or self.auto_cb.isChecked()
+            self.set_status("Screenshot captured. Answering…" if do_ans else "Screenshot captured.", True)
+            if do_ans:
                 self._ask_now("Read the question or problem on my screen and answer it directly.")
 
         self._later(work, done)
@@ -556,6 +614,7 @@ class InterviewWindow(QWidget):
         q = (raw_q or "").strip()
         mode = self.mode
         screen_text = self.screen_text
+        img_b64 = self.image_b64
         order = self.providers_fn()
         sel_p = self.prov_pick.currentText()
         if sel_p == "None":
@@ -577,7 +636,7 @@ class InterviewWindow(QWidget):
             return copilot.ask(
                 self.router, order, mode, q,
                 ctx=self.ctx, screen_text=screen_text, history=list(self.history),
-                provider=sel_p, model=sel_m,
+                provider=sel_p, model=sel_m, image_b64=img_b64,
             )
 
         def done(r):

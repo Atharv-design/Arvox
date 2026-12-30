@@ -6,6 +6,7 @@ Provides session context (resume, job description, role, interview type, languag
 real-time Q&A, key points, coding/screen help, follow-ups, mock interviews, local session history, zero-numpy mic
 recording, and optional Windows screen-share privacy (SetWindowDisplayAffinity)."""
 import array
+import base64
 import ctypes
 import json
 import math
@@ -13,6 +14,7 @@ import os
 import re
 import sys
 import time
+import zlib
 from datetime import datetime
 
 from ai import PROVIDERS, Problem, chat
@@ -263,6 +265,39 @@ def format_session(data):
     return "\n".join(lines).strip()
 
 
+def extract_pdf_text(path, most=14000):
+    """Extract readable text from a PDF file using Python stdlib only (no external PDF library required)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    chunks = []
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+        raw = m.group(1)
+        try:
+            raw = zlib.decompress(raw)
+        except Exception:
+            pass
+        if b"BT" not in raw and b"Tj" not in raw and b"TJ" not in raw:
+            continue
+        for t in re.findall(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", raw):
+            s = (
+                t.replace(rb"\n", b"\n")
+                .replace(rb"\r", b" ")
+                .replace(rb"\t", b" ")
+                .replace(rb"\(", b"(")
+                .replace(rb"\)", b")")
+                .replace(rb"\\", b"\\")
+            )
+            try:
+                txt = s.decode("utf-8")
+            except Exception:
+                txt = s.decode("latin-1", "ignore")
+            txt = " ".join(txt.split())
+            if txt:
+                chunks.append(txt)
+    out = re.sub(r"\s+", " ", " ".join(chunks)).strip()
+    return out[:most]
+
+
 def read_screen_context(most=7000):
     page = guide.read_page(wait=1.2, fresh=True)
     if not page:
@@ -282,7 +317,7 @@ def set_private_window(hwnd, on):
         return False
 
 
-def build_messages(mode, question, ctx=None, screen_text="", history=None):
+def build_messages(mode, question, ctx=None, screen_text="", history=None, image_b64=""):
     ctx = ctx or DEFAULT_CTX
     lang = ctx.get("language", "English")
     lang_rule = (
@@ -313,24 +348,34 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None):
     for m in (history or [])[-10:]:
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
             msgs.append({"role": m["role"], "content": str(m["content"])[:1800]})
-    msgs.append({"role": "user", "content": guide.private((question or "").strip())[:3500]})
+    q_text = guide.private((question or "").strip())[:3500]
+    if image_b64:
+        msgs.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": q_text},
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}},
+            ],
+        })
+    else:
+        msgs.append({"role": "user", "content": q_text})
     return msgs
 
 
 def ask(router, providers, mode, question, ctx=None, screen_text="", history=None,
-        provider="", model="", limit=22):
+        provider="", model="", image_b64="", limit=22):
     """Call Arvox's AI router (or a chosen provider+model first, with fast automatic fallback).
-    Returns (text, used_provider, used_model)."""
+    If image_b64 is given, tries sending the screenshot image first, then falls back to text-only."""
     if not router or not providers:
         raise Problem("Add an AI key first on Set up or Providers.", "bad")
-    if mode == "Code" and not screen_text:
+    if mode == "Code" and not screen_text and not image_b64:
         screen_text = read_screen_context()
     q = (question or "").strip()
     if not q:
         if mode == "Mock":
             q = "Start a mock interview based on my resume and target role."
-        elif mode == "Code" and screen_text:
-            q = "Solve the coding or technical problem on my screen concisely."
+        elif image_b64 or (mode == "Code" and screen_text):
+            q = "Read the question or problem shown in the screenshot and answer it directly."
         elif mode == "Follow-up":
             q = "Give 2-3 smart follow-ups or deeper details for the last answer."
         else:
@@ -342,43 +387,46 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
     elif provider:
         order = [provider] + order
 
-    msgs = build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history)
+    msg_attempts = [build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64=image_b64)]
+    if image_b64:
+        msg_attempts.append(build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64=""))
 
     # Try explicitly selected provider/model first (works for both core & Agents providers).
     errors = []
-    if provider and model and model != "Auto (fastest)":
-        key, url = _provider_key(router, provider), _provider_url(router, provider)
-        if url and (key or provider in ("Ollama", "LM Studio", "FreeLLMAPI")):
-            try:
-                text = chat(url, key, model, msgs, min(limit, 14), provider).strip()
-                if text:
-                    return clean_answer(text, mode), provider, model
-            except Exception as e:
-                errors.append(f"{provider}/{model}: {e}")
+    for msgs in msg_attempts:
+        if provider and model and model != "Auto (fastest)":
+            key, url = _provider_key(router, provider), _provider_url(router, provider)
+            if url and (key or provider in ("Ollama", "LM Studio", "FreeLLMAPI")):
+                try:
+                    text = chat(url, key, model, msgs, min(limit, 14), provider).strip()
+                    if text:
+                        return clean_answer(text, mode), provider, model
+                except Exception as e:
+                    errors.append(f"{provider}/{model}: {e}")
 
-    def work(p_name, url, key, m_name, how, left):
-        return chat(url, key, m_name, msgs, min(left, 16), p_name).strip()
+        def work(p_name, url, key, m_name, how, left, _m=msgs):
+            return chat(url, key, m_name, _m, min(left, 16), p_name).strip()
 
-    try:
-        res = router.run("chat", order, work, limit, patience=0.9)
-        if res and res[0]:
-            return clean_answer(res[0], mode), res[1], res[2]
-    except Exception as e:
-        errors.append(str(e))
+        try:
+            res = router.run("chat", order, work, limit, patience=0.9)
+            if res and res[0]:
+                return clean_answer(res[0], mode), res[1], res[2]
+        except Exception as e:
+            errors.append(str(e))
 
-    # Direct fallback for extra Agents providers (not inside core ai.PROVIDERS).
-    for p_name in order:
-        url, key = _provider_url(router, p_name), _provider_key(router, p_name)
-        if not url or not key:
-            continue
-        models = list_models_fast(router, p_name)[:2]
-        for m_name in models:
-            try:
-                text = chat(url, key, m_name, msgs, 14, p_name).strip()
-                if text:
-                    return clean_answer(text, mode), p_name, m_name
-            except Exception as e:
-                errors.append(f"{p_name}/{m_name}: {e}")
+        # Direct fallback for extra Agents providers (not inside core ai.PROVIDERS).
+        for p_name in order:
+            url, key = _provider_url(router, p_name), _provider_key(router, p_name)
+            if not url or not key:
+                continue
+            models = list_models_fast(router, p_name)[:2]
+            for m_name in models:
+                try:
+                    text = chat(url, key, m_name, msgs, 14, p_name).strip()
+                    if text:
+                        return clean_answer(text, mode), p_name, m_name
+                except Exception as e:
+                    errors.append(f"{p_name}/{m_name}: {e}")
 
     raise Problem(errors[-1] if errors else "No connected AI provider answered. Check your API key.", "bad")
 

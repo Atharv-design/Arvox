@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.8
+- Real screenshot preview with S, answers image questions
+- Direct PDF resume upload with automatic text extraction
+- Removed Data sources, Logs and Engine sidebar pages
+
 ## 0.38.7
 - Fixed overlapping fields on the Interview Copilot page
 - Proper spacing, labels and wider dropdowns everywhere
