@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.2
+- Removed all F-key labels; clean Ctrl+Shift shortcuts
+- Fixed Copilot answering with Agents providers too
+- Softer mic listening so short questions get answered
+
 ## 0.38.1
 - Fixed mic listening (no numpy) and direct Copilot answers
 - Warm Arvox theme, compact overlay, fastest models first

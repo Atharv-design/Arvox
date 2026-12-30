@@ -147,9 +147,9 @@ class InterviewWindow(QWidget):
 
         if copilot.set_private_window(int(self.winId()), True):
             self.private_on = True
-            self._set_btn_state(self.priv_btn, "Hidden (F8)", "ok")
+            self._set_btn_state(self.priv_btn, "Hidden", "ok")
 
-        self.set_status("Ready  ·  F2 Screen  ·  F3 Listen  ·  F6/F7 Opacity  ·  F8 Hide", True)
+        self.set_status("Ready  ·  Click Listen or type a question", True)
 
     def _set_btn_state(self, btn, text, obj=""):
         btn.setText(text)
@@ -176,13 +176,13 @@ class InterviewWindow(QWidget):
         self.timer_lbl.setStyleSheet(f"color: {MUTED}; font-size: 11px; font-weight: 600;")
         top.addWidget(self.timer_lbl)
 
-        self.priv_btn = QPushButton("Visible (F8)")
-        self.priv_btn.setToolTip("Hide from screen share (F8)")
+        self.priv_btn = QPushButton("Visible")
+        self.priv_btn.setToolTip("Hide from screen share (Ctrl+Shift+H)")
         self.priv_btn.clicked.connect(self._toggle_private)
         top.addWidget(self.priv_btn)
 
         self.op_lbl = QPushButton(f"{int(self.opacity * 100)}%")
-        self.op_lbl.setToolTip("Opacity: F6 less / F7 more (Ctrl+[ / Ctrl+])")
+        self.op_lbl.setToolTip("Opacity: Ctrl+[ less / Ctrl+] more")
         self.op_lbl.clicked.connect(lambda: self._step_opacity(-0.10 if self.opacity > 0.65 else 0.40))
         top.addWidget(self.op_lbl)
 
@@ -221,11 +221,13 @@ class InterviewWindow(QWidget):
         self.model_pick.currentTextChanged.connect(self._model_changed)
         pm.addWidget(self.model_pick, 1)
 
-        self.listen_btn = QPushButton("Listen (F3)")
+        self.listen_btn = QPushButton("Listen")
+        self.listen_btn.setToolTip("Start/stop mic listening (Ctrl+Shift+L)")
         self.listen_btn.clicked.connect(self._toggle_listen)
         pm.addWidget(self.listen_btn)
 
-        self.screen_btn = QPushButton("Screen (F2)")
+        self.screen_btn = QPushButton("Screen")
+        self.screen_btn.setToolTip("Read active window & solve (Ctrl+Shift+S)")
         self.screen_btn.clicked.connect(self._read_screen)
         pm.addWidget(self.screen_btn)
 
@@ -273,7 +275,7 @@ class InterviewWindow(QWidget):
 
         self.ans_box = QPlainTextEdit()
         self.ans_box.setReadOnly(True)
-        self.ans_box.setPlaceholderText("Answer appears here instantly. Press F3 to listen, F2 for screen, or type below.")
+        self.ans_box.setPlaceholderText("Answer appears here instantly. Click Listen, Screen, or type below.")
         self._apply_font()
         root.addWidget(self.ans_box, 1)
 
@@ -302,12 +304,9 @@ class InterviewWindow(QWidget):
         self._fill_models(self.prov_pick.currentText())
 
     def _bind_shortcuts(self):
-        QShortcut(QKeySequence("F2"), self, self._read_screen)
-        QShortcut(QKeySequence("F3"), self, self._toggle_listen)
-        QShortcut(QKeySequence("F4"), self, lambda: self.last_q and self._ask_now(self.last_q, add_to_list=False))
-        QShortcut(QKeySequence("F6"), self, lambda: self._step_opacity(-0.08))
-        QShortcut(QKeySequence("F7"), self, lambda: self._step_opacity(0.08))
-        QShortcut(QKeySequence("F8"), self, self._toggle_private)
+        QShortcut(QKeySequence("Ctrl+Shift+S"), self, self._read_screen)
+        QShortcut(QKeySequence("Ctrl+Shift+L"), self, self._toggle_listen)
+        QShortcut(QKeySequence("Ctrl+Shift+H"), self, self._toggle_private)
         QShortcut(QKeySequence("Ctrl+["), self, lambda: self._step_opacity(-0.08))
         QShortcut(QKeySequence("Ctrl+]"), self, lambda: self._step_opacity(0.08))
         QShortcut(QKeySequence("Ctrl+Shift+C"), self, self._copy_answer)
@@ -344,7 +343,7 @@ class InterviewWindow(QWidget):
         self.opacity = max(0.30, min(1.0, round(self.opacity + delta, 2)))
         self.setWindowOpacity(self.opacity)
         self.op_lbl.setText(f"{int(round(self.opacity * 100))}%")
-        self.set_status(f"Opacity: {int(round(self.opacity * 100))}%  (F6 less / F7 more)", None)
+        self.set_status(f"Opacity: {int(round(self.opacity * 100))}%  (Ctrl+[ / Ctrl+])", None)
 
     def _toggle_private(self):
         want = not self.private_on
@@ -352,7 +351,7 @@ class InterviewWindow(QWidget):
             self.set_status("Screen-share privacy needs Windows 10 2004+ / Windows 11.", False)
             return
         self.private_on = want
-        self._set_btn_state(self.priv_btn, "Hidden (F8)" if want else "Visible (F8)", "ok" if want else "")
+        self._set_btn_state(self.priv_btn, "Hidden" if want else "Visible", "ok" if want else "")
         self.set_status("Hidden from screen capture." if want else "Visible in screen capture.", True)
 
     def _toggle_hist(self):
@@ -444,14 +443,14 @@ class InterviewWindow(QWidget):
         if self.listening:
             self.listening = False
             self.listen_stop.set()
-            self._set_btn_state(self.listen_btn, "Listen (F3)", "")
+            self._set_btn_state(self.listen_btn, "Listen", "")
             self.set_status("Stopped listening.", None)
             return
 
         self.listening = True
         self.listen_stop.clear()
         self._set_btn_state(self.listen_btn, "Listening…", "ok")
-        self.set_status("Listening for a question… (F3 to stop)", True)
+        self.set_status("Listening for a question…", True)
 
         def loop():
             while self.listening and not self.listen_stop.is_set():
@@ -461,9 +460,10 @@ class InterviewWindow(QWidget):
                         continue
                     self.app.events.put(("call", lambda: self.set_status("Transcribing…")))
                     text = copilot.transcribe_clip(self.router, self.providers_fn(), pcm, self.ctx.get("language", "English"))
-                    if text and len(text.split()) >= 2:
+                    if text and len(text.strip()) >= 2:
                         def on_text(t=text):
                             self.inp.setText(t)
+                            self.q_lbl.setText(f"Q: {t[:110]}")
                             if self.auto_cb.isChecked():
                                 self._ask_now(t)
                             else:

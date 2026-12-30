@@ -95,14 +95,57 @@ def speed_rank(model_id):
     return (5, len(s), s.lower())
 
 
+def _provider_url(router, provider):
+    """Resolve base URL for both Arvox core providers and Agents' 23 providers."""
+    try:
+        u = router.url(provider)
+        if u:
+            return u
+    except Exception:
+        pass
+    try:
+        import agents
+        info = agents.INFO.get(provider)
+        if info and info[0]:
+            return info[0]
+    except Exception:
+        pass
+    return ""
+
+
+def _provider_key(router, provider):
+    """Resolve API key from Arvox's router or Windows Credential Manager."""
+    try:
+        k = router.get_key(provider)
+        if k:
+            return k
+    except Exception:
+        pass
+    try:
+        import keyring
+        return keyring.get_password("Arvox", provider) or ""
+    except Exception:
+        return ""
+
+
 def list_models_fast(router, provider):
     """Return available chat models for a provider sorted fastest-first."""
-    if not router or not provider:
+    if not provider:
         return []
-    try:
-        raw = [m[0] for m in router.models(provider, "chat") if m and m[0]]
-    except Exception:
-        return []
+    raw = []
+    if router:
+        try:
+            raw = [m[0] for m in router.models(provider, "chat") if m and m[0]]
+        except Exception:
+            raw = []
+    if not raw:
+        try:
+            import agents
+            key = _provider_key(router, provider)
+            if key or not agents.needs_key(provider):
+                raw = [m for m in agents.list_models(provider, key, router) if m and not agents.NOT_CHAT.search(m)]
+        except Exception:
+            raw = []
     seen, out = set(), []
     for m in sorted(raw, key=speed_rank):
         if m not in seen:
@@ -280,22 +323,43 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
 
     msgs = build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history)
 
-    # Try explicitly selected model first if requested, then fall back to fastest router race.
+    # Try explicitly selected provider/model first (works for both core & Agents providers).
+    errors = []
     if provider and model and model != "Auto (fastest)":
-        key = router.get_key(provider)
-        if key:
+        key, url = _provider_key(router, provider), _provider_url(router, provider)
+        if url and (key or provider in ("Ollama", "LM Studio", "FreeLLMAPI")):
             try:
-                text = chat(router.url(provider), key, model, msgs, min(limit, 14), provider).strip()
+                text = chat(url, key, model, msgs, min(limit, 14), provider).strip()
                 if text:
                     return text, provider, model
-            except Exception:
-                pass
+            except Exception as e:
+                errors.append(f"{provider}/{model}: {e}")
 
     def work(p_name, url, key, m_name, how, left):
         return chat(url, key, m_name, msgs, min(left, 16), p_name).strip()
 
-    res = router.run("chat", order, work, limit, patience=0.9)
-    return res[0], res[1], res[2]
+    try:
+        res = router.run("chat", order, work, limit, patience=0.9)
+        if res and res[0]:
+            return res[0], res[1], res[2]
+    except Exception as e:
+        errors.append(str(e))
+
+    # Direct fallback for extra Agents providers (not inside core ai.PROVIDERS).
+    for p_name in order:
+        url, key = _provider_url(router, p_name), _provider_key(router, p_name)
+        if not url or not key:
+            continue
+        models = list_models_fast(router, p_name)[:2]
+        for m_name in models:
+            try:
+                text = chat(url, key, m_name, msgs, 14, p_name).strip()
+                if text:
+                    return text, p_name, m_name
+            except Exception as e:
+                errors.append(f"{p_name}/{m_name}: {e}")
+
+    raise Problem(errors[-1] if errors else "No connected AI provider answered. Check your API key.", "bad")
 
 
 def transcribe_clip(router, providers, pcm, language="English"):
@@ -326,7 +390,7 @@ def _pcm_rms(raw_bytes):
     return math.sqrt(total / len(samples))
 
 
-def record_until_silence(stop_event, max_seconds=16.0, silence_seconds=1.1, threshold=240.0):
+def record_until_silence(stop_event, max_seconds=14.0, silence_seconds=1.0, threshold=110.0):
     """Record a single spoken utterance from the default mic as 16kHz mono int16 PCM bytes (stdlib only, no numpy)."""
     import sounddevice as sd
 
