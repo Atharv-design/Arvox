@@ -246,9 +246,9 @@ class InterviewWindow(QWidget):
         self.listen_btn.clicked.connect(self._toggle_listen)
         pm.addWidget(self.listen_btn)
 
-        self.screen_btn = QPushButton("Screen")
-        self.screen_btn.setToolTip("Read active window & solve (Ctrl+Shift+S)")
-        self.screen_btn.clicked.connect(self._read_screen)
+        self.screen_btn = QPushButton("Screen (S)")
+        self.screen_btn.setToolTip("Read screen & answer immediately (press S or Ctrl+Shift+S)")
+        self.screen_btn.clicked.connect(lambda: self._read_screen(force_answer=True))
         pm.addWidget(self.screen_btn)
 
         self.auto_cb = QCheckBox("Auto")
@@ -336,13 +336,30 @@ class InterviewWindow(QWidget):
         QShortcut(QKeySequence("Down"), self, lambda: self._scroll_answer(54))
         QShortcut(QKeySequence("PageUp"), self, lambda: self._scroll_answer(-180))
         QShortcut(QKeySequence("PageDown"), self, lambda: self._scroll_answer(180))
-        QShortcut(QKeySequence("Ctrl+Shift+S"), self, self._read_screen)
+        QShortcut(QKeySequence("Ctrl+Shift+S"), self, lambda: self._read_screen(force_answer=True))
         QShortcut(QKeySequence("Ctrl+Shift+L"), self, self._toggle_listen)
         QShortcut(QKeySequence("Ctrl+Shift+H"), self, self._toggle_private)
         QShortcut(QKeySequence("Ctrl+["), self, lambda: self._step_opacity(-0.08))
         QShortcut(QKeySequence("Ctrl+]"), self, lambda: self._step_opacity(0.08))
         QShortcut(QKeySequence("Ctrl+Shift+C"), self, self._copy_answer)
         QShortcut(QKeySequence("Escape"), self, self._on_esc)
+        # Single-key 'S' captures screen and answers immediately (unless typing in the input box)
+        self.s_key = QShortcut(QKeySequence("S"), self, self._on_s_key)
+        self.s_key.setContext(Qt.WindowShortcut)
+        self.inp.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if obj is getattr(self, "inp", None):
+            et = event.type()
+            if et == event.Type.FocusIn and hasattr(self, "s_key"):
+                self.s_key.setEnabled(False)
+            elif et == event.Type.FocusOut and hasattr(self, "s_key"):
+                self.s_key.setEnabled(True)
+        return super().eventFilter(obj, event)
+
+    def _on_s_key(self):
+        if not self.inp.hasFocus():
+            self._read_screen(force_answer=True)
 
     # ------------------------------------------------------------ window chrome
     def mousePressEvent(self, event):
@@ -445,7 +462,9 @@ class InterviewWindow(QWidget):
         threading.Thread(target=run, daemon=True).start()
 
     # ------------------------------------------------------------ actions
-    def _read_screen(self):
+    def _read_screen(self, force_answer=False):
+        if self.busy:
+            return
         self.set_status("Reading screen…")
         self.screen_btn.setEnabled(False)
 
@@ -464,10 +483,9 @@ class InterviewWindow(QWidget):
                 self.set_status("Could not read screen text.", False)
                 return
             self.screen_text = r
-            self._set_mode("Code")
-            self.set_status(f"Screen captured ({len(r)} chars).", True)
-            if self.auto_cb.isChecked():
-                self._ask_now("Solve or answer what is on my screen concisely.")
+            self.set_status(f"Screen captured ({len(r)} chars). Answering…" if (force_answer or self.auto_cb.isChecked()) else f"Screen captured ({len(r)} chars).", True)
+            if force_answer or self.auto_cb.isChecked():
+                self._ask_now("Read the question or problem on my screen and answer it directly.")
 
         self._later(work, done)
 

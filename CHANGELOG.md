@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.6
+- Press S to capture the screen and answer immediately
+- Typing in the input box pauses S so letters work normally
+- Keeps current mode when answering from the screen
+
 ## 0.38.5
 - Pure black Interview overlay with neon green and cyan
 - Clean answers with no bullet dashes or markdown clutter
