@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.3
+- Fixed Mic error with WASAPI and auto rate fallback
+- Filters speech providers so Agents keys never crash mic
+- Adaptive noise floor and live Hearing speech status
+
 ## 0.38.2
 - Removed all F-key labels; clean Ctrl+Shift shortcuts
 - Fixed Copilot answering with Agents providers too

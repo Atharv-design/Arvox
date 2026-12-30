@@ -455,7 +455,10 @@ class InterviewWindow(QWidget):
         def loop():
             while self.listening and not self.listen_stop.is_set():
                 try:
-                    pcm = copilot.record_until_silence(self.listen_stop)
+                    pcm = copilot.record_until_silence(
+                        self.listen_stop,
+                        on_speech=lambda: self.app.events.put(("call", lambda: self.set_status("Hearing speech…", True))),
+                    )
                     if not pcm or self.listen_stop.is_set():
                         continue
                     self.app.events.put(("call", lambda: self.set_status("Transcribing…")))
@@ -474,8 +477,8 @@ class InterviewWindow(QWidget):
                         self.app.events.put(("call", lambda: self.set_status("Listening…", True)))
                 except Exception as e:
                     msg = str(e)
-                    self.app.events.put(("call", lambda m=msg: self.set_status(f"Mic error: {m}", False)))
-                    time.sleep(1.5)
+                    self.app.events.put(("call", lambda m=msg: (self.ans_box.setPlainText(f"[Mic error] {m}"), self.set_status(f"Mic error: {m}", False))))
+                    time.sleep(2.0)
 
         threading.Thread(target=loop, daemon=True).start()
 

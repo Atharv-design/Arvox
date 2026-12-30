@@ -15,7 +15,7 @@ import sys
 import time
 from datetime import datetime
 
-from ai import Problem, chat
+from ai import PROVIDERS, Problem, chat
 import guide
 
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "Arvox")
@@ -364,12 +364,16 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
 
 def transcribe_clip(router, providers, pcm, language="English"):
     """Transcribe a 16kHz mono int16 PCM clip using Arvox's existing STT router."""
-    if not router or not providers:
-        raise Problem("Add a speech AI key first on Set up or Providers.", "bad")
+    speech_provs = [p for p in (providers or []) if p in PROVIDERS]
+    if not speech_provs:
+        # Fallback: check any core Arvox speech provider that has a saved key
+        speech_provs = [p for p in ("Groq", "OpenAI", "Google", "NVIDIA", "FreeLLMAPI") if _provider_key(router, p)]
+    if not router or not speech_provs:
+        raise Problem("Add a speech key (Groq, Google or OpenAI) on Set up.", "bad")
     if not pcm or len(pcm) < 6400:
         return ""
     lang_code = "hi" if language == "Hinglish" else "en"
-    raw, _, _ = router.transcribe(providers, pcm, lang_code, hinglish=(language == "Hinglish"))
+    raw, _, _ = router.transcribe(speech_provs, pcm, lang_code, hinglish=(language == "Hinglish"))
     return (raw or "").strip()
 
 
@@ -390,28 +394,118 @@ def _pcm_rms(raw_bytes):
     return math.sqrt(total / len(samples))
 
 
-def record_until_silence(stop_event, max_seconds=14.0, silence_seconds=1.0, threshold=110.0):
-    """Record a single spoken utterance from the default mic as 16kHz mono int16 PCM bytes (stdlib only, no numpy)."""
-    import sounddevice as sd
+def _resample_16k(raw_bytes, src_rate):
+    """Linearly resample mono int16 PCM from src_rate to 16000 Hz (stdlib only)."""
+    if not raw_bytes or src_rate == 16000:
+        return raw_bytes
+    src = array.array("h")
+    usable = len(raw_bytes) - (len(raw_bytes) % 2)
+    src.frombytes(raw_bytes[:usable])
+    if sys.byteorder != "little":
+        src.byteswap()
+    n = len(src)
+    if n < 2:
+        return raw_bytes
+    out_n = max(1, int(n * 16000 / src_rate))
+    out = array.array("h", [0] * out_n)
+    step = (n - 1) / max(1, out_n - 1)
+    for i in range(out_n):
+        pos = i * step
+        j = int(pos)
+        frac = pos - j
+        a = src[j]
+        b = src[j + 1] if j + 1 < n else a
+        out[i] = int(a + (b - a) * frac)
+    if sys.byteorder != "little":
+        out.byteswap()
+    return out.tobytes()
 
-    rate = 16000
-    chunk = 1600  # 100 ms
+
+def _open_mic_stream(block_ms=100):
+    """Open the best available Windows mic stream (WASAPI -> default -> native rate)."""
+    import sounddevice as sd
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.ole32.CoInitializeEx(None, 0)
+        except Exception:
+            pass
+    tries = []
+    if sys.platform == "win32":
+        try:
+            api = next(a for a in sd.query_hostapis() if a["name"] == "Windows WASAPI")
+            if api["default_input_device"] >= 0:
+                tries.append((16000, {"device": api["default_input_device"], "extra_settings": sd.WasapiSettings(auto_convert=True)}))
+        except Exception:
+            pass
+    tries.append((16000, {}))
+    try:
+        dev = sd.query_devices(kind="input")
+        native = int(dev.get("default_samplerate") or 48000)
+        if native != 16000:
+            tries.append((native, {}))
+    except Exception:
+        pass
+    last_err = None
+    for rate, opts in tries:
+        try:
+            chunk = max(256, int(rate * block_ms / 1000))
+            st = sd.RawInputStream(samplerate=rate, channels=1, dtype="int16", blocksize=chunk, **opts)
+            st.start()
+            return st, rate, chunk
+        except Exception as e:
+            last_err = e
+    raise Problem(f"Microphone unavailable: {last_err or 'no input device'}", "bad")
+
+
+def record_until_silence(stop_event, max_seconds=14.0, silence_seconds=1.1, on_speech=None):
+    """Record a single spoken utterance using adaptive noise floor + pre-roll buffer (stdlib only)."""
+    stream, rate, chunk = _open_mic_stream(100)
+    pre = []
     frames = []
+    floor_samples = []
+    floor = 80.0
     heard = False
     quiet = 0
     started = time.time()
-
-    with sd.RawInputStream(samplerate=rate, channels=1, dtype="int16", blocksize=chunk) as stream:
+    try:
         while not stop_event.is_set() and (time.time() - started) < max_seconds:
             data, _ = stream.read(chunk)
             raw = bytes(data)
             level = _pcm_rms(raw)
-            frames.append(raw)
-            if level >= threshold:
-                heard = True
-                quiet = 0
-            elif heard:
-                quiet += 1
-                if quiet * 0.1 >= silence_seconds:
-                    break
-    return b"".join(frames) if heard else b""
+            if not heard:
+                pre.append(raw)
+                if len(pre) > 5:  # keep 0.5s before speech starts
+                    pre.pop(0)
+                if len(floor_samples) < 4:
+                    floor_samples.append(level)
+                    floor = max(45.0, min(600.0, sum(floor_samples) / len(floor_samples)))
+                    continue
+                thresh = max(95.0, floor * 2.2)
+                if level >= thresh:
+                    heard = True
+                    frames.extend(pre)
+                    frames.append(raw)
+                    quiet = 0
+                    if on_speech:
+                        on_speech()
+                else:
+                    floor = max(45.0, min(600.0, floor * 0.9 + level * 0.1))
+            else:
+                frames.append(raw)
+                thresh = max(80.0, floor * 1.8)
+                if level >= thresh:
+                    quiet = 0
+                else:
+                    quiet += 1
+                    if quiet * 0.1 >= silence_seconds:
+                        break
+    finally:
+        try:
+            stream.stop()
+            stream.close()
+        except Exception:
+            pass
+    if not heard:
+        return b""
+    pcm = b"".join(frames)
+    return _resample_16k(pcm, rate)
