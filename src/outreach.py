@@ -104,18 +104,52 @@ def page_text(markup, base=""):
 
 
 def search(query, limit=8):
-    """Public web search results: [(title, address, snippet)], from DuckDuckGo's plain HTML page (no key, no account)."""
-    _, markup = fetch("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query), timeout=15)
-    out = []
-    for m in re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a[^>]+class="result__a"|$)', markup, re.S):
-        href, title, rest = m.group(1), m.group(2), m.group(3)
-        q = urllib.parse.parse_qs(urllib.parse.urlsplit(html.unescape(href)).query)
-        url = q.get("uddg", [html.unescape(href)])[0]
-        sn = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', rest, re.S)
-        clean = lambda s: " ".join(html.unescape(re.sub(r"<[^>]+>", "", s or "")).split())
-        if url.startswith("http"): out.append((clean(title), url, clean(sn.group(1) if sn else "")))
-        if len(out) >= limit: break
-    return out
+    """Public web search results: [(title, address, snippet)].
+    Tries DuckDuckGo HTML -> DuckDuckGo Lite -> Bing RSS so one layout/rate limit never returns 0 results."""
+    clean = lambda s: " ".join(html.unescape(re.sub(r"<[^>]+>", "", s or "")).split())
+    # 1. DuckDuckGo HTML
+    try:
+        _, markup = fetch("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query), timeout=12)
+        out = []
+        for m in re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a[^>]+class="result__a"|$)', markup, re.S):
+            href, title, rest = m.group(1), m.group(2), m.group(3)
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(html.unescape(href)).query)
+            url = q.get("uddg", [html.unescape(href)])[0]
+            sn = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', rest, re.S)
+            if url.startswith("http"): out.append((clean(title), url, clean(sn.group(1) if sn else "")))
+            if len(out) >= limit: break
+        if out: return out
+    except Problem:
+        pass
+    # 2. DuckDuckGo Lite (simpler markup)
+    try:
+        _, markup = fetch("https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote(query), timeout=12)
+        out = []
+        for m in re.finditer(r'<a[^>]+class=["\']result-link["\'][^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', markup, re.S):
+            href, title = m.group(1), m.group(2)
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(html.unescape(href)).query)
+            url = q.get("uddg", [html.unescape(href)])[0]
+            if url.startswith("http"): out.append((clean(title), url, ""))
+            if len(out) >= limit: break
+        if out: return out
+    except Problem:
+        pass
+    # 3. Bing RSS (clean XML, zero key)
+    try:
+        _, xml_txt = fetch("https://www.bing.com/search?format=rss&q=" + urllib.parse.quote(query), timeout=12, accept="application/rss+xml,text/xml")
+        out = []
+        for item in re.findall(r"<item>(.*?)</item>", xml_txt, re.S):
+            t_m = re.search(r"<title>(.*?)</title>", item, re.S)
+            l_m = re.search(r"<link>(.*?)</link>", item, re.S)
+            d_m = re.search(r"<description>(.*?)</description>", item, re.S)
+            url = html.unescape(l_m.group(1).strip()) if l_m else ""
+            if url.startswith("http"):
+                out.append((clean(t_m.group(1) if t_m else ""), url, clean(d_m.group(1) if d_m else "")))
+            if len(out) >= limit: break
+        if out: return out
+    except Problem:
+        pass
+    return []
 
 
 def mx_hosts(domain):
@@ -185,7 +219,7 @@ def guesses(name, domain, first=""):
 
 # ------------------------------------------------------------------ where the job post comes from
 def job_source(url):
-    """(kind, address to read, what to show). LinkedIn, Greenhouse, Lever, Ashby public APIs, or the page itself."""
+    """(kind, address to read, what to show). LinkedIn, Greenhouse, Lever, Ashby, Internshala, or any public page."""
     u = url.strip()
     m = re.search(r"linkedin\.com/.*?(?:jobs/view/(?:[^/?]*-)?|currentJobId=)(\d{6,})", u)
     if m: return "linkedin", f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m.group(1)}", f"linkedin.com/jobs/view/{m.group(1)}"
@@ -195,7 +229,25 @@ def job_source(url):
     if m: return "lever", f"https://api.lever.co/v0/postings/{m.group(1)}/{m.group(2)}", u
     m = re.search(r"jobs\.ashbyhq\.com/([^/?#]+)/([0-9a-f-]{36})", u)
     if m: return "ashby", f"https://api.ashbyhq.com/posting-api/job-board/{m.group(1)}?includeCompensation=true", u
+    if "internshala.com/" in u.lower():
+        return "internshala", u, u
     return "page", u, u
+
+
+def internshala_fields(markup, url=""):
+    """Extract job/internship title, company, location, and description from an Internshala posting page."""
+    title, text, links, emails = page_text(markup, url)
+    def grab(pat):
+        m = re.search(pat, markup, re.S | re.I)
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", m.group(1))).split()) if m else ""
+    jt = grab(r'class="[^"]*profile_on_detail_page[^"]*"[^>]*>(.*?)<') or grab(r"<h1[^>]*>(.*?)</h1>") or title
+    comp = grab(r'class="[^"]*company_name[^"]*"[^>]*>(.*?)</(?:div|a|span)>')
+    loc = grab(r'id="location_names"[^>]*>(.*?)</(?:div|p|span)>')
+    site = ""
+    wm = re.search(r'class="[^"]*website_link[^"]*"[^>]*>.*?href="([^"]+)"', markup, re.S | re.I)
+    if wm: site = html.unescape(wm.group(1))
+    return {"title": jt[:120], "company": comp[:80], "location": loc[:80], "text": text[:12000],
+            "company_page": site, "emails": emails}
 
 
 def discover_roles(role="", where="", limit=10):
@@ -237,20 +289,21 @@ def discover_roles(role="", where="", limit=10):
     except (Problem, ValueError, KeyError):
         pass
 
-    # 2. Public web search for recently funded startups hiring on open ATS boards
+    # 2. Public web search for recently funded startups hiring on open ATS boards & Internshala
     if len(out) < limit:
         try:
-            sq = f'"{role}" {where} (site:jobs.ashbyhq.com OR site:boards.greenhouse.io OR site:jobs.lever.co)'.strip()
-            for t, u, s in search(sq, limit=max(4, limit - len(out))):
+            sq = f'"{role}" {where} (site:jobs.ashbyhq.com OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:internshala.com/job/detail OR site:internshala.com/internship/detail)'.strip()
+            for t, u, s in search(sq, limit=max(6, limit - len(out))):
+                is_ish = "internshala.com" in u.lower()
                 out.append({
                     "title": t[:80],
-                    "company": domain_of(u).split(".")[0].title(),
+                    "company": ("Internshala listing" if is_ish else domain_of(u).split(".")[0].title()),
                     "location": where or "See post",
                     "summary": s[:240],
                     "url": u,
                     "text": "",
-                    "source": "Startup board",
-                    "signal": "Open ATS listing",
+                    "source": "Internshala" if is_ish else "Startup board",
+                    "signal": "Direct job/internship" if is_ish else "Open ATS listing",
                 })
                 if len(out) >= limit: break
         except Problem:
@@ -402,6 +455,8 @@ class Run:
                 location=item.get("location", ""),
                 text=page_text(html.unescape(item.get("descriptionHtml") or item.get("descriptionPlain") or ""))[1][:12000],
             )
+        elif kind == "internshala":
+            facts.update(internshala_fields(body, final))
         else:
             title, text, links, emails = page_text(body, final); facts.update(title=title, text=text[:12000], emails=emails)
         self.sources[shown] = facts.get("text", "")
@@ -425,12 +480,33 @@ class Run:
     # -------------------------------------------------- 2. the company
     def company(self, job):
         self.step(1, "working", job["company"])
-        site = job["website"]
+        site = job.get("website") or ""
         if site and any(b in site for b in NOT_COMPANY): site = ""
         if not site:
-            for t, u, s in self.look(f"{job['company']} official website", 1, f"Searching: {job['company']} official website"):
-                if not any(b in u for b in NOT_COMPANY): site = u; break
-        if not site: raise Problem(f"Could not find {job['company']}'s own website.")
+            for q in (f"{job['company']} official website", f"{job['company']}"):
+                for t, u, s in self.look(q, 1, f"Searching: {q}"):
+                    if not any(b in u for b in NOT_COMPANY): site = u; break
+                if site: break
+        # Direct slug domain check if search engines returned nothing
+        if not site:
+            slug = re.sub(r"[^a-z0-9]", "", (job["company"] or "").lower())
+            if len(slug) >= 3:
+                for tld in (".com", ".in", ".io", ".co", ".ai"):
+                    cand = slug + tld
+                    if self.mx_hosts(cand):
+                        site = "https://" + cand
+                        self.emit("check", {"what": cand, "state": "done", "detail": "domain verified via MX"})
+                        break
+
+        if not site:
+            # Never hard-stop the outreach pipeline just because search returned 0 results!
+            comp = {"name": job["company"], "site": "", "domain": "", "emails": list(job.get("emails") or []),
+                    "what": job.get("summary", ""), "hire": "", "signal": "", "pages": [], "people_text": ""}
+            self.result["company"] = comp
+            self.emit("company", comp)
+            self.step(1, "done", "No public website yet — using job post")
+            return comp
+
         domain = domain_of(site); root = f"https://{urllib.parse.urlsplit(site if '//' in site else 'https://' + site).netloc}"
         pages, emails, people_text = {}, set(job.get("emails") or []), []
         home = self.read(root, "What they do", 1)
@@ -499,12 +575,23 @@ class Run:
     # -------------------------------------------------- 4. their email
     def email(self, comp, people):
         self.step(3, "working")
-        domain = comp["domain"]
+        domain = comp.get("domain") or ""
+        published = [e for e in comp.get("emails", []) if "@" in e and (not domain or e.split("@")[-1].endswith(domain)) and e.split("@")[-1] not in FREE_MAIL]
+        if not domain:
+            if published:
+                best = {"email": published[0], "person": "", "confidence": 85, "how": "found directly in the job post"}
+                self.result["emails"] = [best]; self.emit("emails", {"emails": [best]})
+                self.step(3, "done", f"{best['email']} · {best['confidence']}% sure")
+                return best
+            best = {"email": "", "person": people[0]["name"] if people else "", "confidence": 0,
+                    "how": "No public work email found — paste the recruiter's email or send this draft on LinkedIn/Internshala."}
+            self.result["emails"] = [best]; self.emit("emails", {"emails": [best]})
+            self.step(3, "done", "Draft ready (add email or DM on LinkedIn)")
+            return best
         self.emit("check", {"what": f"Mail servers of {domain}", "state": "checking"})
         hosts = self.mx_hosts(domain)
         self.emit("check", {"what": f"Mail servers of {domain}", "state": "done" if hosts else "failed",
                             "detail": ", ".join(hosts[:2]) if hosts else "this domain takes no email"})
-        published = [e for e in comp.get("emails", []) if e.split("@")[-1].endswith(domain) and e.split("@")[-1] not in FREE_MAIL]
         names = [p["name"] for p in people]
         known = names + re.findall(r"[A-Z][a-z]+ [A-Z][a-z]+", comp.get("people_text", ""))       # names seen on the company's pages
         shape = next((sh for sh in (pattern_of(e, known) for e in published) if sh), "")      # e.g. first.last, from a published address
@@ -536,11 +623,14 @@ class Run:
         hiring_inbox = next((e for e in published if re.match(r"(careers|jobs|hr|hiring|recruit\w*|talent|people)@", e)), "")
         if hiring_inbox: candidates.append({"email": hiring_inbox, "person": "", "confidence": 85, "how": "the company's published hiring inbox"})
         candidates.sort(key=lambda c: -c["confidence"])
-        if not candidates: raise Problem(f"No work email could be found or checked for {comp['name']}. Try the job's own apply page.")
+        if not candidates:
+            # Never hard-stop before writing the email! Always produce a ready-to-send draft.
+            candidates = [{"email": "", "person": people[0]["name"] if people else "", "confidence": 0,
+                           "how": f"No verified email found for {comp['name']} — add the recruiter's email or send via LinkedIn/Internshala."}]
         self.result["emails"] = candidates
         self.emit("emails", {"emails": candidates})
         best = candidates[0]
-        self.step(3, "done", f"{best['email']} \u00b7 {best['confidence']}% sure")
+        self.step(3, "done", f"{best['email']} \u00b7 {best['confidence']}% sure" if best["email"] else "Draft ready (add email or DM)")
         return best
 
     def hunter(self, name, domain):

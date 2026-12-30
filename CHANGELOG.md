@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.21
+- Multi-engine search (DDG HTML, DDG Lite & Bing RSS)
+- Never stops if company site or email is missing
+- Full Internshala job link and Discover support
+
 ## 0.38.20
 - Fixes LinkedIn 429 with open-tab & search fallbacks
 - Added Discover feed, Ashby boards & funding signals
