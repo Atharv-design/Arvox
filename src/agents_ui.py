@@ -534,9 +534,13 @@ class Pages:
             except RuntimeError:
                 self.cp_win = None
         ctx = self._cp_ctx()
+        self.app.interview_mode = True
+        if getattr(self.app, "pill", None): self.app.pill.hide()
         self.w.hide()
         def ended(saved_path):
             self.cp_win = None
+            self.app.interview_mode = False
+            if getattr(self.app, "pill", None): self.app.pill.show()
             self.w.show(); self.w.raise_(); self.w.activateWindow()
             self.fill_cp_history()
             self.state("Interview ended & transcript saved." if saved_path else "Interview ended. Back to normal Arvox.", True)

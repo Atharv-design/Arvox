@@ -2746,7 +2746,9 @@ class Arvox:
         if self.n % 900 == 0:                                      # about twice a minute
             if now - self.looked > 120: self.look_for_update()
             elif self.new: self.offer()
-        if self.n % 90 == 0 and self.state == "idle": self.pill.setVisible(bool(self.job) or not fullscreen_app())
+        if getattr(self, "interview_mode", False):
+            if self.pill.isVisible(): self.pill.hide()
+        elif self.n % 90 == 0 and self.state == "idle": self.pill.setVisible(bool(self.job) or not fullscreen_app())
         elif self.state != "idle" and not self.pill.isVisible(): self.pill.show()
         settled = not self.pill.moving()
         if not settled or self.pill.last != self.pill.scene(): self.pill.step()

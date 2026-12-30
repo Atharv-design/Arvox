@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.16
+- Hides normal Arvox dictation pill during interviews
+- Keeps pill hidden across timer ticks until End is clicked
+- Restores dictation pill and logo right after interview
+
 ## 0.38.15
 - Added top-center webcam Dock (Ctrl+D) and Slim width
 - Added Read teleprompter mode (Ctrl+T) and idle auto-dim
