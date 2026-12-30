@@ -337,9 +337,26 @@ class Run:
     def __init__(self, url, profile, ask, emit, hunter_key="", read_open_tab=None):
         self.url, self.profile, self.ask, self.emit, self.hunter_key = url.strip(), profile or {}, ask, emit, hunter_key
         self.read_open_tab = read_open_tab
+        self.emit = self.logged(emit)
         self.stop, self.sources, self.result = threading.Event(), {}, {"url": self.url}
 
     # -------------------------------------------------- helpers
+    def logged(self, emit):
+        """Shows each event and also writes it to outreach-last-run.log (this PC only), so a run that finds nothing can be looked at."""
+        path = os.path.join(DATA_DIR, "outreach-last-run.log")
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "start " + self.url[:200] + "\n")
+        except OSError: pass
+
+        def out(kind, data):
+            try:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%H:%M:%S ") + kind + " " + json.dumps(data, ensure_ascii=False, default=str)[:600] + "\n")
+            except OSError: pass
+            emit(kind, data)
+        return out
+
     def check(self):
         if self.stop.is_set(): raise Stopped()
 
@@ -404,6 +421,7 @@ class Run:
         if m_id:
             try:
                 rows = self.look(f"linkedin.com/jobs/view/{m_id.group(1)}", 0, f"Public search for job {m_id.group(1)}")
+                rows = [r for r in rows if m_id.group(1) in r[1]]                 # only results about this very job, never a different one
                 if rows:
                     combo = "\n".join(f"{t}\n{s}" for t, _, s in rows[:4] if t or s)
                     if len(combo.strip()) >= 40:
@@ -482,6 +500,7 @@ class Run:
         self.step(1, "working", job["company"])
         site = job.get("website") or ""
         if site and any(b in site for b in NOT_COMPANY): site = ""
+        if not site: site = self.directory(job["company"])
         if not site:
             for q in (f"{job['company']} official website", f"{job['company']}"):
                 for t, u, s in self.look(q, 1, f"Searching: {q}"):
@@ -536,6 +555,23 @@ class Run:
         self.step(1, "done", domain)
         return comp
 
+    def directory(self, company):
+        """The company's own domain from Clearbit's free company directory (no key), when its name matches."""
+        self.check(); self.emit("search", {"query": "dir:" + company, "shown": f"Company directory: {company}", "state": "searching", "step": 1})
+        try:
+            _, body = self.fetch("https://autocomplete.clearbit.com/v1/companies/suggest?query=" + urllib.parse.quote(company), accept="application/json")
+            rows = json.loads(body) or []
+        except (Problem, ValueError):
+            self.emit("search", {"query": "dir:" + company, "shown": f"Company directory: {company}", "state": "failed", "step": 1}); return ""
+        want = re.sub(r"[^a-z0-9]", "", company.lower())
+        for r in rows[:5]:
+            have = re.sub(r"[^a-z0-9]", "", str(r.get("name", "")).lower())
+            if r.get("domain") and want and (have == want or have.startswith(want) or want.startswith(have) and len(have) >= 4):
+                self.emit("search", {"query": "dir:" + company, "shown": f"Company directory: {company}", "state": "done", "count": 1, "step": 1})
+                return "https://" + r["domain"]
+        self.emit("search", {"query": "dir:" + company, "shown": f"Company directory: {company}", "state": "done", "count": 0, "step": 1})
+        return ""
+
     # -------------------------------------------------- 3. who is hiring
     def people(self, job, comp):
         self.step(2, "working")
@@ -567,10 +603,29 @@ class Run:
             people.append({"name": name, "title": str(p.get("title", ""))[:90], "why": str(p.get("why", ""))[:160],
                            "confidence": max(0, min(100, int(p.get("confidence") or 0))), "source": p.get("source_url", "")})
         if not people and seen: people = [{**seen[0], "why": "Posted this job", "confidence": 80}]
+        if not people:                                                        # no name in any source: aim at the role that hires
+            people = self.roles(job)
         self.result["people"] = people
         self.emit("people", {"people": people})
-        self.step(2, "done", people[0]["name"] if people else "No one named; the company's hiring inbox is used")
+        best = people[0] if people else {}
+        self.step(2, "done", best.get("name") or (best.get("role", "") + " (most likely)" if best else "The company's hiring inbox"))
         return people
+
+    ROLES = [("Head of Engineering", "The team this role joins answers to them"), ("Founder & CEO", "At a startup, the founder still reads these"),
+             ("Head of Talent", "Runs the hiring, and passes it on")]
+
+    def roles(self, job):
+        """Who hires for this, by role, when no source names a person: the AI picks the likeliest for this job and company."""
+        try:
+            got = self.ai_json("No person is named. Say which roles most likely hire for this job, as a job seeker would aim an email. "
+                               "Return {\"roles\": [{\"role\": short role title, \"why\": one short line}] (3, best first)}.",
+                               {"job": {k: job.get(k) for k in ("title", "company", "team", "summary")}}, limit=25)
+            roles = [(str(r.get("role", "")).strip()[:40], str(r.get("why", "")).strip()[:90]) for r in (got.get("roles") or []) if r.get("role")][:3]
+        except Problem: roles = []
+        roles = roles or list(self.ROLES)
+        out = [{"name": "", "role": r, "title": r, "why": w, "confidence": 0, "is_role": True} for r, w in roles]
+        self.emit("roles", {"roles": out, "best": 0})
+        return out
 
     # -------------------------------------------------- 4. their email
     def email(self, comp, people):
@@ -622,6 +677,12 @@ class Run:
                 break
         hiring_inbox = next((e for e in published if re.match(r"(careers|jobs|hr|hiring|recruit\w*|talent|people)@", e)), "")
         if hiring_inbox: candidates.append({"email": hiring_inbox, "person": "", "confidence": 85, "how": "the company's published hiring inbox"})
+        if not hiring_inbox and hosts and not any(c.get("person") for c in candidates):   # no inbox published: ask the server about the usual ones
+            candidates += self.inboxes(domain, hosts)
+        self.result["shape"] = {"domain": domain, "pattern": shape or "{f}",
+                                "text": (shape or "{f}").replace("{f}", "firstname").replace("{l}", "lastname").replace("{fi}", "f").replace("{li}", "l") + "@" + domain,
+                                "how": "learned from an address the company publishes" if shape else "the most common shape; not confirmed"}
+        self.emit("shape", self.result["shape"])
         candidates.sort(key=lambda c: -c["confidence"])
         if not candidates:
             # Never hard-stop before writing the email! Always produce a ready-to-send draft.
@@ -632,6 +693,24 @@ class Run:
         best = candidates[0]
         self.step(3, "done", f"{best['email']} \u00b7 {best['confidence']}% sure" if best["email"] else "Draft ready (add email or DM)")
         return best
+
+    def inboxes(self, domain, hosts):
+        """careers@, hr@, jobs@ ... asked of the company's mail server (nothing is sent). A checked one is offered;
+        when the server cannot be asked, careers@ is offered as not confirmed."""
+        rnd = "".join(random.choices(string.ascii_lowercase, k=14)) + "@" + domain
+        first = self.smtp_says(rnd, hosts)
+        if first == "yes":
+            return [{"email": "careers@" + domain, "person": "", "confidence": 40, "how": "a usual hiring inbox; this server accepts every address, so it cannot be checked"}]
+        if first in ("blocked", "no-mail-server"):
+            return [{"email": "careers@" + domain, "person": "", "confidence": 35, "how": "a usual hiring inbox; not confirmed (your internet provider blocks mail-server checks)"}]
+        for box in ("careers", "hr", "jobs", "hiring", "talent", "recruitment", "hello", "contact"):
+            e = box + "@" + domain; self.check(); self.emit("check", {"what": e, "state": "checking"})
+            said = self.smtp_says(e, hosts)
+            if said == "yes":
+                self.emit("check", {"what": e, "state": "done", "detail": "the mail server knows this inbox"})
+                return [{"email": e, "person": "", "confidence": 75, "how": "the company's mail server confirmed this inbox"}]
+            self.emit("check", {"what": e, "state": "failed" if said == "no" else "unsure", "detail": "no such inbox" if said == "no" else "not confirmed"})
+        return []
 
     def hunter(self, name, domain):
         """The person's own Hunter.io key (their free plan): Hunter's own finder and score."""
@@ -658,16 +737,16 @@ class Run:
             "You write a short cold email from a job seeker to the person hiring. Use ONLY facts from the resume: never invent employers, numbers, "
             "skills or projects. If company.signal is non-empty, open with one natural line referencing it (never invent funding). "
             "Link 2 of the job's needs to real things in the resume. 110 to 160 words, plain text, no buzzwords, no flattery, "
-            "a clear ask for a short call or for the resume to reach the team. Greet the person by first name when given, else 'Hi'. "
+            "a clear ask for a short call or for the resume to reach the team. Greet the person by first name when given, else 'Hi'. When 'to' has a title but no name, write to that role (for example 'I'm writing to the Head of Engineering about...') and never make up a name. If the email needs a detail the resume does not have, put a short placeholder in square brackets, like [your course], instead of inventing it. "
             f"Tone: {p.get('tone') or 'Friendly and professional'}. Language: {p.get('language') or 'English'}. "
             "End with the sender's name and links from the profile. Return {\"subject\": under 60 characters, \"body\": the email}.",
             {"job": {k: job[k] for k in ("title", "company", "must_have", "summary")},
              "company": {"what_they_do": comp.get("what", ""), "signal": comp.get("signal", "")},
-             "to": {"name": person.get("name", ""), "title": person.get("title", "")} if person else {}, "resume": p.get("resume", "")[:8000],
+             "to": {"name": person.get("name", ""), "title": person.get("title", "") or person.get("role", "")} if person else {}, "resume": p.get("resume", "")[:8000],
              "sender": {"name": p.get("name", ""), "links": p.get("links", "")}}, limit=60)
         subject, body = str(got.get("subject", "")).strip()[:120], str(got.get("body", "")).strip()
         if not body: raise Problem("The AI did not write the email. Try again.")
-        draft = {"to": to["email"], "to_name": person.get("name", "") if person else "", "confidence": to["confidence"], "how": to["how"],
+        draft = {"to": to["email"], "to_name": (person.get("name") or person.get("role", "")) if person else "", "confidence": to["confidence"], "how": to["how"],
                  "subject": subject, "body": body, "signal": comp.get("signal", "")}
         self.result["draft"] = draft
         self.emit("draft", draft)
@@ -680,6 +759,7 @@ class Run:
             job = self.job(); comp = self.company(job); people = self.people(job, comp)
             to = self.email(comp, people)
             person = next((p for p in people if p["name"] == to.get("person")), {}) if to.get("person") else {}
+            if not person and people and people[0].get("is_role"): person = people[0]          # writing to a role: "the Head of Engineering"
             self.write(job, comp, person, to)
             save_run(self.result)
             self.emit("done", self.result)

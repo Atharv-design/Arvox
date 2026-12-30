@@ -1,5 +1,16 @@
 # What's new in Arvox
 
+## 0.38.22
+- Job Outreach always finds someone to write to
+- No name in public? It aims at the role that hires
+- Finds the company site from a free company directory
+- Checks careers@ and hr@ with their mail server
+- Shows how the company writes its addresses
+- New live screens: who hires, the address, writing
+- Asks from the post marked like a highlighter
+- Blanks like [your course] marked in the email
+- Each run saved to outreach-last-run.log on this PC
+
 ## 0.38.21
 - Multi-engine search (DDG HTML, DDG Lite & Bing RSS)
 - Never stops if company site or email is missing
