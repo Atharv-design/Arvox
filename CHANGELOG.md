@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.1
+- Fixed mic listening (no numpy) and direct Copilot answers
+- Warm Arvox theme, compact overlay, fastest models first
+- One-key shortcuts: F2 screen, F3 mic, F6/F7 opacity, F8
+
 ## 0.38.0
 - Interview Copilot: floating dark overlay for interviews
 - Resume, role, live mic, coding help and mock practice

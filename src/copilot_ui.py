@@ -1,16 +1,17 @@
 # Copyright (C) 2026 Atharv Gupta
 # SPDX-License-Identifier: GPL-3.0-only
-"""Dedicated Parakeet-AI-style floating Interview Overlay for Arvox.
+"""Compact, Parakeet-AI-style floating Interview Overlay for Arvox.
 
-Shown ONLY during an active interview session; closing/ending it returns the user straight to normal Arvox without
-altering any existing Arvox page or behavior."""
+Shown ONLY during an active interview; ending it saves the transcript and returns straight to normal Arvox."""
 import threading
 import time
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -19,87 +20,92 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSizeGrip,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 import copilot
 
-BG = "#0D1117"
-PANEL = "#151B23"
-PANEL_ALT = "#1C2430"
-BORDER = "#2A3443"
-INK = "#F0F4F8"
-MUTED = "#94A3B8"
-ACCENT = "#FF6B57"
-GREEN = "#34D399"
-BAD = "#F87171"
+BG = "#FCF5EC"
+PANEL = "#FFFFFF"
+ALT = "#FDEBDD"
+BORDER = "#EFE5D8"
+INK = "#2F2E2A"
+MUTED = "#6F685E"
+ACCENT = "#C4531F"
+ACCENT_HOVER = "#E16A32"
+GREEN = "#2E7D5B"
+BAD = "#B3392F"
 
 STYLE = f"""
 QWidget#root {{
     background: {BG};
     border: 1px solid {BORDER};
-    border-radius: 14px;
+    border-radius: 16px;
     color: {INK};
 }}
 QLabel {{ color: {INK}; background: transparent; }}
-QLabel#muted {{ color: {MUTED}; }}
-QLabel#status {{ color: {MUTED}; font-size: 11px; }}
 QPushButton {{
-    background: {PANEL_ALT};
+    background: {PANEL};
     color: {INK};
     border: 1px solid {BORDER};
-    border-radius: 8px;
-    padding: 5px 10px;
-    font-size: 12px;
+    border-radius: 10px;
+    padding: 4px 9px;
+    font-size: 11px;
     font-weight: 600;
 }}
-QPushButton:hover {{ background: #263142; border-color: #3E4C63; }}
-QPushButton:disabled {{ color: #64748B; }}
+QPushButton:hover {{ background: {ALT}; border-color: {BORDER}; }}
+QPushButton:disabled {{ color: {MUTED}; opacity: 0.6; }}
 QPushButton#accent {{
     background: {ACCENT};
-    color: #0D1117;
+    color: #FFFFFF;
     border: 1px solid {ACCENT};
 }}
-QPushButton#accent:hover {{ background: #FF8270; }}
+QPushButton#accent:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
 QPushButton#activePill {{
-    background: #2D3B4F;
+    background: {ALT};
     border: 1px solid {ACCENT};
-    color: {INK};
+    color: {ACCENT};
 }}
-QPushButton#listenOn {{
-    background: #103829;
+QPushButton#ok {{
+    background: #E8F4EE;
     border: 1px solid {GREEN};
     color: {GREEN};
+}}
+QComboBox {{
+    background: {PANEL};
+    color: {INK};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    padding: 3px 8px;
+    font-size: 11px;
+}}
+QComboBox QAbstractItemView {{
+    background: {PANEL};
+    color: {INK};
+    border: 1px solid {BORDER};
+    selection-background-color: {ALT};
+    selection-color: {ACCENT};
 }}
 QLineEdit, QPlainTextEdit, QListWidget {{
     background: {PANEL};
     color: {INK};
     border: 1px solid {BORDER};
-    border-radius: 10px;
-    padding: 6px;
-    selection-background-color: {ACCENT};
-    selection-color: #0D1117;
+    border-radius: 12px;
+    padding: 7px 9px;
+    selection-background-color: {ALT};
+    selection-color: {INK};
 }}
-QListWidget::item {{
-    padding: 6px 8px;
-    border-radius: 6px;
-    margin-bottom: 2px;
-}}
-QListWidget::item:selected {{
-    background: {PANEL_ALT};
-    color: {INK};
-}}
-QCheckBox {{ color: {MUTED}; font-size: 11px; spacing: 5px; }}
-QCheckBox::indicator {{ width: 14px; height: 14px; border-radius: 4px; border: 1px solid {BORDER}; background: {PANEL}; }}
+QListWidget::item {{ padding: 4px 6px; border-radius: 6px; }}
+QListWidget::item:selected {{ background: {ALT}; color: {ACCENT}; }}
+QCheckBox {{ color: {MUTED}; font-size: 11px; spacing: 4px; }}
+QCheckBox::indicator {{ width: 13px; height: 13px; border-radius: 4px; border: 1px solid {BORDER}; background: {PANEL}; }}
 QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
-QSplitter::handle {{ background: {BORDER}; width: 1px; margin: 4px 2px; }}
 """
 
 
 class InterviewWindow(QWidget):
-    """Floating, dark, Parakeet-AI-style interview copilot window."""
+    """Compact, translucent, always-on-top Interview Copilot overlay."""
 
     def __init__(self, app, router, providers_fn, ctx, on_close=None):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
@@ -109,14 +115,15 @@ class InterviewWindow(QWidget):
         self.ctx = dict(ctx)
         self.on_close = on_close
 
-        self.history = []          # OpenAI-style turns for AI context
-        self.transcript = []       # Full saved session turns
+        self.history = []
+        self.transcript = []
         self.screen_text = ""
+        self.last_q = ""
         self.mode = "Mock" if ctx.get("interview_type") == "Mock Interview" else "Answer"
-        self.font_pt = 13
+        self.font_pt = 12
+        self.opacity = 0.94
         self.busy = False
         self.private_on = False
-        self.translucent = False
         self.drag_pos = None
 
         self.listen_stop = threading.Event()
@@ -126,143 +133,155 @@ class InterviewWindow(QWidget):
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(STYLE)
-        self.resize(840, 500)
-        self.setMinimumSize(620, 360)
+        self.setWindowOpacity(self.opacity)
+        self.resize(620, 380)
+        self.setMinimumSize(480, 290)
 
         self._build_ui()
+        self._bind_shortcuts()
 
         self.clock = QTimer(self)
         self.clock.setInterval(1000)
         self.clock.timeout.connect(self._tick)
         self.clock.start()
 
-        # Apply screen-share privacy by default if supported on Windows 10 2004+/11
         if copilot.set_private_window(int(self.winId()), True):
             self.private_on = True
-            self.priv_btn.setText("Hidden")
-            self.priv_btn.setObjectName("listenOn")
-            self.priv_btn.style().unpolish(self.priv_btn)
-            self.priv_btn.style().polish(self.priv_btn)
+            self._set_btn_state(self.priv_btn, "Hidden (F8)", "ok")
 
-        self.set_status("Interview mode active · Press Listen or type a question.", True)
+        self.set_status("Ready  ·  F2 Screen  ·  F3 Listen  ·  F6/F7 Opacity  ·  F8 Hide", True)
+
+    def _set_btn_state(self, btn, text, obj=""):
+        btn.setText(text)
+        btn.setObjectName(obj)
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(10, 8, 10, 7)
+        root.setSpacing(6)
 
-        # Top draggable bar
+        # Row 1: draggable header
         top = QHBoxLayout()
-        top.setSpacing(6)
+        top.setSpacing(5)
         role = self.ctx.get("role") or "Interview"
         company = self.ctx.get("company") or ""
-        badge = QLabel(f"●  {role}" + (f" · {company}" if company else ""))
-        badge.setStyleSheet(f"color: {INK}; font-size: 13px; font-weight: 700;")
+        badge = QLabel(f"● {role}" + (f" · {company}" if company else ""))
+        badge.setStyleSheet(f"color: {INK}; font-size: 12px; font-weight: 700;")
         top.addWidget(badge)
-
-        kind = QLabel(self.ctx.get("interview_type", ""))
-        kind.setObjectName("muted")
-        kind.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
-        top.addWidget(kind)
         top.addStretch()
 
         self.timer_lbl = QLabel("00:00")
-        self.timer_lbl.setStyleSheet(f"color: {MUTED}; font-size: 12px; font-weight: 600; padding-right: 4px;")
+        self.timer_lbl.setStyleSheet(f"color: {MUTED}; font-size: 11px; font-weight: 600;")
         top.addWidget(self.timer_lbl)
 
-        self.priv_btn = QPushButton("Visible")
-        self.priv_btn.setToolTip("Toggle Windows screen-share privacy (WDA_EXCLUDEFROMCAPTURE)")
+        self.priv_btn = QPushButton("Visible (F8)")
+        self.priv_btn.setToolTip("Hide from screen share (F8)")
         self.priv_btn.clicked.connect(self._toggle_private)
         top.addWidget(self.priv_btn)
 
-        self.op_btn = QPushButton("90%")
-        self.op_btn.setToolTip("Toggle window opacity")
-        self.op_btn.clicked.connect(self._toggle_opacity)
-        top.addWidget(self.op_btn)
+        self.op_lbl = QPushButton(f"{int(self.opacity * 100)}%")
+        self.op_lbl.setToolTip("Opacity: F6 less / F7 more (Ctrl+[ / Ctrl+])")
+        self.op_lbl.clicked.connect(lambda: self._step_opacity(-0.10 if self.opacity > 0.65 else 0.40))
+        top.addWidget(self.op_lbl)
 
-        b_minus = QPushButton("A-")
-        b_minus.setFixedWidth(34)
-        b_minus.clicked.connect(lambda: self._resize_font(-1))
-        b_plus = QPushButton("A+")
-        b_plus.setFixedWidth(34)
-        b_plus.clicked.connect(lambda: self._resize_font(1))
-        top.addWidget(b_minus)
-        top.addWidget(b_plus)
+        b_min = QPushButton("A-")
+        b_min.setFixedWidth(28)
+        b_min.clicked.connect(lambda: self._resize_font(-1))
+        b_pls = QPushButton("A+")
+        b_pls.setFixedWidth(28)
+        b_pls.clicked.connect(lambda: self._resize_font(1))
+        top.addWidget(b_min)
+        top.addWidget(b_pls)
 
-        end_btn = QPushButton("End Interview")
+        end_btn = QPushButton("End")
         end_btn.setObjectName("accent")
+        end_btn.setToolTip("Save transcript & return to normal Arvox")
         end_btn.clicked.connect(self.end_interview)
         top.addWidget(end_btn)
         root.addLayout(top)
 
-        # Action / mode pills bar
-        bar = QHBoxLayout()
-        bar.setSpacing(5)
+        # Row 2: provider + fastest model selector
+        pm = QHBoxLayout()
+        pm.setSpacing(5)
+        self.prov_pick = QComboBox()
+        self.prov_pick.setToolTip("Connected AI provider")
+        self.prov_pick.setMinimumWidth(115)
+        provs = list(self.providers_fn() or [])
+        self.prov_pick.addItems(provs or ["None"])
+        want_p = self.ctx.get("provider") or (provs[0] if provs else "")
+        if want_p and want_p in provs:
+            self.prov_pick.setCurrentText(want_p)
+        self.prov_pick.currentTextChanged.connect(self._fill_models)
+        pm.addWidget(self.prov_pick)
+
+        self.model_pick = QComboBox()
+        self.model_pick.setToolTip("Fastest models listed first")
+        self.model_pick.currentTextChanged.connect(self._model_changed)
+        pm.addWidget(self.model_pick, 1)
+
+        self.listen_btn = QPushButton("Listen (F3)")
+        self.listen_btn.clicked.connect(self._toggle_listen)
+        pm.addWidget(self.listen_btn)
+
+        self.screen_btn = QPushButton("Screen (F2)")
+        self.screen_btn.clicked.connect(self._read_screen)
+        pm.addWidget(self.screen_btn)
+
+        self.auto_cb = QCheckBox("Auto")
+        self.auto_cb.setToolTip("Auto-answer heard questions & captured screens")
+        self.auto_cb.setChecked(True)
+        pm.addWidget(self.auto_cb)
+        root.addLayout(pm)
+
+        # Row 3: mode pills + Copy + History toggle
+        modes_row = QHBoxLayout()
+        modes_row.setSpacing(4)
         self.mode_btns = {}
         for m in copilot.MODES:
             b = QPushButton(m)
             if m == self.mode:
                 b.setObjectName("activePill")
-            b.clicked.connect(lambda _=False, mode=m: self._set_mode(mode, auto_ask=bool(self.q_list.currentItem())))
+            b.clicked.connect(lambda _=False, mode=m: self._set_mode(mode, auto_ask=bool(self.last_q)))
             self.mode_btns[m] = b
-            bar.addWidget(b)
-        bar.addSpacing(8)
-        self.screen_btn = QPushButton("Read Screen")
-        self.screen_btn.clicked.connect(self._read_screen)
-        bar.addWidget(self.screen_btn)
+            modes_row.addWidget(b)
+        modes_row.addStretch()
 
-        self.listen_btn = QPushButton("Listen")
-        self.listen_btn.clicked.connect(self._toggle_listen)
-        bar.addWidget(self.listen_btn)
-
-        self.auto_cb = QCheckBox("Auto-answer")
-        self.auto_cb.setChecked(True)
-        bar.addWidget(self.auto_cb)
-        bar.addStretch()
+        self.hist_btn = QPushButton("History")
+        self.hist_btn.clicked.connect(self._toggle_hist)
+        modes_row.addWidget(self.hist_btn)
 
         copy_btn = QPushButton("Copy")
-        copy_btn.clicked.connect(lambda: (QApplication.clipboard().setText(self.ans_box.toPlainText()), self.set_status("Answer copied.", True)))
-        bar.addWidget(copy_btn)
-        root.addLayout(bar)
+        copy_btn.setToolTip("Copy answer (Ctrl+Shift+C)")
+        copy_btn.clicked.connect(self._copy_answer)
+        modes_row.addWidget(copy_btn)
+        root.addLayout(modes_row)
 
-        # Main split area: Transcript (left) | Answer (right)
-        split = QSplitter(Qt.Horizontal)
-
-        left = QWidget()
-        lcol = QVBoxLayout(left)
-        lcol.setContentsMargins(0, 0, 4, 0)
-        lcol.setSpacing(4)
-        lhead = QLabel("Questions / Transcript")
-        lhead.setObjectName("muted")
-        lhead.setStyleSheet(f"color: {MUTED}; font-size: 11px; font-weight: 700;")
-        lcol.addWidget(lhead)
+        # Optional collapsible history drawer
         self.q_list = QListWidget()
+        self.q_list.setMaximumHeight(90)
+        self.q_list.hide()
         self.q_list.itemClicked.connect(self._reask_item)
-        lcol.addWidget(self.q_list, 1)
-        split.addWidget(left)
+        root.addWidget(self.q_list)
 
-        right = QWidget()
-        rcol = QVBoxLayout(right)
-        rcol.setContentsMargins(4, 0, 0, 0)
-        rcol.setSpacing(4)
-        self.ans_head = QLabel(f"AI Copilot  ·  {self.mode}")
-        self.ans_head.setStyleSheet(f"color: {ACCENT}; font-size: 11px; font-weight: 700;")
-        rcol.addWidget(self.ans_head)
+        # Main answer area with compact question line
+        self.q_lbl = QLabel("Q: —")
+        self.q_lbl.setWordWrap(True)
+        self.q_lbl.setStyleSheet(f"color: {MUTED}; font-size: 11px; padding: 0 2px;")
+        root.addWidget(self.q_lbl)
+
         self.ans_box = QPlainTextEdit()
         self.ans_box.setReadOnly(True)
-        self.ans_box.setPlaceholderText("Your tailored answer will appear here...")
+        self.ans_box.setPlaceholderText("Answer appears here instantly. Press F3 to listen, F2 for screen, or type below.")
         self._apply_font()
-        rcol.addWidget(self.ans_box, 1)
-        split.addWidget(right)
-        split.setStretchFactor(0, 2)
-        split.setStretchFactor(1, 5)
-        root.addWidget(split, 1)
+        root.addWidget(self.ans_box, 1)
 
         # Bottom input row
         bot = QHBoxLayout()
-        bot.setSpacing(6)
+        bot.setSpacing(5)
         self.inp = QLineEdit()
-        self.inp.setPlaceholderText("Type a question, paste a prompt, or hit Listen to capture speech...")
+        self.inp.setPlaceholderText("Ask or paste question (Enter to answer)…")
         self.inp.returnPressed.connect(lambda: self._ask_now(self.inp.text()))
         bot.addWidget(self.inp, 1)
         self.ask_btn = QPushButton("Ask")
@@ -271,18 +290,32 @@ class InterviewWindow(QWidget):
         bot.addWidget(self.ask_btn)
         root.addLayout(bot)
 
-        # Status + resize grip
+        # Footer status + resize grip
         foot = QHBoxLayout()
         foot.setContentsMargins(2, 0, 0, 0)
         self.status_lbl = QLabel("")
-        self.status_lbl.setObjectName("status")
+        self.status_lbl.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
         foot.addWidget(self.status_lbl, 1)
         foot.addWidget(QSizeGrip(self))
         root.addLayout(foot)
 
+        self._fill_models(self.prov_pick.currentText())
+
+    def _bind_shortcuts(self):
+        QShortcut(QKeySequence("F2"), self, self._read_screen)
+        QShortcut(QKeySequence("F3"), self, self._toggle_listen)
+        QShortcut(QKeySequence("F4"), self, lambda: self.last_q and self._ask_now(self.last_q, add_to_list=False))
+        QShortcut(QKeySequence("F6"), self, lambda: self._step_opacity(-0.08))
+        QShortcut(QKeySequence("F7"), self, lambda: self._step_opacity(0.08))
+        QShortcut(QKeySequence("F8"), self, self._toggle_private)
+        QShortcut(QKeySequence("Ctrl+["), self, lambda: self._step_opacity(-0.08))
+        QShortcut(QKeySequence("Ctrl+]"), self, lambda: self._step_opacity(0.08))
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self, self._copy_answer)
+        QShortcut(QKeySequence("Escape"), self, self._on_esc)
+
     # ------------------------------------------------------------ window chrome
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and event.position().y() < 46:
+        if event.button() == Qt.LeftButton and event.position().y() < 38:
             self.drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
 
@@ -295,8 +328,8 @@ class InterviewWindow(QWidget):
         self.drag_pos = None
 
     def _tick(self):
-        secs = int(time.time() - self.started_at)
-        self.timer_lbl.setText(f"{secs // 60:02d}:{secs % 60:02d}")
+        s = int(time.time() - self.started_at)
+        self.timer_lbl.setText(f"{s // 60:02d}:{s % 60:02d}")
 
     def _apply_font(self):
         f = self.ans_box.font()
@@ -304,13 +337,14 @@ class InterviewWindow(QWidget):
         self.ans_box.setFont(f)
 
     def _resize_font(self, delta):
-        self.font_pt = max(10, min(22, self.font_pt + delta))
+        self.font_pt = max(9, min(20, self.font_pt + delta))
         self._apply_font()
 
-    def _toggle_opacity(self):
-        self.translucent = not self.translucent
-        self.setWindowOpacity(0.86 if self.translucent else 1.0)
-        self.op_btn.setText("86%" if self.translucent else "100%")
+    def _step_opacity(self, delta):
+        self.opacity = max(0.30, min(1.0, round(self.opacity + delta, 2)))
+        self.setWindowOpacity(self.opacity)
+        self.op_lbl.setText(f"{int(round(self.opacity * 100))}%")
+        self.set_status(f"Opacity: {int(round(self.opacity * 100))}%  (F6 less / F7 more)", None)
 
     def _toggle_private(self):
         want = not self.private_on
@@ -318,11 +352,44 @@ class InterviewWindow(QWidget):
             self.set_status("Screen-share privacy needs Windows 10 2004+ / Windows 11.", False)
             return
         self.private_on = want
-        self.priv_btn.setText("Hidden" if want else "Visible")
-        self.priv_btn.setObjectName("listenOn" if want else "")
-        self.priv_btn.style().unpolish(self.priv_btn)
-        self.priv_btn.style().polish(self.priv_btn)
+        self._set_btn_state(self.priv_btn, "Hidden (F8)" if want else "Visible (F8)", "ok" if want else "")
         self.set_status("Hidden from screen capture." if want else "Visible in screen capture.", True)
+
+    def _toggle_hist(self):
+        show = not self.q_list.isVisible()
+        self.q_list.setVisible(show)
+        self._set_btn_state(self.hist_btn, "History" if not show else "Hide hist", "activePill" if show else "")
+
+    def _copy_answer(self):
+        txt = self.ans_box.toPlainText()
+        if txt:
+            QApplication.clipboard().setText(txt)
+            self.set_status("Answer copied.", True)
+
+    def _on_esc(self):
+        if self.listening:
+            self._toggle_listen()
+        elif self.inp.text():
+            self.inp.clear()
+
+    def _fill_models(self, provider):
+        self.model_pick.blockSignals(True)
+        self.model_pick.clear()
+        models = ["Auto (fastest)"] + copilot.list_models_fast(self.router, provider if provider != "None" else "")
+        self.model_pick.addItems(models)
+        saved_m = self.ctx.get("model") or ""
+        if saved_m and saved_m in models:
+            self.model_pick.setCurrentText(saved_m)
+        self.model_pick.blockSignals(False)
+        self.ctx["provider"] = provider if provider != "None" else ""
+        self.ctx["model"] = self.model_pick.currentText()
+
+    def _model_changed(self, model):
+        self.ctx["model"] = model
+        try:
+            copilot.save_context(self.ctx)
+        except OSError:
+            pass
 
     def set_status(self, text, good=None):
         color = GREEN if good else BAD if good is False else MUTED
@@ -332,14 +399,9 @@ class InterviewWindow(QWidget):
     def _set_mode(self, mode, auto_ask=False):
         self.mode = mode
         for m, b in self.mode_btns.items():
-            b.setObjectName("activePill" if m == mode else "")
-            b.style().unpolish(b)
-            b.style().polish(b)
-        self.ans_head.setText(f"AI Copilot  ·  {mode}")
-        if auto_ask and self.q_list.currentItem():
-            q = self.q_list.currentItem().data(Qt.UserRole)
-            if q:
-                self._ask_now(q, add_to_list=False)
+            self._set_btn_state(b, m, "activePill" if m == mode else "")
+        if auto_ask and self.last_q:
+            self._ask_now(self.last_q, add_to_list=False)
 
     # ------------------------------------------------------------ threading
     def _later(self, work, done):
@@ -353,19 +415,17 @@ class InterviewWindow(QWidget):
 
     # ------------------------------------------------------------ actions
     def _read_screen(self):
-        self.set_status("Reading active window...")
+        self.set_status("Reading screen…")
         self.screen_btn.setEnabled(False)
 
         def work():
-            was_visible = self.isVisible()
-            if was_visible:
-                self.setWindowOpacity(0.0)
-                time.sleep(0.15)
+            old_op = self.opacity
+            self.app.events.put(("call", lambda: self.setWindowOpacity(0.0)))
+            time.sleep(0.14)
             try:
                 return copilot.read_screen_context()
             finally:
-                if was_visible:
-                    self.app.events.put(("call", lambda: self.setWindowOpacity(0.86 if self.translucent else 1.0)))
+                self.app.events.put(("call", lambda: self.setWindowOpacity(old_op)))
 
         def done(r):
             self.screen_btn.setEnabled(True)
@@ -374,9 +434,9 @@ class InterviewWindow(QWidget):
                 return
             self.screen_text = r
             self._set_mode("Code")
-            self.set_status(f"Captured {len(r)} chars from screen. Press Ask or wait.", True)
+            self.set_status(f"Screen captured ({len(r)} chars).", True)
             if self.auto_cb.isChecked():
-                self._ask_now("Analyze what is on my screen and help me answer or solve it step by step.")
+                self._ask_now("Solve or answer what is on my screen concisely.")
 
         self._later(work, done)
 
@@ -384,20 +444,14 @@ class InterviewWindow(QWidget):
         if self.listening:
             self.listening = False
             self.listen_stop.set()
-            self.listen_btn.setText("Listen")
-            self.listen_btn.setObjectName("")
-            self.listen_btn.style().unpolish(self.listen_btn)
-            self.listen_btn.style().polish(self.listen_btn)
+            self._set_btn_state(self.listen_btn, "Listen (F3)", "")
             self.set_status("Stopped listening.", None)
             return
 
         self.listening = True
         self.listen_stop.clear()
-        self.listen_btn.setText("Listening…")
-        self.listen_btn.setObjectName("listenOn")
-        self.listen_btn.style().unpolish(self.listen_btn)
-        self.listen_btn.style().polish(self.listen_btn)
-        self.set_status("Listening for a question…", True)
+        self._set_btn_state(self.listen_btn, "Listening…", "ok")
+        self.set_status("Listening for a question… (F3 to stop)", True)
 
         def loop():
             while self.listening and not self.listen_stop.is_set():
@@ -414,19 +468,19 @@ class InterviewWindow(QWidget):
                                 self._ask_now(t)
                             else:
                                 self._add_question(t)
-                                self.set_status("Heard question. Press Ask.", True)
+                                self.set_status("Heard question. Press Enter to answer.", True)
                         self.app.events.put(("call", on_text))
                     else:
-                        self.app.events.put(("call", lambda: self.set_status("Listening for a question…", True)))
+                        self.app.events.put(("call", lambda: self.set_status("Listening…", True)))
                 except Exception as e:
                     msg = str(e)
-                    self.app.events.put(("call", lambda m=msg: self.set_status(m, False)))
+                    self.app.events.put(("call", lambda m=msg: self.set_status(f"Mic error: {m}", False)))
                     time.sleep(1.5)
 
         threading.Thread(target=loop, daemon=True).start()
 
     def _add_question(self, text):
-        short = text if len(text) <= 80 else text[:77] + "…"
+        short = text if len(text) <= 72 else text[:69] + "…"
         item = QListWidgetItem(short)
         item.setData(Qt.UserRole, text)
         item.setToolTip(text)
@@ -447,31 +501,47 @@ class InterviewWindow(QWidget):
         mode = self.mode
         screen_text = self.screen_text
         order = self.providers_fn()
+        sel_p = self.prov_pick.currentText()
+        if sel_p == "None":
+            sel_p = ""
+        sel_m = self.model_pick.currentText()
+
         self.busy = True
         self.ask_btn.setEnabled(False)
-        self.set_status(f"Thinking ({mode})…")
-
         shown = q or f"[{mode}]"
+        self.last_q = shown
+        self.q_lbl.setText(f"Q: {shown[:110]}")
+        self.set_status(f"Answering ({mode})…")
         if add_to_list:
             self._add_question(shown)
 
+        t0 = time.time()
+
         def work():
-            return copilot.ask(self.router, order, mode, q, ctx=self.ctx, screen_text=screen_text, history=list(self.history))
+            return copilot.ask(
+                self.router, order, mode, q,
+                ctx=self.ctx, screen_text=screen_text, history=list(self.history),
+                provider=sel_p, model=sel_m,
+            )
 
         def done(r):
             self.busy = False
             self.ask_btn.setEnabled(True)
             if isinstance(r, Exception):
-                self.set_status(str(r), False)
+                msg = str(r)
+                self.ans_box.setPlainText(f"[Error] {msg}")
+                self.set_status(msg, False)
                 return
+            text, used_p, used_m = r
+            dt = time.time() - t0
             self.inp.clear()
             self.screen_text = ""
-            self.ans_box.setPlainText(r)
+            self.ans_box.setPlainText(text)
             self.history.append({"role": "user", "content": shown})
-            self.history.append({"role": "assistant", "content": r})
+            self.history.append({"role": "assistant", "content": text})
             self.transcript.append({"role": "Question", "mode": mode, "text": shown})
-            self.transcript.append({"role": "Copilot", "mode": mode, "text": r})
-            self.set_status(f"Ready · {mode}", True)
+            self.transcript.append({"role": "Copilot", "mode": mode, "text": text})
+            self.set_status(f"{used_p} · {used_m} · {dt:.1f}s", True)
 
         self._later(work, done)
 

@@ -160,6 +160,15 @@ class Pages:
         r2.addWidget(self.cp_lang, 1)
         c.box.addLayout(r2)
 
+        r3 = QHBoxLayout(); r3.setSpacing(6)
+        r3.addWidget(k.label("Provider", 12, 600))
+        self.cp_prov = k.Combo(); self.cp_prov.currentTextChanged.connect(self._cp_fill_models)
+        r3.addWidget(self.cp_prov, 1)
+        r3.addWidget(k.label("Model", 12, 600))
+        self.cp_model = k.Combo()
+        r3.addWidget(self.cp_model, 2)
+        c.box.addLayout(r3)
+
         self.cp_resume = QPlainTextEdit(); self.cp_resume.setPlaceholderText("Paste your resume summary or key projects (saved locally, redacted before sending to AI)")
         self.cp_resume.setFont(k.font(12)); self.cp_resume.setFixedHeight(86)
         self.cp_resume.setStyleSheet(f"QPlainTextEdit {{ background: {k.CREAM}; border: 1px solid {k.LINE}; border-radius: 10px; padding: 6px; color: {k.INK}; }}")
@@ -186,15 +195,26 @@ class Pages:
         return p
 
     def _cp_ctx(self):
+        prov = self.cp_prov.currentText()
         return {
             "role": self.cp_role.text().strip(),
             "company": self.cp_company.text().strip(),
             "interview_type": self.cp_type.currentText(),
             "language": self.cp_lang.currentText(),
+            "provider": "" if prov == "None" else prov,
+            "model": self.cp_model.currentText(),
             "extra": self.cp_extra.text().strip(),
             "resume": self.cp_resume.toPlainText(),
             "notes": self.cp_notes.toPlainText(),
         }
+
+    def _cp_fill_models(self, provider, want_model=""):
+        self.cp_model.blockSignals(True); self.cp_model.clear()
+        models = ["Auto (fastest)"] + copilot.list_models_fast(self.app.router, "" if provider == "None" else provider)
+        self.cp_model.addItems(models)
+        if want_model and want_model in models:
+            self.cp_model.setCurrentText(want_model)
+        self.cp_model.blockSignals(False)
 
     def load_copilot(self):
         ctx = copilot.load_context()
@@ -205,9 +225,14 @@ class Pages:
         if not self.cp_notes.toPlainText(): self.cp_notes.setPlainText(ctx["notes"])
         self.cp_type.setCurrentText(ctx["interview_type"])
         self.cp_lang.setCurrentText(ctx["language"])
-        self.fill_cp_history()
         order = self.order()
-        self.state(f"Ready for interview ({order[0]})" if order else "Add an AI key on Set up or Providers first.", bool(order))
+        self.cp_prov.blockSignals(True); self.cp_prov.clear()
+        self.cp_prov.addItems(order or ["None"])
+        pick_p = ctx.get("provider") if ctx.get("provider") in order else (order[0] if order else "None")
+        self.cp_prov.setCurrentText(pick_p); self.cp_prov.blockSignals(False)
+        self._cp_fill_models(pick_p, ctx.get("model", ""))
+        self.fill_cp_history()
+        self.state(f"Ready for interview ({pick_p})" if order else "Add an AI key on Set up or Providers first.", bool(order))
 
     def cp_load_file(self):
         path, _ = QFileDialog.getOpenFileName(self.w, "Load resume or notes", "", "Text files (*.txt *.md);;All files (*.*)")
