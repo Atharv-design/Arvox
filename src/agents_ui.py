@@ -14,8 +14,8 @@ import threading
 import time
 import webbrowser
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 import agents
 import apps
@@ -140,100 +140,171 @@ class Pages:
     def new_chat(self): self.history.clear(); self.chat_view.setPlainText("")
 
     # ------------------------------------------------------------ Copilot
-    def _cp_group(self, title, widget, extra_bottom=0):
+    def _cp_group(self, title, widget, right=None, extra_bottom=0):
         wrap = QWidget()
         col = QVBoxLayout(wrap)
         col.setContentsMargins(0, 0, 0, extra_bottom)
         col.setSpacing(6)
+        head = QHBoxLayout(); head.setContentsMargins(2, 0, 2, 0); head.setSpacing(8)
         lbl = self.k.label(title, 11, 700, self.k.SOFT)
         lbl.setMinimumHeight(16)
-        col.addWidget(lbl)
+        head.addWidget(lbl)
+        head.addStretch()
+        if right is not None:
+            head.addWidget(right)
+        col.addLayout(head)
         col.addWidget(widget)
         return wrap
+
+    def _cp_box(self, placeholder, height):
+        """Crisp rounded frame holding a borderless QPlainTextEdit so borders never clip."""
+        k = self.k
+        frame = QFrame()
+        frame.setObjectName("cpBox")
+        frame.setFixedHeight(height)
+        frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        idle_css = f"#cpBox {{ background: {k.CREAM}; border: 1px solid #E2D5C5; border-radius: 12px; }}"
+        focus_css = f"#cpBox {{ background: #FFFFFF; border: 1.5px solid {k.CORAL}; border-radius: 12px; }}"
+        frame.setStyleSheet(idle_css)
+
+        lay = QVBoxLayout(frame)
+        lay.setContentsMargins(10, 8, 6, 8)
+        lay.setSpacing(0)
+
+        edit = QPlainTextEdit()
+        edit.setFrameShape(QFrame.NoFrame)
+        edit.setPlaceholderText(placeholder)
+        edit.setFont(k.font(12))
+        edit.setStyleSheet(
+            f"QPlainTextEdit {{ background: transparent; border: none; color: {k.INK}; padding: 0px; }}"
+            f"QScrollBar:vertical {{ background: transparent; width: 6px; margin: 2px 0; }}"
+            f"QScrollBar::handle:vertical {{ background: #D7C7B4; border-radius: 3px; min-height: 22px; }}"
+            f"QScrollBar::handle:vertical:hover {{ background: #C2AD95; }}"
+            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical, QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ height: 0; background: none; }}"
+        )
+        lay.addWidget(edit)
+
+        class _FocusGlow(QObject):
+            def eventFilter(self, obj, ev):
+                t = ev.type()
+                if t == QEvent.FocusIn:
+                    frame.setStyleSheet(focus_css)
+                elif t == QEvent.FocusOut:
+                    frame.setStyleSheet(idle_css)
+                return False
+
+        filt = _FocusGlow(frame)
+        edit.installEventFilter(filt)
+        frame._focus_filter = filt
+        return frame, edit
+
+    def _cp_line(self, placeholder):
+        k = self.k
+        f = self.field(placeholder)
+        f.setFixedHeight(40)
+        f.setStyleSheet(
+            f"QLineEdit {{ background: {k.CREAM}; border: 1px solid #E2D5C5; border-radius: 10px; "
+            f"padding: 0 12px; color: {k.INK}; }}"
+            f"QLineEdit:focus {{ border: 1.5px solid {k.CORAL}; background: #FFFFFF; }}"
+        )
+        return f
+
+    def _cp_update_count(self):
+        if not hasattr(self, "cp_resume_meta"): return
+        n = len(self.cp_resume.toPlainText().strip())
+        self.cp_resume_meta.setText(f"{n:,} chars" if n else "Empty")
 
     def copilot_page(self):
         k = self.k; p, col = self.page()
         col.setSpacing(14)
         self.cp_win = None; self.cp_sessions = []
-        inp_css = (
-            f"QLineEdit, QPlainTextEdit {{ background: {k.CREAM}; border: 1px solid #E4D7C8; "
-            f"border-radius: 10px; padding: 8px 10px; color: {k.INK}; }}"
-            f"QLineEdit:focus, QPlainTextEdit:focus {{ border: 1px solid {k.CORAL}; background: #FFFFFF; }}"
-            f"QScrollBar:vertical {{ background: transparent; width: 6px; margin: 3px; }}"
-            f"QScrollBar::handle:vertical {{ background: #D9CBB9; border-radius: 3px; min-height: 20px; }}"
-            f"QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: none; }}"
-        )
 
         # Card 1: Interview Setup
         c1 = self.card("Interview Setup", "Choose your role, language, provider and fastest model.")
+        c1.box.setContentsMargins(18, 15, 18, 16)
         c1.box.setSpacing(12)
 
         r1 = QHBoxLayout(); r1.setSpacing(12)
-        self.cp_role = self.field("e.g. Full Stack Developer")
-        self.cp_company = self.field("Optional")
-        self.cp_role.setMinimumHeight(38); self.cp_company.setMinimumHeight(38)
-        self.cp_role.setStyleSheet(inp_css); self.cp_company.setStyleSheet(inp_css)
+        self.cp_role = self._cp_line("e.g. Full Stack Developer")
+        self.cp_company = self._cp_line("Optional")
         r1.addWidget(self._cp_group("Role", self.cp_role), 1)
         r1.addWidget(self._cp_group("Company", self.cp_company), 1)
         c1.box.addLayout(r1)
 
         r2 = QHBoxLayout(); r2.setSpacing(12)
-        self.cp_type = k.Combo(); self.cp_type.addItems(copilot.INTERVIEW_TYPES); self.cp_type.setMinimumHeight(36)
-        self.cp_lang = k.Combo(); self.cp_lang.addItems(copilot.LANGUAGES); self.cp_lang.setMinimumHeight(36)
+        self.cp_type = k.Combo(); self.cp_type.addItems(copilot.INTERVIEW_TYPES); self.cp_type.setFixedHeight(38)
+        self.cp_lang = k.Combo(); self.cp_lang.addItems(copilot.LANGUAGES); self.cp_lang.setFixedHeight(38)
         r2.addWidget(self._cp_group("Interview type", self.cp_type), 1)
         r2.addWidget(self._cp_group("Language", self.cp_lang), 1)
         c1.box.addLayout(r2)
 
         r3 = QHBoxLayout(); r3.setSpacing(12)
-        self.cp_prov = k.Combo(); self.cp_prov.currentTextChanged.connect(self._cp_fill_models); self.cp_prov.setMinimumHeight(36)
-        self.cp_model = k.Combo(); self.cp_model.setMinimumHeight(36)
+        self.cp_prov = k.Combo(); self.cp_prov.currentTextChanged.connect(self._cp_fill_models); self.cp_prov.setFixedHeight(38)
+        self.cp_model = k.Combo(); self.cp_model.setFixedHeight(38)
         r3.addWidget(self._cp_group("Provider", self.cp_prov), 1)
         r3.addWidget(self._cp_group("Model (fastest first)", self.cp_model), 1)
         c1.box.addLayout(r3)
         col.addWidget(c1)
 
-        # Card 2: Resume & Context (generous vertical room, zero overlap)
+        # Card 2: Resume & Context (framed editors — crisp 4-corner borders, zero clipping)
         c2 = self.card("Resume & Context", "Upload a PDF or paste text. Saved locally on this PC.")
+        c2.box.setContentsMargins(18, 15, 18, 16)
         c2.box.setSpacing(14)
 
-        self.cp_resume = QPlainTextEdit()
-        self.cp_resume.setPlaceholderText("Paste resume text or click Upload PDF / txt below")
-        self.cp_resume.setFont(k.font(12))
-        self.cp_resume.setMinimumHeight(112)
-        self.cp_resume.setMaximumHeight(130)
-        self.cp_resume.setStyleSheet(inp_css)
-        c2.box.addWidget(self._cp_group("Resume", self.cp_resume, extra_bottom=4))
+        res_meta_wrap = QWidget()
+        res_meta_row = QHBoxLayout(res_meta_wrap); res_meta_row.setContentsMargins(0, 0, 0, 0); res_meta_row.setSpacing(8)
+        self.cp_resume_meta = k.label("Empty", 11, 600, k.SOFT)
+        clr_btn = k.button("Clear", "link", lambda: (self.cp_resume.clear(), self._cp_update_count()), px=11, w=600)
+        res_meta_row.addWidget(self.cp_resume_meta)
+        res_meta_row.addWidget(clr_btn)
 
-        self.cp_notes = QPlainTextEdit()
-        self.cp_notes.setPlaceholderText("Job description or meeting notes (optional)")
-        self.cp_notes.setFont(k.font(12))
-        self.cp_notes.setMinimumHeight(90)
-        self.cp_notes.setMaximumHeight(110)
-        self.cp_notes.setStyleSheet(inp_css)
-        c2.box.addWidget(self._cp_group("Job description / notes", self.cp_notes, extra_bottom=4))
+        resume_frame, self.cp_resume = self._cp_box("Paste your resume text here, or click Upload PDF / txt below", 148)
+        self.cp_resume.textChanged.connect(self._cp_update_count)
+        c2.box.addWidget(self._cp_group("Resume", resume_frame, right=res_meta_wrap))
 
-        self.cp_extra = self.field("e.g. keep answers crisp and under 45 seconds")
-        self.cp_extra.setMinimumHeight(38)
-        self.cp_extra.setStyleSheet(inp_css)
-        c2.box.addWidget(self._cp_group("Extra instructions", self.cp_extra, extra_bottom=4))
+        notes_frame, self.cp_notes = self._cp_box("Paste job description, key requirements, or meeting notes (optional)", 108)
+        c2.box.addWidget(self._cp_group("Job description / notes", notes_frame))
 
-        row = QHBoxLayout(); row.setSpacing(12)
-        row.addWidget(k.button("Upload PDF / txt", "link", self.cp_load_file))
-        row.addWidget(k.button("Save setup", "link", self.cp_save))
+        self.cp_extra = self._cp_line("e.g. keep answers crisp and under 45 seconds")
+        c2.box.addWidget(self._cp_group("Extra instructions", self.cp_extra))
+
+        row = QHBoxLayout(); row.setContentsMargins(0, 4, 0, 0); row.setSpacing(10)
+        upload_btn = QPushButton("Upload PDF / txt")
+        upload_btn.setFont(k.font(12, 600)); upload_btn.setCursor(Qt.PointingHandCursor); upload_btn.setFixedHeight(38)
+        upload_btn.setStyleSheet(
+            f"QPushButton {{ background: #FFF8F2; border: 1px solid #E2D5C5; border-radius: 10px; "
+            f"padding: 0 14px; color: {k.INK}; }}"
+            f"QPushButton:hover {{ background: #FFF0E4; border-color: #D8B99B; }}"
+        )
+        upload_btn.clicked.connect(self.cp_load_file)
+        row.addWidget(upload_btn)
+
+        save_btn = k.button("Save setup", "link", self.cp_save, px=12, w=600)
+        save_btn.setFixedHeight(38)
+        row.addWidget(save_btn)
         row.addStretch()
-        start_btn = k.button("Start Interview", "soft", self.cp_start)
-        start_btn.setMinimumHeight(38)
+
+        start_btn = QPushButton("Start Interview")
+        start_btn.setFont(k.font(13, 700)); start_btn.setCursor(Qt.PointingHandCursor); start_btn.setFixedHeight(40)
+        start_btn.setStyleSheet(
+            f"QPushButton {{ background: {k.CORAL}; border: none; border-radius: 12px; "
+            f"padding: 0 20px; color: #FFFFFF; }}"
+            f"QPushButton:hover {{ background: #D8622E; }}"
+            f"QPushButton:pressed {{ background: #C25322; }}"
+        )
+        start_btn.clicked.connect(self.cp_start)
         row.addWidget(start_btn)
         c2.box.addLayout(row)
         col.addWidget(c2)
 
         # Card 3: Past interviews
         c3 = self.card("Past interviews", "Saved locally when you end an interview.")
+        c3.box.setContentsMargins(18, 15, 18, 16)
         c3.box.setSpacing(8)
         self.cp_hist_rows = QVBoxLayout(); self.cp_hist_rows.setSpacing(8)
         c3.box.addLayout(self.cp_hist_rows)
         col.addWidget(c3)
-        col.addSpacing(8)
+        col.addSpacing(72)  # clear space above the floating mic pill when scrolled
         return p
 
     def _cp_ctx(self):
@@ -330,12 +401,18 @@ class Pages:
             comp = f" · {s['company']}" if s.get("company") else ""
             when = (s.get("created_at") or "").replace("T", " ")[:10]
             short_role = role if len(role) <= 24 else role[:21] + "…"
-            row = QHBoxLayout(); row.setSpacing(6)
-            row.addWidget(k.label(f"{short_role}{comp}  ·  {when}", 12, 600), 1)
-            row.addWidget(k.button("View", "link", lambda d=s: QMessageBox.information(self.w, role, copilot.format_session(d))))
-            row.addWidget(k.button("Copy", "link", lambda d=s: (QApplication.clipboard().setText(copilot.format_session(d)), self.state("Transcript copied.", True))))
-            row.addWidget(k.button("Delete", "link", lambda p=s["path"]: (copilot.delete_session(p), self.fill_cp_history())))
-            self.cp_hist_rows.addLayout(row)
+            item = QFrame()
+            item.setObjectName("cpHistRow")
+            item.setStyleSheet("#cpHistRow { background: #FFFBF6; border: 1px solid #EFE4D7; border-radius: 10px; }")
+            row = QHBoxLayout(item); row.setContentsMargins(12, 8, 12, 8); row.setSpacing(8)
+            info = QVBoxLayout(); info.setSpacing(1)
+            info.addWidget(k.label(f"{short_role}{comp}", 12, 700, k.INK))
+            info.addWidget(k.label(when, 11, 400, k.SOFT))
+            row.addLayout(info, 1)
+            row.addWidget(k.button("View", "link", lambda d=s: QMessageBox.information(self.w, role, copilot.format_session(d)), px=12, w=600))
+            row.addWidget(k.button("Copy", "link", lambda d=s: (QApplication.clipboard().setText(copilot.format_session(d)), self.state("Transcript copied.", True)), px=12, w=600))
+            row.addWidget(k.button("Delete", "link", lambda p=s["path"]: (copilot.delete_session(p), self.fill_cp_history()), px=12, w=600))
+            self.cp_hist_rows.addWidget(item)
 
     def say(self, who, text):
         self.chat_view.appendPlainText(f"{who}: {text}\n"); self.chat_view.verticalScrollBar().setValue(self.chat_view.verticalScrollBar().maximum())

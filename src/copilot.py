@@ -346,17 +346,29 @@ def _decode_pdf_literal(s):
         return s.decode("latin-1", "ignore")
 
 
-def _extract_stream_text(raw, cmap):
-    """Extract text tokens from a content stream, keeping word spaces for TJ kerning offsets."""
+def _extract_stream_text(raw, cmap, font_cmaps=None):
+    """Extract text tokens from a content stream, tracking /Font Tf switches and TJ kerning spaces."""
     parts = []
-    # Match TJ arrays or standalone strings (literal or hex)
-    for m in re.finditer(rb"\[(.*?)\]\s*TJ|\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj|<([0-9A-Fa-f\s]+)>\s*Tj", raw, re.S):
+    cur_cmap = cmap
+    # Match font switches (/F1 12 Tf), TJ arrays, or standalone Tj strings (literal or hex)
+    tok_re = re.compile(
+        rb"/([A-Za-z0-9_.\-]+)\s+[\d.\-]+\s+Tf"
+        rb"|\[(.*?)\]\s*TJ"
+        rb"|\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj"
+        rb"|<([0-9A-Fa-f\s]+)>\s*Tj",
+        re.S,
+    )
+    for m in tok_re.finditer(raw):
         if m.group(1) is not None:
-            for it in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>|(-?\d+(?:\.\d+)?)", m.group(1)):
+            fname = m.group(1).decode("latin-1", "ignore")
+            if font_cmaps and fname in font_cmaps:
+                cur_cmap = font_cmaps[fname]
+        elif m.group(2) is not None:
+            for it in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>|(-?\d+(?:\.\d+)?)", m.group(2)):
                 if it.group(1) is not None:
                     parts.append(_decode_pdf_literal(it.group(1)))
                 elif it.group(2) is not None:
-                    parts.append(_decode_pdf_hex(it.group(2), cmap))
+                    parts.append(_decode_pdf_hex(it.group(2), cur_cmap))
                 elif it.group(3) is not None:
                     try:
                         if float(it.group(3)) <= -120:
@@ -364,35 +376,71 @@ def _extract_stream_text(raw, cmap):
                     except ValueError:
                         pass
             parts.append(" ")
-        elif m.group(2) is not None:
-            parts.append(_decode_pdf_literal(m.group(2)) + " ")
         elif m.group(3) is not None:
-            parts.append(_decode_pdf_hex(m.group(3), cmap) + " ")
+            parts.append(_decode_pdf_literal(m.group(3)) + " ")
+        elif m.group(4) is not None:
+            parts.append(_decode_pdf_hex(m.group(4), cur_cmap) + " ")
     return "".join(parts)
 
 
+def _decompress_pdf_stream(raw_bytes):
+    raw = raw_bytes.strip(b"\r\n")
+    try:
+        return zlib.decompress(raw)
+    except Exception:
+        try:
+            return zlib.decompress(raw_bytes)
+        except Exception:
+            return raw
+
+
 def extract_pdf_text(path, most=14000):
-    """Extract readable text from PDFs (plain, FlateDecode, ToUnicode CMap & TJ spacing) using stdlib only."""
+    """Extract readable text from PDFs (per-font ToUnicode CMap, FlateDecode & TJ spacing) using stdlib only."""
     with open(path, "rb") as f:
         data = f.read()
+
+    # Parse indirect objects so we can resolve /Font -> /ToUnicode per font name
+    objs = {}
+    obj_cmaps = {}
+    for m in re.finditer(rb"(\d+)\s+\d+\s+obj\b(.*?)endobj", data, re.S):
+        oid, body = m.group(1).decode("ascii", "ignore"), m.group(2)
+        objs[oid] = body
+        sm = re.search(rb"stream(?:\r\n|\n|\r)(.*?)(?:\r\n|\n|\r)?endstream", body, re.S)
+        if sm:
+            raw = _decompress_pdf_stream(sm.group(1))
+            if b"beginbfchar" in raw or b"beginbfrange" in raw:
+                cm = _parse_pdf_cmap(raw)
+                if cm:
+                    obj_cmaps[oid] = cm
+
+    # Map font object IDs to their ToUnicode CMap
+    font_obj_cmaps = {}
+    for oid, body in objs.items():
+        tu = re.search(rb"/ToUnicode\s+(\d+)\s+\d+\s+R", body)
+        if tu and tu.group(1).decode("ascii", "ignore") in obj_cmaps:
+            font_obj_cmaps[oid] = obj_cmaps[tu.group(1).decode("ascii", "ignore")]
+
+    # Map font resource aliases (/F1, /F2, /TT1, ...) to their CMaps
+    font_name_cmaps = {}
+    for body in objs.values():
+        if b"/Font" not in body:
+            continue
+        for fname, fid in re.findall(rb"/([A-Za-z0-9_.\-]+)\s+(\d+)\s+\d+\s+R", body):
+            fid_s = fid.decode("ascii", "ignore")
+            if fid_s in font_obj_cmaps:
+                font_name_cmaps.setdefault(fname.decode("latin-1", "ignore"), font_obj_cmaps[fid_s])
+
     streams = []
     cmaps = []
     for m in re.finditer(rb"stream(?:\r\n|\n|\r)(.*?)(?:\r\n|\n|\r)?endstream", data, re.S):
-        raw = m.group(1).strip(b"\r\n")
-        try:
-            raw = zlib.decompress(raw)
-        except Exception:
-            try:
-                raw = zlib.decompress(m.group(1))
-            except Exception:
-                pass
+        raw = _decompress_pdf_stream(m.group(1))
         if b"beginbfchar" in raw or b"beginbfrange" in raw:
             cm = _parse_pdf_cmap(raw)
             if cm:
                 cmaps.append(cm)
         streams.append(raw)
 
-    # First-seen mapping per code (avoid later subset fonts overwriting A -> Z)
+    # First-seen mapping per code as fallback for unlinked streams
     cmap = {}
     for cm in cmaps:
         for k, v in cm.items():
@@ -402,7 +450,7 @@ def extract_pdf_text(path, most=14000):
     for raw in streams:
         if b"BT" not in raw and b"Tj" not in raw and b"TJ" not in raw:
             continue
-        t = _extract_stream_text(raw, cmap)
+        t = _extract_stream_text(raw, cmap, font_name_cmaps)
         if t.strip():
             chunks.append(t)
 

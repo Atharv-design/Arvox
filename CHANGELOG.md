@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.11
+- Framed text boxes with crisp borders and zero clipping
+- Live resume char count, clear button and coral Start CTA
+- Per-font PDF ToUnicode decoding stops A->Z collisions
+
 ## 0.38.10
 - Spacious 3-card layout on the Interview Copilot page
 - Fixed text box borders overlapping labels below them
