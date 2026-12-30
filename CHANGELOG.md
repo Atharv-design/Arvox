@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.13
+- Smooth animated progress bar while uploading a resume
+- Shows attached resume file card with size and Ready tag
+- Persists uploaded resume file info with Replace / Clear
+
 ## 0.38.12
 - Fixed Copilot cards getting squished and cutting text
 - Larger Resume (196px) and Notes (140px) text boxes

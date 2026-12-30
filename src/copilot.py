@@ -45,6 +45,8 @@ DEFAULT_CTX = {
     "model": "",
     "extra": "",
     "resume": "",
+    "resume_file": "",
+    "resume_size": "",
     "notes": "",
 }
 

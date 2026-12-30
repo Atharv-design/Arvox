@@ -15,7 +15,7 @@ import time
 import webbrowser
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 import agents
 import apps
@@ -264,9 +264,53 @@ class Pages:
         res_meta_wrap = QWidget()
         res_meta_row = QHBoxLayout(res_meta_wrap); res_meta_row.setContentsMargins(0, 0, 0, 0); res_meta_row.setSpacing(8)
         self.cp_resume_meta = k.label("Empty", 11, 600, k.SOFT)
-        clr_btn = k.button("Clear", "link", lambda: (self.cp_resume.clear(), self._cp_update_count()), px=11, w=600)
+        clr_btn = k.button("Clear", "link", self._cp_clear_resume, px=11, w=600)
         res_meta_row.addWidget(self.cp_resume_meta)
         res_meta_row.addWidget(clr_btn)
+
+        # Uploaded resume file card (shows attached PDF/txt right inside Resume section)
+        self.cp_resume_file = ""; self.cp_resume_size = ""; self.cp_uploading = False
+        self.cp_file_card = QFrame()
+        self.cp_file_card.setObjectName("cpFileCard")
+        self.cp_file_card.setFixedHeight(50)
+        self.cp_file_card.setStyleSheet("#cpFileCard { background: #FFF7F0; border: 1px solid #EBD7C5; border-radius: 10px; }")
+        fc_row = QHBoxLayout(self.cp_file_card); fc_row.setContentsMargins(12, 6, 12, 6); fc_row.setSpacing(10)
+        fc_info = QVBoxLayout(); fc_info.setSpacing(1)
+        self.cp_file_name_lbl = k.label("", 12, 700, k.INK)
+        self.cp_file_sub_lbl = k.label("", 11, 400, k.SOFT)
+        fc_info.addWidget(self.cp_file_name_lbl)
+        fc_info.addWidget(self.cp_file_sub_lbl)
+        fc_row.addLayout(fc_info, 1)
+        self.cp_file_badge = k.label("Ready", 11, 700, k.GOOD)
+        self.cp_file_badge.setStyleSheet(f"color: {k.GOOD}; background: #EDF7F0; border: 1px solid #C6E3CE; border-radius: 8px; padding: 2px 8px;")
+        fc_row.addWidget(self.cp_file_badge)
+        fc_row.addWidget(k.button("Replace", "link", self.cp_load_file, px=11, w=600))
+        self.cp_file_card.hide()
+        c2.box.addWidget(self.cp_file_card)
+
+        # Uploading progress animation strip
+        self.cp_upload_wrap = QWidget()
+        self.cp_upload_wrap.setFixedHeight(36)
+        uw = QVBoxLayout(self.cp_upload_wrap); uw.setContentsMargins(2, 0, 2, 0); uw.setSpacing(5)
+        self.cp_upload_lbl = k.label("", 11, 600, k.CORAL)
+        self.cp_upload_bar = QProgressBar()
+        self.cp_upload_bar.setRange(0, 100); self.cp_upload_bar.setValue(0); self.cp_upload_bar.setTextVisible(False)
+        self.cp_upload_bar.setFixedHeight(6)
+        self.cp_upload_bar.setStyleSheet(
+            f"QProgressBar {{ background: #F2E6D9; border: none; border-radius: 3px; }}"
+            f"QProgressBar::chunk {{ background: {k.CORAL}; border-radius: 3px; }}"
+        )
+        uw.addWidget(self.cp_upload_lbl)
+        uw.addWidget(self.cp_upload_bar)
+        self.cp_upload_wrap.hide()
+        c2.box.addWidget(self.cp_upload_wrap)
+
+        self.cp_anim_timer = QTimer(c2)
+        self.cp_anim_timer.setInterval(40)
+        self.cp_anim_timer.timeout.connect(self._cp_anim_tick)
+        self.cp_anim_pct = 0
+        self.cp_anim_target = 0
+        self.cp_anim_name = ""
 
         resume_frame, self.cp_resume = self._cp_box("Paste your resume text here, or click Upload PDF / txt below", 196)
         self.cp_resume.textChanged.connect(self._cp_update_count)
@@ -279,15 +323,16 @@ class Pages:
         c2.box.addWidget(self._cp_group("Extra instructions", self.cp_extra))
 
         row = QHBoxLayout(); row.setContentsMargins(0, 6, 0, 0); row.setSpacing(12)
-        upload_btn = QPushButton("Upload PDF / txt")
-        upload_btn.setFont(k.font(12, 600)); upload_btn.setCursor(Qt.PointingHandCursor); upload_btn.setFixedHeight(40)
-        upload_btn.setStyleSheet(
+        self.cp_upload_btn = QPushButton("Upload PDF / txt")
+        self.cp_upload_btn.setFont(k.font(12, 600)); self.cp_upload_btn.setCursor(Qt.PointingHandCursor); self.cp_upload_btn.setFixedHeight(40)
+        self.cp_upload_btn.setStyleSheet(
             f"QPushButton {{ background: #FFF8F2; border: 1px solid #E2D5C5; border-radius: 10px; "
             f"padding: 0 16px; color: {k.INK}; }}"
             f"QPushButton:hover {{ background: #FFF0E4; border-color: #D8B99B; }}"
+            f"QPushButton:disabled {{ color: {k.SOFT}; background: #FAF4EE; }}"
         )
-        upload_btn.clicked.connect(self.cp_load_file)
-        row.addWidget(upload_btn)
+        self.cp_upload_btn.clicked.connect(self.cp_load_file)
+        row.addWidget(self.cp_upload_btn)
 
         save_btn = k.button("Save setup", "link", self.cp_save, px=12, w=600)
         save_btn.setFixedHeight(40)
@@ -305,6 +350,7 @@ class Pages:
         start_btn.clicked.connect(self.cp_start)
         row.addWidget(start_btn)
         c2.box.addLayout(row)
+        self.cp_c2 = c2
         self._cp_lock_card(c2, 676)
         col.addWidget(c2)
 
@@ -320,6 +366,48 @@ class Pages:
         col.addSpacing(84)  # clear space above the floating mic pill when scrolled
         return p
 
+    def _cp_sync_c2_height(self):
+        if not hasattr(self, "cp_c2"): return
+        extra = 0
+        if hasattr(self, "cp_file_card") and not self.cp_file_card.isHidden(): extra += 68
+        if hasattr(self, "cp_upload_wrap") and not self.cp_upload_wrap.isHidden(): extra += 54
+        self._cp_lock_card(self.cp_c2, 676 + extra)
+        QTimer.singleShot(0, self.w.fit)
+
+    def _cp_show_file_card(self, name, size_text="", chars=0):
+        self.cp_resume_file = name or ""
+        self.cp_resume_size = size_text or ""
+        if not name:
+            self.cp_file_card.hide()
+            self._cp_sync_c2_height()
+            return
+        short = name if len(name) <= 34 else name[:31] + "…"
+        self.cp_file_name_lbl.setText(short)
+        meta = [x for x in (size_text, f"{chars:,} chars" if chars else "") if x]
+        self.cp_file_sub_lbl.setText("  ·  ".join(meta) or "Saved locally on this PC")
+        self.cp_file_card.show()
+        self._cp_sync_c2_height()
+
+    def _cp_clear_resume(self):
+        self.cp_resume.clear()
+        self._cp_show_file_card("", "", 0)
+        self._cp_update_count()
+        self.cp_save()
+
+    def _cp_anim_tick(self):
+        if self.cp_anim_pct < self.cp_anim_target:
+            step = max(2, int((self.cp_anim_target - self.cp_anim_pct) / 4))
+            self.cp_anim_pct = min(self.cp_anim_target, self.cp_anim_pct + step)
+            self.cp_upload_bar.setValue(self.cp_anim_pct)
+            if self.cp_anim_pct < 45:
+                self.cp_upload_lbl.setText(f"Reading {self.cp_anim_name}… {self.cp_anim_pct}%")
+            elif self.cp_anim_pct < 92:
+                self.cp_upload_lbl.setText(f"Extracting text from {self.cp_anim_name}… {self.cp_anim_pct}%")
+            else:
+                self.cp_upload_lbl.setText(f"Loaded {self.cp_anim_name} (100%)")
+        elif self.cp_anim_pct >= 100:
+            self.cp_anim_timer.stop()
+
     def _cp_ctx(self):
         prov = self.cp_prov.currentText()
         return {
@@ -331,6 +419,8 @@ class Pages:
             "model": self.cp_model.currentText(),
             "extra": self.cp_extra.text().strip(),
             "resume": self.cp_resume.toPlainText(),
+            "resume_file": getattr(self, "cp_resume_file", ""),
+            "resume_size": getattr(self, "cp_resume_size", ""),
             "notes": self.cp_notes.toPlainText(),
         }
 
@@ -349,6 +439,11 @@ class Pages:
         if not self.cp_extra.text(): self.cp_extra.setText(ctx["extra"])
         if not self.cp_resume.toPlainText(): self.cp_resume.setPlainText(ctx["resume"])
         if not self.cp_notes.toPlainText(): self.cp_notes.setPlainText(ctx["notes"])
+        if ctx.get("resume_file"):
+            self._cp_show_file_card(ctx["resume_file"], ctx.get("resume_size", ""), len(ctx.get("resume", "").strip()))
+        else:
+            self._cp_sync_c2_height()
+        self._cp_update_count()
         self.cp_type.setCurrentText(ctx["interview_type"])
         self.cp_lang.setCurrentText(ctx["language"])
         order = self.order()
@@ -361,21 +456,65 @@ class Pages:
         self.state(f"Ready for interview ({pick_p})" if order else "Add an AI key on Set up or Providers first.", bool(order))
 
     def cp_load_file(self):
+        if getattr(self, "cp_uploading", False): return
         path, _ = QFileDialog.getOpenFileName(self.w, "Load resume or notes", "", "Resume files (*.pdf *.txt *.md);;All files (*.*)")
         if not path: return
+        name = os.path.basename(path)
         try:
+            sz = os.path.getsize(path)
+            size_text = f"{sz / 1024:.0f} KB" if sz >= 1024 else f"{sz} B"
+        except OSError:
+            size_text = ""
+
+        # Start smooth uploading animation on background thread
+        self.cp_uploading = True
+        self.cp_upload_btn.setEnabled(False)
+        self.cp_upload_btn.setText("Uploading…")
+        self.cp_anim_name = name
+        self.cp_anim_pct = 8
+        self.cp_anim_target = 86
+        self.cp_upload_bar.setValue(8)
+        self.cp_upload_lbl.setText(f"Reading {name}… 8%")
+        self.cp_upload_wrap.show()
+        self._cp_sync_c2_height()
+        self.cp_anim_timer.start()
+
+        def work():
+            t0 = time.time()
             if path.lower().endswith(".pdf"):
                 text = copilot.extract_pdf_text(path, 14000)
-                if not text:
-                    self.state("Could not extract text from PDF (scanned image PDF?). Paste text instead.", False); return
-                self.cp_resume.setPlainText(text)
             else:
                 with open(path, encoding="utf-8", errors="ignore") as f:
-                    self.cp_resume.setPlainText(f.read(14000))
+                    text = f.read(14000)
+            # Keep animation visible long enough to feel smooth and deliberate
+            wait = 0.65 - (time.time() - t0)
+            if wait > 0: time.sleep(wait)
+            return text
+
+        def done(res):
+            self.cp_uploading = False
+            self.cp_upload_btn.setEnabled(True)
+            self.cp_upload_btn.setText("Upload PDF / txt")
+            if isinstance(res, Exception) or not res:
+                self.cp_anim_timer.stop()
+                self.cp_upload_wrap.hide()
+                self._cp_sync_c2_height()
+                if isinstance(res, Exception):
+                    self.state(f"Could not read file: {res}", False)
+                else:
+                    self.state("Could not extract text from PDF (scanned image PDF?). Paste text instead.", False)
+                return
+            self.cp_anim_target = 100
+            self.cp_anim_pct = 100
+            self.cp_upload_bar.setValue(100)
+            self.cp_upload_lbl.setText(f"Loaded {name} ({len(res.strip()):,} chars)")
+            self.cp_resume.setPlainText(res)
+            self._cp_show_file_card(name, size_text, len(res.strip()))
             self.cp_save()
-            self.state("Resume loaded and saved on this PC.", True)
-        except OSError as e:
-            self.state(f"Could not read file: {e}", False)
+            self.state(f"Resume uploaded: {name}", True)
+            QTimer.singleShot(1100, lambda: (self.cp_upload_wrap.hide(), self._cp_sync_c2_height()) if not getattr(self, "cp_uploading", False) else None)
+
+        self.later(work, done)
 
     def cp_save(self):
         try:
