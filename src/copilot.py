@@ -265,36 +265,109 @@ def format_session(data):
     return "\n".join(lines).strip()
 
 
+def _parse_pdf_cmap(stream_bytes):
+    """Build a glyph-hex -> unicode mapping from a PDF ToUnicode CMap stream."""
+    cmap = {}
+    for block in re.findall(rb"beginbfchar\s*(.*?)\s*endbfchar", stream_bytes, re.S):
+        for k, v in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block):
+            try:
+                cmap[k.upper().decode()] = bytes.fromhex(v.decode()).decode("utf-16-be", "ignore")
+            except Exception:
+                pass
+    for block in re.findall(rb"beginbfrange\s*(.*?)\s*endbfrange", stream_bytes, re.S):
+        for start, end, dst in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block):
+            try:
+                s_i, e_i, d_i = int(start, 16), int(end, 16), int(dst, 16)
+                w = len(start)
+                if e_i - s_i > 512:
+                    continue
+                for n in range(e_i - s_i + 1):
+                    cmap[f"{s_i + n:0{w}X}"] = chr(d_i + n)
+            except Exception:
+                pass
+    return cmap
+
+
+def _decode_pdf_hex(hex_bytes, cmap):
+    h = re.sub(rb"\s+", b"", hex_bytes).upper().decode("ascii", "ignore")
+    if not h:
+        return ""
+    if len(h) % 2:
+        h += "0"
+    if cmap:
+        key_lens = sorted({len(k) for k in cmap}, reverse=True)
+        out, i = [], 0
+        while i < len(h):
+            matched = False
+            for kl in key_lens:
+                if i + kl <= len(h) and h[i:i + kl] in cmap:
+                    out.append(cmap[h[i:i + kl]])
+                    i += kl
+                    matched = True
+                    break
+            if not matched:
+                i += 2
+        if out:
+            return "".join(out)
+    try:
+        raw = bytes.fromhex(h)
+        if raw.startswith(b"\xfe\xff"):
+            return raw[2:].decode("utf-16-be", "ignore")
+        if len(raw) >= 2 and raw.count(0) >= len(raw) // 3:
+            return raw.decode("utf-16-be", "ignore")
+        return raw.decode("latin-1", "ignore")
+    except Exception:
+        return ""
+
+
 def extract_pdf_text(path, most=14000):
-    """Extract readable text from a PDF file using Python stdlib only (no external PDF library required)."""
+    """Extract readable text from PDFs (plain, FlateDecode, and ToUnicode CID/hex fonts) using stdlib only."""
     with open(path, "rb") as f:
         data = f.read()
-    chunks = []
-    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
-        raw = m.group(1)
+    streams = []
+    cmap = {}
+    for m in re.finditer(rb"stream(?:\r\n|\n|\r)(.*?)(?:\r\n|\n|\r)?endstream", data, re.S):
+        raw = m.group(1).strip(b"\r\n")
         try:
             raw = zlib.decompress(raw)
         except Exception:
-            pass
+            try:
+                raw = zlib.decompress(m.group(1))
+            except Exception:
+                pass
+        streams.append(raw)
+        if b"beginbfchar" in raw or b"beginbfrange" in raw:
+            cmap.update(_parse_pdf_cmap(raw))
+
+    chunks = []
+    for raw in streams:
         if b"BT" not in raw and b"Tj" not in raw and b"TJ" not in raw:
             continue
-        for t in re.findall(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", raw):
-            s = (
-                t.replace(rb"\n", b"\n")
-                .replace(rb"\r", b" ")
-                .replace(rb"\t", b" ")
-                .replace(rb"\(", b"(")
-                .replace(rb"\)", b")")
-                .replace(rb"\\", b"\\")
-            )
-            try:
-                txt = s.decode("utf-8")
-            except Exception:
-                txt = s.decode("latin-1", "ignore")
+        # Decode literal (text) strings and <hex> strings inside text blocks
+        for tok in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>", raw):
+            if tok.group(1) is not None:
+                s = tok.group(1)
+                s = re.sub(rb"\\([0-7]{1,3})", lambda x: bytes([int(x.group(1), 8) & 0xFF]), s)
+                s = (
+                    s.replace(rb"\n", b"\n")
+                    .replace(rb"\r", b" ")
+                    .replace(rb"\t", b" ")
+                    .replace(rb"\(", b"(")
+                    .replace(rb"\)", b")")
+                    .replace(rb"\\", b"\\")
+                )
+                try:
+                    txt = s.decode("utf-8")
+                except Exception:
+                    txt = s.decode("latin-1", "ignore")
+            else:
+                txt = _decode_pdf_hex(tok.group(2), cmap)
             txt = " ".join(txt.split())
             if txt:
                 chunks.append(txt)
+
     out = re.sub(r"\s+", " ", " ".join(chunks)).strip()
+    out = "".join(ch for ch in out if ch in "\n\t" or ord(ch) >= 32)
     return out[:most]
 
 

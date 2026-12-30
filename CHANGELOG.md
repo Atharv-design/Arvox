@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.9
+- Smarter PDF resume reading (Word, Docs, Canva, Chrome)
+- Clean form hierarchy with zero overlap on Copilot page
+- Focus highlights and thin warm scrollbars on text boxes
+
 ## 0.38.8
 - Real screenshot preview with S, answers image questions
 - Direct PDF resume upload with automatic text extraction
