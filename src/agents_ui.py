@@ -144,53 +144,64 @@ class Pages:
         k = self.k; p, col = self.page()
         self.cp_win = None; self.cp_sessions = []
 
-        c = self.card("Interview Copilot", "Set up your role and resume once. Click Start Interview to open the dedicated dark Parakeet-style overlay. End Interview returns right back to normal Arvox.")
-        r1 = QHBoxLayout(); r1.setSpacing(6)
+        c = self.card("Interview Copilot", "Add your role and resume, then click Start Interview.")
+        c.box.setSpacing(8)
+        r1 = QHBoxLayout(); r1.setSpacing(8)
         self.cp_role = self.field("Role (e.g. Software Engineer)")
         self.cp_company = self.field("Company (optional)")
+        self.cp_role.setMinimumHeight(34); self.cp_company.setMinimumHeight(34)
         r1.addWidget(self.cp_role, 1); r1.addWidget(self.cp_company, 1)
         c.box.addLayout(r1)
 
-        r2 = QHBoxLayout(); r2.setSpacing(6)
+        r2 = QHBoxLayout(); r2.setSpacing(8)
         r2.addWidget(k.label("Type", 12, 600))
         self.cp_type = k.Combo(); self.cp_type.addItems(copilot.INTERVIEW_TYPES)
-        r2.addWidget(self.cp_type, 2)
-        r2.addWidget(k.label("Language", 12, 600))
+        self.cp_type.setMinimumHeight(32)
+        r2.addWidget(self.cp_type, 3)
+        r2.addWidget(k.label("Lang", 12, 600))
         self.cp_lang = k.Combo(); self.cp_lang.addItems(copilot.LANGUAGES)
-        r2.addWidget(self.cp_lang, 1)
+        self.cp_lang.setMinimumHeight(32)
+        r2.addWidget(self.cp_lang, 2)
         c.box.addLayout(r2)
 
-        r3 = QHBoxLayout(); r3.setSpacing(6)
-        r3.addWidget(k.label("Provider", 12, 600))
+        r3 = QHBoxLayout(); r3.setSpacing(8)
+        r3.addWidget(k.label("AI", 12, 600))
         self.cp_prov = k.Combo(); self.cp_prov.currentTextChanged.connect(self._cp_fill_models)
-        r3.addWidget(self.cp_prov, 1)
+        self.cp_prov.setMinimumHeight(32)
+        r3.addWidget(self.cp_prov, 2)
         r3.addWidget(k.label("Model", 12, 600))
         self.cp_model = k.Combo()
-        r3.addWidget(self.cp_model, 2)
+        self.cp_model.setMinimumHeight(32)
+        r3.addWidget(self.cp_model, 3)
         c.box.addLayout(r3)
 
-        self.cp_resume = QPlainTextEdit(); self.cp_resume.setPlaceholderText("Paste your resume summary or key projects (saved locally, redacted before sending to AI)")
-        self.cp_resume.setFont(k.font(12)); self.cp_resume.setFixedHeight(86)
+        c.box.addWidget(k.label("Resume", 12, 600, k.SOFT))
+        self.cp_resume = QPlainTextEdit(); self.cp_resume.setPlaceholderText("Paste resume summary or key projects (saved locally)")
+        self.cp_resume.setFont(k.font(12)); self.cp_resume.setMinimumHeight(74); self.cp_resume.setMaximumHeight(96)
         self.cp_resume.setStyleSheet(f"QPlainTextEdit {{ background: {k.CREAM}; border: 1px solid {k.LINE}; border-radius: 10px; padding: 6px; color: {k.INK}; }}")
         c.box.addWidget(self.cp_resume)
 
+        c.box.addWidget(k.label("Job description / notes", 12, 600, k.SOFT))
         self.cp_notes = QPlainTextEdit(); self.cp_notes.setPlaceholderText("Job description or meeting notes (optional)")
-        self.cp_notes.setFont(k.font(12)); self.cp_notes.setFixedHeight(60)
+        self.cp_notes.setFont(k.font(12)); self.cp_notes.setMinimumHeight(56); self.cp_notes.setMaximumHeight(80)
         self.cp_notes.setStyleSheet(f"QPlainTextEdit {{ background: {k.CREAM}; border: 1px solid {k.LINE}; border-radius: 10px; padding: 6px; color: {k.INK}; }}")
         c.box.addWidget(self.cp_notes)
 
-        self.cp_extra = self.field("Extra instructions (e.g. keep answers under 45 seconds)")
+        c.box.addWidget(k.label("Extra instructions", 12, 600, k.SOFT))
+        self.cp_extra = self.field("e.g. keep answers short and clear")
+        self.cp_extra.setMinimumHeight(34)
         c.box.addWidget(self.cp_extra)
 
-        row = QHBoxLayout(); row.setSpacing(6)
-        row.addWidget(k.button("Load resume (.txt/.md)", "link", self.cp_load_file))
+        row = QHBoxLayout(); row.setSpacing(8)
+        row.addWidget(k.button("Load resume", "link", self.cp_load_file))
         row.addWidget(k.button("Save setup", "link", self.cp_save))
         row.addStretch()
         row.addWidget(k.button("Start Interview", "soft", self.cp_start))
         c.box.addLayout(row); col.addWidget(c)
 
-        c = self.card("Past interviews", "Transcripts saved locally on this PC when you end an interview.")
-        self.cp_hist_rows = QVBoxLayout(); self.cp_hist_rows.setSpacing(4)
+        c = self.card("Past interviews", "Saved locally when you end an interview.")
+        c.box.setSpacing(6)
+        self.cp_hist_rows = QVBoxLayout(); self.cp_hist_rows.setSpacing(5)
         c.box.addLayout(self.cp_hist_rows); col.addWidget(c)
         return p
 
@@ -279,9 +290,10 @@ class Pages:
         for s in sessions[:8]:
             role = s.get("role") or "Interview"
             comp = f" · {s['company']}" if s.get("company") else ""
-            when = (s.get("created_at") or "").replace("T", " ")[:16]
+            when = (s.get("created_at") or "").replace("T", " ")[:10]
+            short_role = role if len(role) <= 24 else role[:21] + "…"
             row = QHBoxLayout(); row.setSpacing(6)
-            row.addWidget(k.label(f"{role}{comp}  ({when})", 12, 600), 1)
+            row.addWidget(k.label(f"{short_role}{comp}  ·  {when}", 12, 600), 1)
             row.addWidget(k.button("View", "link", lambda d=s: QMessageBox.information(self.w, role, copilot.format_session(d))))
             row.addWidget(k.button("Copy", "link", lambda d=s: (QApplication.clipboard().setText(copilot.format_session(d)), self.state("Transcript copied.", True))))
             row.addWidget(k.button("Delete", "link", lambda p=s["path"]: (copilot.delete_session(p), self.fill_cp_history())))

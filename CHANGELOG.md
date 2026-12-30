@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.38.7
+- Fixed overlapping fields on the Interview Copilot page
+- Proper spacing, labels and wider dropdowns everywhere
+- Clean short dates on Past interviews rows
+
 ## 0.38.6
 - Press S to capture the screen and answer immediately
 - Typing in the input box pauses S so letters work normally
