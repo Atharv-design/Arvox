@@ -251,6 +251,7 @@ class Task:
         self.made, self.began, self.ended = time.time(), None, None
         self.steps, self.stop_hook, self.pause_hook, self.resume_hook, self.data = [], None, None, None, None
         self.holds_screen = False
+        self.retry_hook = None                                  # "retry": how to do this task again (a job's goal, a plan's failed milestone)
 
     @property
     def live(self): return self.state in LIVE
@@ -373,6 +374,8 @@ class Engine:
         self.turns = set()                                        # tokens of spoken turns still thinking, before they become tasks
         self.free = lambda: True                                  # the app sets it: the person is not typing, moving the mouse or watching full screen
         self.stopped_at = 0.0                                     # the last "sab roko": anything older that is still waiting to be shown is dropped
+        self.orders = collections.deque(maxlen=40)                # (time, ids of live tasks in the order shown): "dusra wala" means what was shown
+        self.first_hook = None                                    # the app: put this waiting task before the work that runs now
 
     def watch(self, token):
         """A spoken turn's token, so "sab roko" stops it even before its command starts (while the AI decides what was meant)."""
@@ -389,6 +392,9 @@ class Engine:
     def on_change(self, fn): self.listeners.append(fn)
 
     def changed(self, task=None):
+        ids = [t.id for t in self.order()]
+        with self.lock:
+            if not self.orders or self.orders[-1][1] != ids: self.orders.append((time.monotonic(), ids))
         for fn in list(self.listeners):
             try: fn(task)
             except Exception: pass
@@ -538,13 +544,68 @@ class Engine:
                 except Exception: pass
         self.changed(); return was
 
+    def order(self):
+        """Live tasks in the order the tray and "kya chal raha hai" number them: oldest first, by their id, which never changes."""
+        with self.lock: return sorted((t for t in self.active.values() if t.live), key=lambda t: t.id)
+
     def summary(self):
-        """What is going on, in a few short lines."""
-        now = self.live()
+        """What is going on, in a few short numbered lines (the numbers are what "dusra wala roko" means)."""
+        now = self.order()
         if not now:
             last = list(self.recent)[-1:]
             return "Nothing is running" + (f". Last: {last[0].line()}" if last else "")
-        return "\n".join(t.line() for t in now[:6]) + (f"\n+{len(now) - 6} more" if len(now) > 6 else "")
+        return "\n".join(f"{i + 1}. {t.line()}" for i, t in enumerate(now[:6])) + (f"\n+{len(now) - 6} more" if len(now) > 6 else "")
+
+    def nth(self, n, said_at=None):
+        """The task numbered n (1 = first, -1 = last) as the list stood when the person began to speak (said_at, monotonic; about
+        four seconds ago when not known), so a task that finishes while they speak does not move the others under their words.
+        Returns (task, why): task None with why "gone" (it finished meanwhile) or "none" (no such number)."""
+        at = (time.monotonic() - 4.0) if said_at is None else said_at
+        with self.lock:
+            ids = next((o[1] for o in reversed(self.orders) if o[0] <= at), None)
+            if ids is None: ids = [t.id for t in self.order()]
+        if not ids: return None, "none"
+        if n == -1: n = len(ids)
+        if n < 1 or n > len(ids): return None, "none"
+        tid = ids[n - 1]
+        with self.lock: t = self.active.get(tid)
+        if t is None or not t.live: return None, "gone"
+        return t, ""
+
+    def stop_nth(self, n, said_at=None):
+        t, why = self.nth(n, said_at)
+        if t is None: return None, why
+        return (t if t.stop("you stopped it") else None), ("" if t.live is False else "gone")
+
+    def waiting(self):
+        """Tasks that wait for their turn, newest first."""
+        with self.lock: return sorted((t for t in self.active.values() if t.state in ("queued", "waiting", "parked")), key=lambda t: -t.id)
+
+    def first(self):
+        """"isko pehle karo": the newest waiting task goes before everything else. Returns it, or None when nothing waits."""
+        w = self.waiting()
+        if not w: return None
+        t = w[0]
+        with self.screen.cond:
+            if t in self.screen.line:
+                self.screen.line.remove(t); self.screen.line.appendleft(t); self.screen.said.add(t); self.screen.cond.notify_all()
+        with self.lock:
+            if t in self.parked: self.parked.remove(t); self.parked.append(t)          # take_parked takes the newest end first
+        if self.first_hook:
+            try: self.first_hook(t)
+            except Exception: pass
+        self.changed(t); return t
+
+    def retry(self, most_age=900):
+        """"retry": the newest task that did not work (failed, not confirmed, cut short) and knows how to run again.
+        Returns the task whose retry started, or None."""
+        now = time.time()
+        with self.lock: done = [t for t in list(self.recent)[::-1] if t.state in ("failed", "interrupted", "stopped") and t.retry_hook and now - (t.ended or now) < most_age]          # "not confirmed" may have gone through: never
+        for t in done:
+            hook, t.retry_hook = t.retry_hook, None                 # one retry per order: saying it twice does not run it twice
+            try: hook(); return t
+            except Exception: t.retry_hook = hook
+        return None
 
     def close(self):
         self.stop_all("Arvox is closing")
@@ -579,10 +640,27 @@ ALL_GO = r"^(?:(?:arvox|bhai|ok|please|ab|haan) )*(?:sab|saare? kaam|everything|
 WHAT_NOW = r"^(?:(?:arvox|bhai|ok|please|ab|abhi|zara) )*(?:kya chal raha hai|kya kya chal raha hai|kya ho raha hai|kya kar rahe ho|kya kar raha hai|tasks? dikhao|kaam dikhao|what(?: is|s) (?:running|going on)|show (?:the )?tasks|status batao|kahan tak hua|kitna hua)(?: (?:abhi|arvox|bhai|please|batao))*\??$"
 
 
+NTH = {"pehla": 1, "pahla": 1, "pehle": 1, "first": 1, "1": 1, "1st": 1, "ek": 1, "number 1": 1,
+       "dusra": 2, "doosra": 2, "dusre": 2, "doosre": 2, "second": 2, "2": 2, "2nd": 2, "number 2": 2,
+       "teesra": 3, "tisra": 3, "teesre": 3, "third": 3, "3": 3, "3rd": 3, "teen": 3, "number 3": 3,
+       "chautha": 4, "chotha": 4, "fourth": 4, "4": 4, "4th": 4, "char": 4, "number 4": 4,
+       "paanchva": 5, "panchva": 5, "fifth": 5, "5": 5, "5th": 5, "number 5": 5,
+       "aakhri": -1, "akhri": -1, "last": -1, "antim": -1}
+_N = "|".join(sorted((re.escape(k) for k in NTH), key=len, reverse=True))
+STOP_NTH = rf"^(?:(?:arvox|bhai|ok|please|ab|abhi|zara) )*(?:(?:task|kaam|number|no\.?) )?(?P<n>{_N})(?: (?:wala|vala|wali|vali|waala|task|kaam|number|wale|vale))?(?: (?:task|kaam|ko|wala))? (?:roko|rok do|rok de|stop(?: karo| kar do)?|band karo|band kar do|cancel(?: karo| kar do)?|hatao|hata do|khatam karo)(?: (?:arvox|bhai|please|abhi))*$|^stop (?:the )?(?:task )?(?:number )?(?P<m>{_N})(?: (?:one|task))?$"
+FIRST = r"^(?:(?:arvox|bhai|ok|please|ab|abhi|haan) )*(?:isko|isse|ise|ye|yeh|is wale ko|is kaam ko|ye wala|yeh wala|naya wala|abhi wala)(?: kaam| task)? (?:pehle|pahle|sabse pehle|upar|aage)(?: karo| kar do| kar| chalao| le lo| rakho)?(?: (?:arvox|bhai|please|abhi))*$|^(?:pehle|pahle) (?:ye|yeh|isko)(?: wala)? karo$|^do this (?:one )?first$|^this (?:one )?first$"
+RETRY = r"^(?:(?:arvox|bhai|ok|please|ab|haan|zara) )*(?:retry|re try|re-try|dobara try|fir se try|phir se try|ek baar aur try|try again|one more try|ek aur try)(?: karo| kar do| kar| karke dekho| kijiye)?(?: (?:arvox|bhai|please|abhi|na))*$"
+
+
 def heard(t):
-    """"stop", "pause", "go" or "what" when the words are about all tasks, else ""."""
+    """"stop", "pause", "go" or "what" when the words are about all tasks; ("stop", n) for one task by its number ("dusra wala roko");
+    "first" for "isko pehle karo"; "retry" for "retry" / "dobara try karo"; else "". ("phir se karo" is not retry: it repeats an order.)"""
     t = " ".join((t or "").lower().split())
     if not t: return ""
+    m = re.fullmatch(STOP_NTH, t)
+    if m: return ("stop", NTH[m.group("n") or m.group("m")])
+    if re.fullmatch(FIRST, t): return "first"
+    if re.fullmatch(RETRY, t): return "retry"
     if re.fullmatch(WHAT_NOW, t): return "what"
     if re.fullmatch(ALL_PAUSE, t): return "pause"
     if re.fullmatch(ALL_GO, t): return "go"

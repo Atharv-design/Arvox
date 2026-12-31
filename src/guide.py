@@ -71,6 +71,14 @@ def read_page(wait=2.0, fresh=False):
     program, end = screen.program_of(window), time.time() + wait
     slow = screen.slow_to_show(window)                                            # Electron, WebView2 and Flutter apps answer like a browser: only when asked
     if slow and program not in screen.BROWSERS: end += .8
+    try:                                                                          # Arvox's browser extension reads a web page better than Windows can
+        import browser
+        web = browser.web_page(window, program, screen.title(window))
+        if web is not None:
+            for t in web.rows: t.window = window
+            web.pointer = None
+            return web
+    except Exception: pass
     import changes
     changes.start(); title_now = screen.title(window)
     if not fresh:
@@ -102,7 +110,10 @@ def read_page(wait=2.0, fresh=False):
 def copied(page):
     """A copy of a reading, so that what one step changes in it never changes the kept one."""
     import copy
-    return Page(page.title, page.program, [copy.copy(t) for t in page.rows], page.pointer)
+    out = Page(page.title, page.program, [copy.copy(t) for t in page.rows], page.pointer)
+    for k in ("url", "web", "canvas", "dialog", "more", "closed_frames"):
+        if hasattr(page, k): setattr(out, k, getattr(page, k))
+    return out
 
 
 def as_text(page, most=9000, press_only=False):

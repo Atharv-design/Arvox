@@ -165,6 +165,16 @@ def care_wish(t, raw):
         return [("care", ("outreach", ""), 0)]                                   # the copied job link is used when there is one
     m = re.fullmatch(CIRCLE, words)
     if m: return [("care", ("circle", (m.group("q") or "").strip()), 0)]        # Circle to Ask, with the question when one was said
+    if re.fullmatch(r"(?:arvox )?(?:gmail|g mail|email|mail)(?: account)? (?:jodo|jod do|connect karo|connect|link karo|setup karo|set up karo)|connect (?:my )?gmail", words):
+        return [("care", ("gmail", ""), 0)]                                     # drafts into Gmail: the address and an app password, asked privately
+    if re.fullmatch(r"(?:arvox )?(?:gmail|g mail|email|mail) (?:hatao|disconnect karo|bhool jao|disconnect)|disconnect (?:my )?gmail", words):
+        return [("care", ("gmail_off", ""), 0)]
+    if re.fullmatch(r"(?:arvox )?(?:google )?(?:calendar|calender)(?: ka link)? (?:jodo|jod do|connect karo|connect|link karo|setup karo)|connect (?:my )?calendar", words):
+        return [("care", ("calendar_link", ""), 0)]
+    if re.fullmatch(r"(?:arvox (?:ka )?)?(?:chrome |edge |browser )?(?:extension|extention|exten?sion)(?: ko)? (?:jodo|jod do|lagao|laga do|install karo|install|setup karo|set up karo|connect karo|add karo)|(?:install|add|connect|set up) (?:the )?(?:arvox )?(?:browser |chrome |edge )?extension|(?:arvox )?(?:browser|chrome|edge) (?:extension )?(?:jodo|connect karo)", words):
+        return [("care", ("extension", ""), 0)]                                 # Arvox's own extension, loaded once from the install folder
+    if re.fullmatch(r"(?:arvox )?(?:extension|browser extension)(?: ka)? (?:status|chal raha hai\??|connected hai\??|juda hai\??)|is (?:the )?extension connected\??", words):
+        return [("care", ("extension_status", ""), 0)]
     m = re.fullmatch(r"(?:(?:agents?|agent ka|agents ka) ?)?(?P<p>chat|agents?|providers?|apps|jobs|data sources?|logs?|engine|briefing|research)(?: (?:page|wala page|section))? (?:kholo|khol do|dikhao|open|show|open karo)|(?:open|show) (?:the )?(?:agents? )?(?P<q>chat|agents?|providers?|apps|data sources?|logs?|engine)(?: page)?|agents? (?:kholo|khol do|open|dikhao|open karo)", words)
     if m:
         page = (m.group("p") or m.group("q") or "agents").replace("agent", "Agent")

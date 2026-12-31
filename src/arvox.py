@@ -1747,6 +1747,12 @@ class Arvox:
         self.job = None                                                     # something that Arvox does on its own, step by step
         import vault
         self.tasks = tasks.start(FOLDER, vault.seal, vault.unseal)          # every order is a task: the tray, "sab roko", and two lanes (tasks.py)
+        self.tasks.first_hook = lambda t: self.on_main(lambda: self.go_on_parked(t.id) if t.state == "parked" else (self.job and self.park_job(), self.end_job() if self.job else None))
+        self.plan, self.plan_task = None, None
+        try:                                                                  # Arvox's browser extension finds Arvox here (browser.py)
+            import browser
+            browser.bridge.start()
+        except Exception: log_error(sys.exc_info())
         self.tray, self.job_task, self.turn_token, self.last_esc, self.tray_due = Tray(self), None, (0, tasks.Token()), 0.0, False
         self.banner = Banner(); self.tasks.free = lambda: screen.person_free()          # work not just asked for waits until the person pauses
         self.tasks.on_change(lambda task: self.events.put(("tasks", None)))
@@ -2358,13 +2364,24 @@ class Arvox:
         threading.Thread(target=work, daemon=True).start()
 
     # -- work that Arvox does on its own
-    def begin_job(self, goal, said, recipe=None):
-        self.park_job(); self.end_job(); self.clear_stage(); mine = [None]
+    def begin_job(self, goal, said, recipe=None, plan=None, whole=False):
+        if plan is None and self.plan and not getattr(self, "plan_starting", False): self.end_plan("a new order came")          # a new order replaces a plan in progress
+        if plan is None and not recipe and not whole and not getattr(self, "plan_starting", False):
+            import planner
+            if planner.big(said):
+                self.plan_starting = True
+                try: self.begin_plan(goal, said)
+                finally: self.plan_starting = False
+                return
+        self.park_job() if plan is None else None; self.end_job(); self.clear_stage(); mine = [None]
 
         def tell(kind, words): self.events.put(("call", lambda: self.job is mine[0] and self.job_news(kind, words)))
         self.job = mine[0] = auto.Worker(goal, said, (self.router, providers(self.cfg)), tell)
+        self.job.plan = plan
         if recipe: self.job.follow(*recipe)                                    # a task the user showed: done the same way, every step checked
-        self.track_job(self.job); self.job.start()
+        self.track_job(self.job)
+        if plan is None and self.job_task is not None: self.job_task.retry_hook = lambda g=goal, s=said: self.on_main(lambda: self.begin_job(g, s))          # "retry" runs the same order again
+        self.job.start()
 
     def resume_job(self, data, task=None):
         """Goes on with a job that stopped part way, from where it stopped (resume.py)."""
@@ -2375,6 +2392,122 @@ class Arvox:
         self.job = mine[0] = resume.worker(data, (self.router, providers(self.cfg)), tell)
         self.show("label", "Going on: " + data["said"][:50], 1.6)
         self.track_job(self.job, task); self.job.start()
+
+    def setup_extension(self):
+        """Arvox's own browser extension: Chrome shows its extensions page and Explorer shows the folder; the person turns on Developer mode
+        and presses Load unpacked once. Nothing is installed without them, and nothing is downloaded."""
+        import browser, subprocess
+        folder = browser.extension_folder()
+        if not folder: self.show("error", "The extension folder is missing. Install Arvox again", 4); return
+        try: browser.register()
+        except Exception: log_error(sys.exc_info())
+        try:
+            QApplication.clipboard().setText(folder)
+            exe = next((p for p in (os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"), os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+                                    os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"), os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe")) if os.path.isfile(p)), "")
+            if exe: subprocess.Popen([exe, "chrome://extensions" if "chrome" in exe.lower() else "edge://extensions"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if os.name == "nt": os.startfile(folder)
+        except Exception: log_error(sys.exc_info())
+        self.talk.plain = True; self.talk.avoid = None
+        self.talk.answer("Add Arvox to Chrome (once)", "1. On the Extensions page that opened, turn on Developer mode (top right).\n2. Press Load unpacked.\n"
+                         f"3. Choose this folder (already copied, paste it in the box): {folder}\n4. Done. Arvox then reads web pages better and presses the right button.\n\n"
+                         "It only acts when you ask Arvox, never on bank, payment or password pages. Say 'extension status' to check.")
+
+    # -- big orders in milestones (planner.py)
+    def begin_plan(self, goal, said):
+        """A big order: one AI call splits it into milestones (or a saved plan of the same shape is reused), then they run one by one."""
+        import planner
+        self.end_plan(); self.show("label", "Planning the steps", 2)
+        token = tasks.Token()
+
+        def work():
+            try:
+                ms, how = planner.make(said, (self.router, providers(self.cfg)))
+                if token.cancelled: return
+                if len(ms) < 2: self.events.put(("call", lambda: not token.cancelled and self.begin_job(goal, said, whole=True))); return
+                self.events.put(("call", lambda: self.start_plan(said, ms, how)))
+            except Problem: self.events.put(("call", lambda: not token.cancelled and self.begin_job(goal, said, whole=True)))          # no plan: the order is done as one job, as before
+            except Exception: log_error(sys.exc_info()); self.events.put(("call", lambda: not token.cancelled and self.begin_job(goal, said, whole=True)))
+        self.plan_token = token
+        threading.Thread(target=work, daemon=True).start()
+
+    def start_plan(self, said, ms, how):
+        import planner
+        self.plan = planner.Run(said, ms, how)
+        self.plan_task = self.tasks.track(romanize(said)[:60], "plan", stop=lambda: self.on_main(lambda: self.end_plan("Stopped")))
+        for line in self.plan.lines(): self.plan_task.step(line)
+        self.plan_task.step(self.plan.lines()[0])
+        self.show("label", f"{len(ms)} steps" + (" (as last time)" if how == "saved" else ""), 2.2)
+        self.plan_step(self.plan.next())
+
+    def plan_step(self, goal):
+        if not goal or not self.plan: return
+        n = self.plan.at + 1
+        if self.plan_task: self.plan_task.step(f"Step {n}: {goal[:80]}")
+        self.begin_job(goal, goal, plan=self.plan)
+
+    def plan_result(self, kind, words):
+        """A milestone's job ended: the plan goes on, tries that step once more, or asks."""
+        run = self.plan
+        if not run: return
+        job = getattr(self, "past", None)
+        changed = bool(job is not None and getattr(job, "plan", None) is run and any(isinstance(x, str) and not x.endswith("[nothing changed]") and re.match(r"(pressed|typed|chose|switched|searched|dragged)", x) for x in getattr(job, "steps", [])))
+        act, what = run.finished({"gone": "stopped"}.get(kind, kind), words, changed)
+        if act in ("next", "again"): QTimer.singleShot(900, lambda: self.plan is run and self.plan_step(what)); return
+        task = self.plan_task
+        if act == "done":
+            try:
+                import planner
+                planner.Plans().keep(run.said, run.ms)
+            except Exception: log_error(sys.exc_info())
+            if task: self.tasks.finish(task, "done", f"{len(run.ms)} steps")
+            self.plan = self.plan_task = None
+            self.talk.plain = True; self.talk.avoid = None; self.talk.answer("All steps done", what); return
+        if task:
+            if run.can_retry(): task.retry_hook = lambda r=run: self.on_main(lambda: self.retry_plan(r))          # never for a send that may have gone already
+            self.tasks.finish(task, "failed" if act == "ask" else "stopped", what.split("\n")[0][:120])
+        self.plan_task = None
+        if act == "ask": self.talk.plain = True; self.talk.avoid = None; self.talk.answer("A step needs you", what + "\n\n" + run.report())
+
+    def retry_plan(self, run):
+        goal = run.retry()
+        if not goal: self.show("label", "Nothing to try again", 2); return
+        self.plan = run
+        self.plan_task = self.tasks.track(romanize(run.said)[:60], "plan", stop=lambda: self.on_main(lambda: self.end_plan("Stopped")))
+        self.show("label", f"Trying step {run.at + 1} again", 2); self.plan_step(goal)
+
+    def end_plan(self, note=""):
+        tok = getattr(self, "plan_token", None)
+        if tok: tok.cancel("stopped")
+        run, self.plan = self.plan, None
+        task, self.plan_task = self.plan_task, None
+        if run and self.job and getattr(self.job, "plan", None) is run: self.end_job(note or "Stopped")
+        if run:
+            cur = run.current()
+            if cur and cur["state"] == "running": cur["state"] = "stopped"
+            run.over = True
+            if task and note != "sab roko" and run.can_retry(): task.retry_hook = lambda r=run: self.on_main(lambda: self.retry_plan(r))          # "retry" goes on from the step it was on
+        if task: self.tasks.finish(task, "stopped", note or "ended")
+
+    def connect_service(self, act):
+        """Gmail drafts and the calendar link, asked in a private box (the password and the link are never shown or said aloud),
+        kept only in the Windows Credential Manager."""
+        import mail, calics
+        if act == "gmail_off": mail.forget_login(); self.show("label", "Gmail disconnected", 2); return
+        if act == "gmail":
+            webbrowser.open("https://myaccount.google.com/apppasswords")
+            address, ok = QInputDialog.getText(None, "Arvox: connect Gmail", "Your Gmail address:")
+            if not ok or not address.strip(): return
+            password, ok = QInputDialog.getText(None, "Arvox: connect Gmail", "App password (16 letters, from the page that just opened).\nArvox only saves drafts: it can never send mail.", QLineEdit.Password)
+            if not ok or not password.strip(): return
+            def work():
+                try: mail.save_login(address, password); self.events.put(("call", lambda: self.show("label", "Gmail connected: drafts only, never sends", 3)))
+                except Problem as p: self.events.put(("problem", str(p)))
+            threading.Thread(target=work, daemon=True).start(); return
+        url, ok = QInputDialog.getText(None, "Arvox: connect your calendar", "Your calendar's secret iCal address (Google Calendar, Settings, your calendar,\n\"Secret address in iCal format\"). It is kept private and only read.", QLineEdit.Password)
+        if not ok or not url.strip(): return
+        try: calics.save_address(url); self.show("label", "Calendar connected (read only)", 3)
+        except Problem as p: self.show("error", str(p), 4)
 
     def care(self, act, data):
         """The parts of health and accessibility that belong to the app itself."""
@@ -2392,6 +2525,13 @@ class Arvox:
             if w: w.show_tab("Chat"); w.tabs.paint("Chat"); w.agent_pages.send(str(data or "")) if data else None
         elif act == "circle":                                         # "screen pe poochho": Circle to Ask, with the question if one was said
             self.circle(str(data or ""))
+        elif act in ("gmail", "gmail_off", "calendar_link"): self.connect_service(act)
+        elif act == "extension": self.setup_extension()
+        elif act == "extension_status":
+            import browser
+            on = browser.bridge.connected
+            self.talk.answer("Browser extension", ("Connected" + (f" (version {browser.bridge.version})" if browser.bridge.version else "") + ". Arvox reads web pages through it in Chrome and Edge.") if on else
+                             "Not connected. Say 'extension jodo' to set it up, or open Chrome once if it is set up already.")
         elif act == "outreach":                                       # "is job ke liye email likho": Job Outreach, with the copied link
             self.open(); w = self.window
             if w: w.show_tab("Jobs"); w.tabs.paint("Jobs"); w.agent_pages.open_outreach()
@@ -2520,7 +2660,15 @@ class Arvox:
         if task and kind in ("pause", "ask", "form", "card") and task.state == "running": task.set("asking" if kind in ("ask", "form") else task.state)
         elif task and kind == "step" and task.state == "asking": task.set("running")
         if kind in ("done", "bad", "broke", "gone", "unsure"):
+            if task and self.job is not None and (kind == "unsure" or getattr(self.job, "once", None) or getattr(self.job, "public", 0)): task.retry_hook = None          # it pressed send, post or buy: "retry" could do it twice
             if task: self.tasks.finish(task, {"done": "done", "unsure": "unsure", "gone": "stopped"}.get(kind, "failed"), (words or "")[:120]); self.job_task = None
+            run = getattr(self.job, "plan", None) if self.job else None
+            if run is not None and run is self.plan:                                         # a milestone of a plan ended: the plan decides what comes next
+                self.past, self.job = self.job, None
+                self.plan_result({"bad": "failed", "broke": "failed"}.get(kind, kind), words)
+                if kind in ("done", "unsure", "bad") and not self.plan: QTimer.singleShot(1800, self.next_parked)
+                if kind == "bad": self.show("error", words, 3)
+                return
             if kind in ("done", "unsure", "bad"): QTimer.singleShot(1800, self.next_parked)          # a job that a newer order pushed aside goes on now
             if self.brain and self.job:
                 try: self.brain.memory.task("work", "", (words or "")[:120], {"done": "done", "unsure": "not confirmed"}.get(kind, "stopped"))
@@ -2538,9 +2686,12 @@ class Arvox:
 
     def end_job(self, note=""):
         job, self.job = self.job, None
+        working = bool(job and job.on)
         if job: job.stop()
         task, self.job_task = self.job_task, None
         if task: self.tasks.finish(task, "stopped", note or "ended")
+        run = getattr(job, "plan", None) if job else None
+        if working and run is not None and run is self.plan: self.plan_result("stopped", note or "Stopped")          # a milestone stopped by hand stops its plan
         if job and note: self.show("label", note, 1.4)
         if job and note == "Stopped" and len(job.trail.rows) >= 2:                       # Esc part way: what got done, so nothing is guessed
             self.talk.plain = True; self.talk.avoid = None; self.talk.answer("Stopped. What got done", job.report() + "\n\nSay 'jahan ruka tha wahan se karo' to go on.")
@@ -2577,13 +2728,12 @@ class Arvox:
 
     def go_on_parked(self, tid):
         """The tray's Go on: this job now, the one running (if any) waits."""
-        with self.tasks.lock: t = next((x for x in self.tasks.parked if x.id == tid), None)
-        if not t: return
         with self.tasks.lock:
-            if t in self.tasks.parked: self.tasks.parked.remove(t); self.tasks.parked.append(t)          # newest goes first
+            t = next((x for x in self.tasks.parked if x.id == tid), None)
+            if not t: return
+            self.tasks.parked.remove(t)                                  # taken out first: the job parked next must not take its place
         self.park_job(); self.end_job()
-        t = self.tasks.take_parked()
-        if t and t.data: self.resume_job(t.data, t)
+        if t.data: self.resume_job(t.data, t)
 
     def stop_task(self, tid):
         self.tasks.stop(tid, "you stopped it"); self.tray_tick(True)
@@ -2592,6 +2742,7 @@ class Arvox:
         """"sab roko", Ctrl + Alt + Esc, Esc twice, or Stop all: every task, job, workflow and waiting job stops, every question that waits
         for a yes is dropped, and an AI call that is in flight is given up."""
         n = self.tasks.stop_all("sab roko")
+        self.end_plan("sab roko")
         self.halt = self.turn; self.turn_token[1].cancel("sab roko")
         if self.job: self.end_job()
         if getattr(self, "flowing", None): self.flowing["stop"] = True
@@ -2613,7 +2764,19 @@ class Arvox:
             self.show("label", "Going on", 1.4)
         elif word == "what":
             self.talk.plain = True; self.talk.avoid = None
-            self.talk.answer("What is running", self.tasks.summary()); self.tray_tick(True)
+            self.talk.answer("What is running", self.tasks.summary() + ("\n\nSay 'dusra wala roko' to stop one by its number." if len(self.tasks.live()) > 1 else "")); self.tray_tick(True)
+        elif isinstance(word, tuple) and word[0] == "stop":
+            t, why = self.tasks.nth(word[1], getattr(self, "said_at", None))
+            if t is None: self.show("label", "That one already finished" if why == "gone" else "There is no task with that number. Say 'kya chal raha hai'", 3); return
+            name = t.title[:40]; t.stop("you stopped it")
+            if self.job_task is None and self.job and not any(x.kind == "job" and x.live for x in self.tasks.live()): self.end_job("Stopped")
+            self.show("label", f"Stopped: {name}", 2.2); self.tray_tick(True)
+        elif word == "first":
+            t = self.tasks.first()
+            self.show("label", f"First: {t.title[:40]}" if t else "Nothing is waiting", 2.2); self.tray_tick(True)
+        elif word == "retry":
+            t = self.tasks.retry()
+            self.show("label", f"Trying again: {t.title[:40]}" if t else "Nothing failed just now", 2.2); self.tray_tick(True)
 
     def went_background(self):
         """A command stepped off the screen: the person can speak again while it finishes."""

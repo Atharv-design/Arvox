@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Arvox",
+  "version": "0.43.0",
+  "description": "Lets the Arvox voice assistant on this PC read the page in front and press what you ask for. Nothing leaves the PC; it acts only when Arvox asks.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApthGxLgq4GuIrN8jaalbFO67ldjopD/u1lPtBAVkxwfuSrnzJLy/BV3X8KlHHPwkk9EA1m0i/G5rE/9ZQqPRs9AXECTGMT+hoW6Rv98bHBU+Lnc47HkFHnjfw2GpljqEoJ7tA1IifDiyYaPYeIuQK49vWTXFdSR+FXWxvMIN9Ocntn2Ht6IA/QzR5dn9rQVvGTasL1Isy1Ui56tJIFiPRCtBCe9jz9hTEYeaDOhmD9DURBk1ydvhs+JljKtG69r7j1/yW6xcCSH8McZlJIk6F2bvSEgeh1buO+reXt3sMy523Uv41Bj3C7he21MaBCMGRA1g03c+cTgAmBwBIczhiQIDAQAB",
+  "minimum_chrome_version": "110",
+  "permissions": ["nativeMessaging", "scripting", "tabs", "activeTab", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Arvox", "default_popup": "popup.html", "default_icon": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" } },
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}

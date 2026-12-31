@@ -922,6 +922,14 @@ class Worker:
         self.misses = max(0, self.misses - 1); self.steps.append(note); self.record(note); self.settle({"wait": 1.2, "open": 1.5, "site": 1.5, "scroll": .4}.get(do, .6), .8 if do == "wait" else .12); return "did"
 
     def act(self, do, thing, words, rows):
+        try: return self._act(do, thing, words, rows)
+        except Problem as p:
+            if p.kind == "ask" and thing is not None and getattr(thing, "web", None):          # the person sees on the page what the yes is for
+                import browser
+                browser.highlight(thing, 6000)
+            raise
+
+    def _act(self, do, thing, words, rows):
         again = lambda text: Problem(text, "again")
         if do in ("press", "switch", "right", "double", "type", "enter"):
             if not thing: raise again("that number is not in the list")
@@ -1746,6 +1754,11 @@ def perform(do, thing, words, check):
     """Finds the control again, because some time has passed, and then uses it. Raises "again" when it is no longer there."""
     window = screen.current(); again = lambda text: Problem(text, "again"); label = lambda t: (t.name or t.hint)[:100]
     if getattr(thing, "window", 0) and window and not same_app(thing.window, window): raise again("another window came to the front since the screen was read. Look again")
+    if getattr(thing, "web", None):                                                              # read by Arvox's browser extension: done inside the page, checked there again
+        import browser
+        if do == "drag" or do == "right": raise again("on a web page, use press or type")
+        if getattr(words, "web", None) is not None: raise again("on a web page, use press or type")
+        return browser.perform(do, thing, words, check)
     with look.Eyes() as eyes:
         def refind(x):
             full = x.kind in ("row", "calendar"); now = [t for w_ in look.surfaces(window) for t in eyes.things(w_, full) if t.kind == x.kind and label(t) == label(x) and not t.off]

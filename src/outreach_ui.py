@@ -540,6 +540,7 @@ class Envelope(QWidget):
 def badge(k, status):
     """The honest colour for an address: green when published or confirmed, amber when not confirmed or guessed, red when it bounced."""
     words = {"published": ("Published", k.GOOD, "#E3F4EA"), "confirmed": ("Confirmed", k.GOOD, "#E3F4EA"),
+             "listed": ("Listed, not checked", k.AMBER, "#FFF2DA"),
              "unconfirmed": ("Not confirmed", k.AMBER, "#FFF2DA"), "guess": ("Best guess", k.AMBER, "#FFF2DA"),
              "bounced": ("Bounced", k.RED, "#FBE4E1")}.get(status, ("Address needed", k.AMBER, "#FFF2DA"))
     return pill(words[0], words[1], words[2])
@@ -936,7 +937,8 @@ class OutreachWindow(QDialog):
         elif kind == "emails":
             self.candidates = ev["emails"]; self.reveal_email(ev["emails"])
             best = (ev["emails"] or [{}])[0]
-            self.speak({"published": "Published address mila! Ye pakka wala hai.", "confirmed": "Unke mail server ne ye inbox confirm kiya!",
+            self.speak({"published": "Unka apna hiring address mila!", "confirmed": "Ye inbox sach mein hai, check ho gaya!",
+                        "listed": "Unki site pe ek address mila, par purana ho sakta hai. Form bhi try karna.",
                         "unconfirmed": "Ek address mila, par confirm nahi. Dhyan se.", "guess": "Ye best guess hai, confirm nahi ho paaya."}
                        .get(best.get("status"), "Public email nahi mila, par aur raaste hain."), "happy" if best.get("status") in ("published", "confirmed") else "think")
         elif kind == "draft":
@@ -1146,7 +1148,7 @@ class OutreachWindow(QDialog):
                 if best.get("status") in ("published", "confirmed"):
                     QTimer.singleShot(1300, lambda e=best["email"]: self.alive("addr_text") and
                                       Doodle(self.addr_text, self.k.GOOD, self.addr_text.fontMetrics().horizontalAdvance(e) + 70))
-                word = {"published": "published", "confirmed": "confirmed", "unconfirmed": "not confirmed", "guess": "best guess"}.get(best.get("status"), "")
+                word = {"published": "published", "confirmed": "confirmed", "listed": "listed, not checked", "unconfirmed": "not confirmed", "guess": "best guess"}.get(best.get("status"), "")
                 self.tick(2, "done" if best.get("status") in ("published", "confirmed") else "unsure", word)
                 self.addr_note.setText(best.get("how", ""))
             else:
@@ -1201,7 +1203,8 @@ class OutreachWindow(QDialog):
             self.rlay.addWidget(strip); appear(strip)
         head = QHBoxLayout(); head.addWidget(k.label("Your email", 20, 800))
         best = next((c for c in getattr(self, "candidates", []) if c.get("email") == d.get("to")), {})
-        plain = {"published": "The company put this address out itself: safe to send.",
+        plain = {"published": "The company put this hiring address out itself.",
+                 "listed": "Found on their site, but such addresses are sometimes old. Check if it bounced, and use their form too.",
                  "confirmed": "Their mail server said this inbox exists (nothing was sent).",
                  "unconfirmed": "Real, but could not be checked. See where it came from.",
                  "guess": "Worked out from their address pattern: it may bounce."}

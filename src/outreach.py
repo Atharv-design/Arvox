@@ -374,6 +374,15 @@ def edge_path():
 RENDERING = threading.Semaphore(1)                 # one browser at a time: an 8 GB laptop stays responsive
 
 
+AUTHWALL = re.compile(r"welcome to your professional community|agree & join linkedin|sign in to view (?:more )?jobs?|join linkedin to see|linkedin login|sign up \| linkedin|you.ve been signed out", re.I)
+BUSY = {"at": 0.0}                                                      # when LinkedIn last said "too many": the next read waits a little
+
+
+def signin_page(title, text):
+    """LinkedIn's (or a site's) sign-in wall instead of the job: never read as the job."""
+    return bool(AUTHWALL.search(title or "") or AUTHWALL.search((text or "")[:1500]))
+
+
 def render(url, timeout=30, limit=6_000_000):
     """A public page as a browser shows it after its scripts run, for pages built by JavaScript. It uses the Edge already on the PC,
     in its own fresh, empty profile (none of the person's sign-ins or history), which is deleted afterwards. Raises Problem."""
@@ -708,17 +717,30 @@ class Run:
         self.emit("page", {"url": shown, "label": "The job post", "state": "reading", "step": 0})
         facts, body, final, why = {"kind": kind}, "", shown, ""
         headers = {"appid": "121", "systemid": "Naukri"} if kind == "naukri" else None          # what Naukri's own job page sends for its public data
-        try:
-            final, body = self.fetch(address, accept="application/json,text/html", headers=headers) if headers else self.fetch(address, accept="application/json,text/html")
-            facts.update(self.board_fields(kind, body, final))
-        except (Problem, ValueError, KeyError, TypeError, AttributeError) as e:
-            why = str(e) or "the page could not be read"
-            self.emit("page", {"url": shown, "label": "The job post", "state": "failed", "error": why, "step": 0})
+        limited = False
+        if kind == "linkedin" and time.time() - BUSY["at"] < 45:                   # LinkedIn said "too many" a moment ago: a short wait first
+            self.emit("check", {"what": "LinkedIn asked to slow down a moment ago", "state": "checking", "detail": "waiting a few seconds"})
+            self.stop.wait(min(12, 45 - (time.time() - BUSY["at"]))); self.check()
+        for attempt in range(3 if kind == "linkedin" else 1):
+            try:
+                final, body = self.fetch(address, accept="application/json,text/html", headers=headers) if headers else self.fetch(address, accept="application/json,text/html")
+                facts.update(self.board_fields(kind, body, final)); why = ""
+                break
+            except (Problem, ValueError, KeyError, TypeError, AttributeError) as e:
+                why = str(e) or "the page could not be read"
+                if kind == "linkedin" and "429" in why and attempt < 2:             # too many reads in a short time: wait and try again, slower each time
+                    limited = True; BUSY["at"] = time.time()
+                    self.emit("check", {"what": "LinkedIn is busy", "state": "unsure", "detail": f"trying again in {4 * (attempt + 1)} s"})
+                    self.stop.wait(4 * (attempt + 1)); self.check(); continue
+                if "429" in why: limited = True; BUSY["at"] = time.time()
+                self.emit("page", {"url": shown, "label": "The job post", "state": "failed", "error": why, "step": 0})
+                break
         if len(facts.get("text", "")) < 250 and self.url.startswith("http"):           # built by scripts, blocked or empty: open it as a browser would
             self.emit("check", {"what": "Opening the page as a browser would", "state": "checking"})
             try:
                 final, body = self.render(self.url)
                 seen = structured(body); title, text, links, emails = page_text(body, final)
+                if signin_page(title, text): raise Problem("it showed its sign-in page, not the job")          # never read the sign-in wall as the job
                 if kind == "linkedin": seen.update({k: v for k, v in linkedin_fields(body).items() if v})
                 facts.update({k: v for k, v in {"title": seen.get("title") or title, "company": seen.get("company", ""), "website": seen.get("website", ""),
                               "location": seen.get("location", ""), "text": seen.get("text") if len(seen.get("text", "")) > len(text) // 3 else text[:12000],
@@ -732,6 +754,8 @@ class Run:
             fb = self._fallback_job_text(shown, why)
             if fb: facts.update(fb)
         if len(facts.get("text", "")) < 60 and not facts.get("title"):
+            if limited: raise Problem("LinkedIn is limiting how many jobs can be read in a few minutes (it answered 429). Wait about a minute and press Try again, "
+                                      "keep the job open in your browser and click 'Read open tab', or paste the job's text.")
             raise Problem(f"Could not read the job post{': ' + why if why else ''}. "
                           "Keep the job open in your browser and click 'Read open tab', paste the job's text, or add its PDF or screenshot.")
         self.sources[shown] = facts.get("text", "")
@@ -1149,7 +1173,7 @@ class Run:
         return out
 
     # -------------------------------------------------- 4. their email
-    ORDER = {"published": 0, "confirmed": 1, "unconfirmed": 2, "guess": 3}
+    ORDER = {"published": 0, "confirmed": 1, "listed": 2, "unconfirmed": 3, "guess": 4}
     HIRING = r"(?:careers?|jobs?|hr|hiring|recruit\w*|talent|people|join(?:us)?|work(?:withus)?)@"
     SUPPORT = r"(?:support|help|care|customercare|customer\.?care|service|feedback|complaints?|grievances?)@"
     NOT_FOR_JOBS = r"(?:no-?reply|donotreply|privacy|legal|abuse|security|billing|accounts?|invoices?|press|media|dpo|grievance|compliance|webmaster|postmaster)@"
@@ -1163,9 +1187,15 @@ class Run:
         keys = name_keys(comp["name"]) + ([re.sub(r"[^a-z0-9]", "", (self.result.get("apply") or {}).get("slug", "").lower())] if (self.result.get("apply") or {}).get("slug") else [])
         found = []
 
+        dead, dead_domains = bounced()
+
         def add(e, conf, status, how, source="", person=""):
             e = e.lower().strip(" .")
             if "@" not in e or any(c["email"] == e for c in found): return
+            if e in dead: self.emit("check", {"what": e, "state": "failed", "detail": "it bounced before, so it is not offered"}); return
+            if e.split("@")[-1] in dead_domains and status != "confirmed":
+                conf, how = min(conf, 40), how + " (another address at this company bounced before)"
+                if status in ("published", "listed"): status = "listed"
             found.append({"email": e, "person": person, "confidence": conf, "status": status, "how": how, "source": source})
         own = lambda e: bool(domain) and e.split("@")[-1].endswith(domain)
         names = [p["name"] for p in people if p.get("name")]
@@ -1179,16 +1209,16 @@ class Run:
             if re.match(self.HIRING, e): add(e, 95, "published", f"their hiring inbox, published on {page}", url)
             elif person: add(e, 94, "published", f"{person}'s own address, published on {page}", url, person)
             elif re.match(self.NOT_FOR_JOBS, e): continue                  # privacy@, noreply@, legal@ ...: never for a job email
-            elif re.match(self.SUPPORT, e): add(e, 70, "published", f"their customer support inbox, published on {page}", url)
-            else: add(e, 82, "published", f"published on {page}", url)
+            elif re.match(self.SUPPORT, e): add(e, 70, "listed", f"their customer support inbox, listed on {page}; site addresses are sometimes old", url)
+            else: add(e, 82, "listed", f"listed on {page}; site addresses are sometimes old, so it is not sure to arrive", url)
         # 3. their Android app's developer contact, and 4. their GitHub organisation
         play = self.play_store(comp["name"], keys) if keys else {}
         if play.get("email"):
-            if own(play["email"]): add(play["email"], 70 if re.match(self.SUPPORT, play["email"]) else 88, "published", "their Android app's developer contact on the Play Store", play.get("url", ""))
+            if own(play["email"]): add(play["email"], 70 if re.match(self.SUPPORT, play["email"]) else 88, "listed", "their Android app's developer contact on the Play Store", play.get("url", ""))
             elif not domain: add(play["email"], 62, "unconfirmed", "their Android app's developer contact on the Play Store (not a company domain address)", play.get("url", ""))
         gh = self.github_org(comp["name"], keys, domain) if keys else {}
         if gh.get("email"):
-            if own(gh["email"]): add(gh["email"], 86, "published", "listed on their official GitHub", gh.get("url", ""))
+            if own(gh["email"]): add(gh["email"], 86, "listed", "listed on their official GitHub; it may be an old address", gh.get("url", ""))
             elif not domain: add(gh["email"], 60, "unconfirmed", "listed on their GitHub (not a company domain address)", gh.get("url", ""))
         # 5. with no website of theirs: addresses in the post at other domains, offered with a warning
         if not domain:
@@ -1234,6 +1264,7 @@ class Run:
                                     "how": "learned from an address the company publishes" if shape else "the most common shape; not confirmed"}
             self.emit("shape", self.result["shape"])
         found.sort(key=lambda c: (self.rank(c, names), -c["confidence"]))
+        if self.hunter_key and found: found = self.verify(found, names)            # the person's own Hunter key checks the best ones
         routes = self.routes(found, comp, people, job)
         if not found:
             found = [{"email": "", "person": people[0].get("name", "") if people else "", "confidence": 0, "status": "none", "source": "",
@@ -1241,7 +1272,7 @@ class Run:
         self.result["emails"], self.result["routes"] = found, routes
         self.emit("emails", {"emails": found}); self.emit("routes", {"routes": routes})
         best = found[0]
-        word = {"published": "published", "confirmed": "confirmed", "unconfirmed": "not confirmed", "guess": "best guess"}.get(best.get("status"), "")
+        word = {"published": "published", "confirmed": "confirmed", "listed": "listed, not checked", "unconfirmed": "not confirmed", "guess": "best guess"}.get(best.get("status"), "")
         self.step(3, "done", f"{best['email']} \u00b7 {word}" if best["email"] else (routes[0]["label"] if routes else "Draft ready (add their address)"))
         return best
 
@@ -1253,7 +1284,8 @@ class Run:
         if c["status"] == "published" and c["confidence"] >= 80: return 2
         if c["status"] == "confirmed": return 3
         if c["status"] == "published": return 4
-        return 5 + self.ORDER.get(c["status"], 4)
+        if c["status"] == "listed": return 5
+        return 6 + self.ORDER.get(c["status"], 4)
 
     def routes(self, found, comp, people, job):
         """All the real ways to reach them, best first: the addresses, their contact form, their own Apply page, and LinkedIn."""
@@ -1292,6 +1324,32 @@ class Run:
                 return [{"email": e, "person": "", "confidence": 75, "how": "the company's mail server confirmed this inbox"}]
             self.emit("check", {"what": e, "state": "failed" if said == "no" else "unsure", "detail": "no such inbox" if said == "no" else "not confirmed"})
         return []
+
+    def verify(self, found, names, most=2):
+        """Hunter's email verifier (the person's own key, free plan: 50 checks a month) on the best addresses that are not confirmed yet.
+        One that does not exist is dropped and the next one is checked; nothing is ever sent."""
+        out, used = [], 0
+        for c in found:
+            if used >= most or c["status"] == "confirmed" or not c["email"]: out.append(c); continue
+            used += 1; self.check(); self.emit("check", {"what": f"Hunter check: {c['email']}", "state": "checking"})
+            try:
+                _, body = self.fetch("https://api.hunter.io/v2/email-verifier?" + urllib.parse.urlencode({"email": c["email"], "api_key": self.hunter_key}), accept="application/json", timeout=25)
+                d = (json.loads(body) or {}).get("data") or {}
+            except (Problem, ValueError) as e:
+                self.emit("check", {"what": "Hunter check", "state": "failed", "detail": str(e)}); out.append(c); continue
+            st = d.get("status") or d.get("result") or ""
+            if st in ("invalid", "undeliverable"):
+                self.emit("check", {"what": c["email"], "state": "failed", "detail": "Hunter: this inbox does not exist, so it is not offered"}); continue
+            if st in ("valid", "deliverable"):
+                c = dict(c, status="confirmed", confidence=max(c["confidence"], 92), how=c["how"] + "; Hunter checked that this inbox exists")
+                self.emit("check", {"what": c["email"], "state": "done", "detail": "Hunter: the inbox exists"})
+            elif st == "accept_all":
+                c = dict(c, how=c["how"] + "; their server accepts every address, so even Hunter cannot be sure")
+                self.emit("check", {"what": c["email"], "state": "unsure", "detail": "Hunter: the server accepts every address"})
+            else: self.emit("check", {"what": c["email"], "state": "unsure", "detail": f"Hunter: {st or 'no answer'}"})
+            out.append(c)
+        out.sort(key=lambda c: (self.rank(c, names), -c["confidence"]))
+        return out
 
     def hunter(self, name, domain):
         """The person's own Hunter.io key (their free plan): Hunter's own finder and score."""
@@ -1387,6 +1445,12 @@ def bounce_search(to):
     Arvox reads nothing from their mailbox."""
     q = f'from:(mailer-daemon OR postmaster) "{to}" newer_than:14d'
     return "https://mail.google.com/mail/u/0/#search/" + urllib.parse.quote(q)
+
+
+def bounced():
+    """Addresses that bounced before (marked in History), and their domains: never offered again, and other guesses there trusted less."""
+    dead = {r.get("to", "").lower() for r in history() if r.get("status") == "bounced" and r.get("to")}
+    return dead, {e.split("@")[-1] for e in dead if "@" in e}
 
 
 def mark_bounced(at):

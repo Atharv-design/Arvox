@@ -123,7 +123,12 @@ Same key: hold **Ctrl + Space**, talk, let go. Text box in front? It writes. No 
 | *"Riya Sharma ki profile kholo"* | Opens a profile or company page |
 | *"Pehle 3 products compare karo"* | Compares price, rating and delivery |
 | *"No, the light one"*, *"wait"*, *"next step"* | Changes course while it works |
+| *"Region wise revenue ka pivot banao"* (in Excel), *"tests chalao"* | Makes it in Excel and checks it; runs your project's tests (asks once per folder) |
+| *"Riya ko mail likho ki main 5 baje aaunga"*, *"Riya ko WhatsApp pe bolo aa raha hoon"* | A Gmail draft (never sent); a WhatsApp message sent only on *"haan bhej do"* |
 | *"Sab roko"*, *"kya chal raha hai"*, *"sab pause karo"* | Stops, shows or pauses everything it is doing. Ctrl + Alt + Esc stops everything too |
+| *"Riya ko mail ka draft banao, aur VS Code me tests chalao"* | A big order is split into steps and done one by one; a failed step is tried again, then it asks |
+| *"Dusra wala roko"*, *"isko pehle karo"*, *"retry"* | Stops one task by its number, runs the waiting one first, tries the failed step again |
+| *"Extension jodo"* | Adds Arvox's own Chrome / Edge extension (once), so it reads web pages and presses the exact button |
 
 **Live mode:** turn it on in Commands, then keep talking, each thing is done at once. Say "bas" to stop.
 **Hey Arvox:** turn it on in Preferences and talk without the key.
@@ -219,6 +224,7 @@ Still stuck? [Open an issue](https://github.com/Atharv-design/Arvox/issues) or w
 - To press a button, Arvox reads the names of the buttons in front of you. This happens on your PC. If your words do not match a button, the names go to your AI provider, which picks one.
 - **Pictures of the screen:** when an app does not tell Windows the names of its buttons, Arvox takes a picture of that window and reads its words with Windows' own offline text reader, to find what to press. The picture stays on your PC and is deleted at once. Neither the picture nor the words read from it are sent to your AI provider or anywhere else. To see whether a step changed something, Arvox also compares small grey copies of the window, kept only in memory.
 - **Your screen:** when you ask about it, or ask for a guide, the text and button names of the window in front go to your AI provider. Card numbers and what is in password boxes are left out. No picture is sent. Do not ask about a window with text you want to keep private.
+- **Browser extension:** when you add it, Arvox reads the buttons and short texts of the page in front in Chrome or Edge, on your PC, and only when you ask. It never reads bank, payment or password pages, or what is in password, card or code boxes. As with other windows, the names of buttons go to your AI provider only when it has to pick one.
 - **Files:** Arvox looks up file names on your PC. It never reads or sends what is inside them. Only when you sort a folder *by subject*, the file names in it go to your AI provider.
 - A suggestion you send from **About** opens in your own email app, so you see it before it goes.
 

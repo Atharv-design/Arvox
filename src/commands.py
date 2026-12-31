@@ -264,6 +264,11 @@ def decide(router, order, raw, spot):
         except Exception: pass
     fw = fill_wish(raw)
     if fw: return [fw], "Filled"
+    try:
+        import skills
+        kind = skills.wanted(t, getattr(spot, "app", "")) if (spot.box != "box" or told) else ""
+        if kind: return [("skill", (raw, kind), 0)], "Working"                     # Excel, tests, a Gmail draft, WhatsApp, the calendar: a ready-made skill
+    except Exception: pass
     if not writing and getattr(spot, "app", "") not in ("", "File Explorer") and re.fullmatch(DELETE_SELECTED, t) and not (re.match(r"(?:ise|isko|usko|use|ye|yeh|is|this|that|wo|woh)\b(?! (?:selected|item))", t) and files.last.get("paths")):
         return [("uni", ("delete",), 0)], "Deleted"      # an item in any app, asked first; "isko" after Arvox used a file still means that file
     sv = save_wish(raw, getattr(spot, "app", ""))                         # "save karo naam report desktop pe": the name and the folder, ready before Ctrl + S
@@ -350,7 +355,7 @@ def spoken_number(t):
     return int(left[0]) if left[0].isdigit() and len(left[0]) < 4 else DIGITS.get(left[0], 0)
 
 
-YES, NO = r"(hey |arvox )*(haan|han|haa|ha|yes|yeah|yep|ok|okay|sure|confirm|ji|haan ji|kar do|karo|yes please|do it)( (kar|karo|kardo|kar do|do|bhai|please|press))*", r"(no|nahi|nahin|na|cancel|mat karo|rehne do|stop)"
+YES, NO = r"(hey |arvox )*(haan|han|haa|ha|yes|yeah|yep|ok|okay|sure|confirm|ji|haan ji|kar do|karo|yes please|do it)( (kar|karo|kardo|kar do|do|bhai|please|press|bhej|bhejo|bhej do|send|send karo|sort|sort karo|chalao|chala do|run))*", r"(no|nahi|nahin|na|cancel|mat karo|rehne do|stop)"
 tongue = {"is": "Hinglish"}             # the language of answers
 shown_last = {"what": "", "at": 0}      # what was pointed at, for "now enable it"
 waiting = {}                            # a press that waits for a yes: its steps, and until when
@@ -885,6 +890,18 @@ def run(ready, raw="", stopped=lambda: False, ai=(None, []), notes=None):
         elif do == "learn": learn_step(what, notes)
         elif do == "flow": flow_step(what, notes)
         elif do == "care": care_step(what, notes, ai)
+        elif do == "skill":
+            import skills
+            note = skills.handle(what[0], ai, stopped, getattr(screen, "app_now", lambda: "")() if WIN else "", screen.title(screen.front()) if WIN else "", what[1])
+            if notes is not None and note: notes.append(note)
+        elif do == "skill_yes":
+            import skills
+            note = skills.confirm(what)
+            if notes is not None and note: notes.append(note)
+        elif do == "skill_pick":
+            import skills
+            note = skills.picked(*what)
+            if notes is not None and note: notes.append(note)
         elif do == "save_entry":
             end = time.time() + 10
             while True:
@@ -1252,7 +1269,7 @@ def care_step(what, notes, ai=(None, [])):
         text = health.report(None, ai[0], ai[1], update.VERSION)
         path = health.save_report(text)
         raise guide.Show(card=f"Saved on this PC: {path}\n\nNothing private is in it (keys, e-mails, numbers and your name are taken out). Nothing was sent.", title="Diagnostic report")
-    if act in ("history", "forget_history", "contrast", "rate", "window", "ask_agent", "agents", "outreach", "circle"): raise guide.Show(care=(act, data))
+    if act in ("history", "forget_history", "contrast", "rate", "window", "ask_agent", "agents", "outreach", "circle", "gmail", "gmail_off", "calendar_link"): raise guide.Show(care=(act, data))
     raise Problem("Not a command", "bad")
 
 

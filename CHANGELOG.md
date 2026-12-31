@@ -1,5 +1,38 @@
 # What's new in Arvox
 
+## 0.43.0
+- New: Arvox's own Chrome and Edge extension
+- Reads the page and presses the exact button
+- Say "extension jodo" to add it, once
+- Never reads bank, payment or password pages
+- Shows a ring on the button before it asks yes
+- Big orders split into steps, one after another
+- A failed step is tried once more, then it asks
+- A send that may have gone is never redone
+- Same kind of order again? Starts at once
+- "Kya chal raha hai" numbers what is running
+- "Dusra wala roko" stops just that one
+- "Isko pehle karo" runs the waiting one now
+- "Retry" tries the failed step again
+- Fixed: Go on in the tray went on with the wrong job
+
+## 0.42.0
+- Job Outreach: site addresses now say "not checked"
+- Addresses that bounced are never offered again
+- Your Hunter key checks the best addresses first
+- LinkedIn busy? It waits and tries again
+- Never reads LinkedIn's sign-in page as the job
+- New: Excel pivot, sort, filter and chart by voice
+- Each Excel change is read back; sort asks first
+- "Tests chalao": runs your project's tests
+- VS Code commands by name, checked before Enter
+- "Riya ko mail likho": a draft in Gmail, never sent
+- Replies land in the same thread
+- "Riya ko WhatsApp pe bolo": sent on "haan bhej do"
+- "Kal ka calendar dikhao", from your iCal link
+- Two people with one name? It asks which one
+- Say "gmail jodo" or "calendar jodo" to connect
+
 ## 0.41.0
 - Tasks use keyboard shortcuts first: faster, surer
 - Shortcuts for browsers, VS Code, Excel, Word
