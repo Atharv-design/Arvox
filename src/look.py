@@ -325,6 +325,33 @@ def click(thing, eyes=None, button="left"):
             except Exception: pass
 
 
+def hover(thing, eyes=None, rest=.7):
+    """Moves the pointer onto the control and waits, for a menu or a tip that opens on hover. The spot is checked like a click."""
+    got = aim(thing, eyes) if eyes else (thing.middle() + (thing,))
+    if got is None: raise Problem("Something is covering it", "bad")
+    x, y, _ = got
+    USER.SetCursorPos(x, y); hand["at"] = (x, y); time.sleep(rest)
+
+
+def drag(thing, onto, eyes=None, steps=12, check=lambda: None):
+    """Holds the left button on one control, moves to the other in small steps (so the app sees a drag), and lets go there.
+    Both spots are checked with Windows first, like a click."""
+    a = aim(thing, eyes) if eyes else (thing.middle() + (thing,))
+    b = aim(onto, eyes) if eyes else (onto.middle() + (onto,))
+    if a is None or b is None: raise Problem("Something is covering it", "bad")
+    (x0, y0, _), (x1, y1, _) = a, b
+    def mouse(flag):
+        one = (screen.Input * 1)(); one[0].type = 0; one[0].mouse = screen.Mouse(0, 0, 0, flag, 0, 0)
+        USER.SendInput(1, one, ctypes.sizeof(screen.Input))
+    check(); USER.SetCursorPos(x0, y0); hand["at"] = (x0, y0); time.sleep(.08); check(); mouse(2); time.sleep(.12)            # left button down
+    try:
+        for i in range(1, steps + 1):
+            check()                                                                        # Esc, "sab roko" or the person's hand stop it half way
+            at = (int(x0 + (x1 - x0) * i / steps), int(y0 + (y1 - y0) * i / steps)); USER.SetCursorPos(*at); hand["at"] = at; time.sleep(.025)
+        time.sleep(.15)
+    finally: mouse(4)                                                                      # always let go, even when it was stopped
+
+
 def tapping(button="left"):
     """Presses a mouse button where the pointer is."""
     flags = {"left": (2, 4), "right": (8, 16), "double": (2, 4, 2, 4)}[button]; all_ = (screen.Input * len(flags))()

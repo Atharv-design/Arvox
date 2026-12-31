@@ -300,7 +300,7 @@ class Task:
     def line(self):
         """One short line for the tray and for "kya chal raha hai"."""
         now = self.steps[-1]["label"] if self.steps and self.state not in FINISHED else ""
-        word = {"queued": "Waiting", "waiting": "Waiting for the screen", "running": "Working", "background": "Working in the background",
+        word = {"queued": "Waiting", "waiting": "Waiting until the screen is free", "running": "Working", "background": "Working in the background",
                 "paused": "Paused", "asking": "Needs your yes", "parked": "Waiting its turn", "done": "Done", "failed": "Did not work",
                 "stopped": "Stopped", "interrupted": "Cut short", "unsure": "Not confirmed"}.get(self.state, self.state)
         return f"{self.title} \u2014 {word}" + (f": {now}" if now else "") + (f" ({self.note})" if self.note and self.state in FINISHED and self.note != self.state else "")
@@ -324,7 +324,7 @@ class Lane:
             try:
                 while True:
                     task.token.check()
-                    if self.holder is None and self.line[0] is task and not self.engine.held.is_set() and (spoken or not self.engine.job_working()): break
+                    if self.holder is None and self.line[0] is task and not self.engine.held.is_set() and (spoken or (not self.engine.job_working() and self.engine.free())): break
                     with self.engine.lock:
                         moved = task.state == "queued"
                         if moved: task.state = "waiting"
@@ -371,6 +371,7 @@ class Engine:
         self.held = threading.Event()                             # set: everything paused ("sab pause karo")
         self.ids = self.store.next_id()
         self.turns = set()                                        # tokens of spoken turns still thinking, before they become tasks
+        self.free = lambda: True                                  # the app sets it: the person is not typing, moving the mouse or watching full screen
         self.stopped_at = 0.0                                     # the last "sab roko": anything older that is still waiting to be shown is dropped
 
     def watch(self, token):

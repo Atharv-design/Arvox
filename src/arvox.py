@@ -1677,6 +1677,27 @@ class Tray(QWidget):
     def paintEvent(self, e): Popup.paintEvent(self, e)
 
 
+class Banner(QWidget):
+    """A thin strip at the top of the screen while a job uses the mouse and keyboard, so the person knows why the pointer moves
+    and how to take over. It never takes the cursor and clicks go through it."""
+    def __init__(self):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint | Qt.WindowTransparentForInput)
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setWindowTitle("Arvox is working")
+        row = QHBoxLayout(self); row.setContentsMargins(18, 7, 18, 9)
+        self.text = label("", 12, 600, CARD); self.text.setTextFormat(Qt.PlainText); row.addWidget(self.text)
+        self.looked = 0.0
+
+    def say(self, words):
+        if self.text.text() != words: self.text.setText(words); self.adjustSize()
+        area = QApplication.primaryScreen().availableGeometry()
+        self.move(area.center().x() - self.width() // 2, area.top() + 6)
+        if not self.isVisible(): self.show()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setPen(Qt.NoPen); p.setBrush(QColor(INK)); p.setOpacity(.88)
+        p.drawRoundedRect(QRectF(self.rect()), self.height() / 2, self.height() / 2)
+
+
 def named_late(s):
     """Only the name was said and nothing came after it, or it was not the name at all."""
     return s.named and time.time() - s.began > 6
@@ -1727,6 +1748,7 @@ class Arvox:
         import vault
         self.tasks = tasks.start(FOLDER, vault.seal, vault.unseal)          # every order is a task: the tray, "sab roko", and two lanes (tasks.py)
         self.tray, self.job_task, self.turn_token, self.last_esc, self.tray_due = Tray(self), None, (0, tasks.Token()), 0.0, False
+        self.banner = Banner(); self.tasks.free = lambda: screen.person_free()          # work not just asked for waits until the person pauses
         self.tasks.on_change(lambda task: self.events.put(("tasks", None)))
         self.tasks.on_leave = lambda task: self.events.put(("call", self.went_background))
         files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
@@ -2547,8 +2569,8 @@ class Arvox:
     def next_parked(self, tries=0):
         """Goes on with the job that waited, when nothing else is happening."""
         if not self.tasks.parked or self.job: return
-        if self.state in ("held", "work", "live") or getattr(self, "flowing", None):
-            if tries < 40: QTimer.singleShot(1500, lambda: self.next_parked(tries + 1))
+        if self.state in ("held", "work", "live") or getattr(self, "flowing", None) or not screen.person_free():          # it waits while the person types, moves the mouse or watches full screen
+            if tries < 200: QTimer.singleShot(1500, lambda: self.next_parked(tries + 1))
             return
         t = self.tasks.take_parked()
         if t and t.data: self.resume_job(t.data, t)
@@ -2612,6 +2634,14 @@ class Arvox:
             what = dict(what); what["marks"] = []
             if not what.get("card"): return
         self.events.put((name, what))
+
+    def banner_tick(self):
+        """The strip shows while a job works on the screen, and goes when it waits, asks, or is done."""
+        job = self.job
+        try:
+            if job and job.on and not job.paused(): self.banner.say("Arvox is using the screen  \u00b7  move the mouse or press Esc to take over")
+            elif self.banner.isVisible(): self.banner.hide()
+        except Exception: log_error(sys.exc_info())
 
     def tray_tick(self, asked=False):
         try: self.tray.refresh(asked)
@@ -2972,6 +3002,7 @@ class Arvox:
                 elif name == "tasks": self.tray_due = True
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())
+        if time.time() - self.banner.looked > .25: self.banner.looked = time.time(); self.banner_tick()
         if self.tray_due: self.tray_due = False; self.tray_tick()
         elif self.tray.isVisible() and time.time() - self.tray.looked > 1: self.tray.looked = time.time(); self.tray.settle()
         now = time.time(); self.showing = self.talk.isVisible() or self.stage.isVisible() or self.typing.isVisible()        # then Esc clears the screen

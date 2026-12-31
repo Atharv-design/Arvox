@@ -71,6 +71,40 @@ def busy():
 BUSY_CURSORS = set()
 
 
+def idle_seconds():
+    """Seconds since the person last touched the keyboard or the mouse (Windows' own count). Off Windows: a large number."""
+    if not WIN: return 999.0
+    try:
+        class Last(ctypes.Structure): _fields_ = [("size", w.UINT), ("time", w.DWORD)]
+        info = Last(); info.size = ctypes.sizeof(Last)
+        if not USER.GetLastInputInfo(ctypes.byref(info)): return 999.0
+        return max(0.0, ((ctypes.windll.kernel32.GetTickCount() - info.time) & 0xFFFFFFFF) / 1000.0)
+    except Exception: return 999.0
+
+
+def fullscreen():
+    """True when the window in front covers its whole screen: a video, a slideshow, a game or a call. Arvox never takes the screen then."""
+    if not WIN: return False
+    try:
+        window = front()
+        if not window or class_of(window) in ("Progman", "WorkerW", "Shell_TrayWnd"): return False          # the desktop itself
+        box = w.RECT(); USER.GetWindowRect(window, ctypes.byref(box))
+        class Monitor(ctypes.Structure): _fields_ = [("size", w.DWORD), ("area", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
+        USER.MonitorFromWindow.restype = ctypes.c_void_p
+        mon = USER.MonitorFromWindow(window, 2); info = Monitor(); info.size = ctypes.sizeof(Monitor)
+        if not mon or not USER.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(info)): return False
+        a = info.area
+        covers = box.left <= a.left and box.top <= a.top and box.right >= a.right and box.bottom >= a.bottom
+        return covers and not USER.IsZoomed(window)              # a maximized app (with the taskbar set to hide) is not full screen; a video, a slideshow or F11 is
+    except Exception: return False
+
+
+def person_free(quiet=2.5):
+    """The person is not typing or moving the mouse right now, and nothing full screen is in front: work that was not just asked
+    for may take the screen."""
+    return idle_seconds() >= quiet and not fullscreen()
+
+
 def look_now():
     """A cheap picture of where the user is: the window in front and its title. When it stops changing, the screen has settled."""
     try:

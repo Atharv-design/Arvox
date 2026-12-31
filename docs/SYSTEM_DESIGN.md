@@ -417,6 +417,14 @@ A job keeps the list of programs it has worked in, and the AI sees it. "open" fi
 - Fair use of free keys: a token bucket per provider (60 a minute, bursts of 15). A busy key sends the call to the next provider; with one provider it waits up to 8 s.
 - `firewall()` is the one safety check every press of a job goes through (`auto.weigh`): password boxes and codes are never touched, pay and buy are never pressed, send, post and delete wait for a yes. The rules are the same as before; they now live in one place.
 
+## Keyboard first, hover and drag
+
+`keys.py` (0.41.0). Shortcut tables for browsers, VS Code, Excel, Word, PowerPoint, File Explorer, Notepad, Outlook, Slack, Teams, WhatsApp and Spotify, plus a few sites recognised by the last part of the tab's title (Gmail, YouTube, Google Docs). A job's AI sees only the names ("Shortcuts here: new tab, find on page, ...") and answers `{"do": "keys", "text": "new tab"}`; a name that is not in the table is refused, and keys are never taken from the AI's text. Each shortcut has a risk level like a button: one that sends (Outlook's Ctrl + Enter) asks for a yes bound to its table name; nothing pays; reload, close tab, delete and the address bar are left out. Before every key of a shortcut (ribbon keys like Alt, N, V are pressed one after another): the job's stop gate, the same program still in front, no password box with the focus, and no plain letter while the caret is in a text box.
+
+`hover` moves onto a control (checked like a click) and waits for its menu. `drag` holds the left button on one control and moves to another in small steps; the stop check runs at every step and the button is always released. Dropping on a bin or Delete, or on an upload box, a chat or another window, asks first. `perform` refuses when another program came to the front since the window was read. Long lists in the lines the AI reads (results, files, rows) stop after 30 in a row, with a note to scroll for the rest.
+
+Work that the person did not just ask for (a parked job going on, notes opening their file) waits until they have not typed or moved the mouse for 2.5 s and nothing full screen is in front (`screen.person_free`). A spoken order goes at once. While a job works, a click-through strip at the top says so and how to take over (move the mouse or press Esc).
+
 ## Keeping the memory safe
 
 `vault.py`. The memory folder is encrypted with Windows' own Encrypting File System (EFS) where the Windows edition has it (Pro, Education, Enterprise), and in every edition its access list is cut down to the user's account and Windows itself, so a copy taken to another account or PC cannot be read (`protected.json` records what was done). Learned tasks, the daily backup and the lock settings are sealed with DPAPI (`CryptProtectData`), which only this Windows account on this PC can open; old plain files still open and are sealed on the next save.

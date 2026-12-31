@@ -1,5 +1,18 @@
 # What's new in Arvox
 
+## 0.41.0
+- Tasks use keyboard shortcuts first: faster, surer
+- Shortcuts for browsers, VS Code, Excel, Word
+- Also Explorer, Notepad, Outlook, Teams, Slack
+- A shortcut that sends asks for your yes first
+- New: hover to open menus, drag to move things
+- Dropping on the bin or in a chat asks first
+- Long lists are cut to 30, the rest on scroll
+- Never clicks if another app came to the front
+- Waits while you type, move the mouse or watch
+- full screen, then goes on by itself
+- A strip at the top shows when Arvox works
+
 ## 0.40.0
 - New: Arvox can do more than one thing at a time
 - Ask a slow question, then speak the next order
