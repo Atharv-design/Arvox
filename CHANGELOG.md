@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.43.1
+- The extension is ready for Chrome Web Store and Edge
+- Without the Arvox app, its popup shows where to get it
+- Popup wording now matches what Arvox really sends
+
 ## 0.43.0
 - New: Arvox's own Chrome and Edge extension
 - Reads the page and presses the exact button

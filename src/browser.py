@@ -21,7 +21,12 @@ import uuid
 from ai import Problem
 
 NAME = "com.arvox.bridge"
-EXT_ID = "ddiohalciaheiieklpcigfpaegfolife"            # fixed by the "key" in extension/manifest.json
+EXT_ID = "ddiohalciaheiieklpcigfpaegfolife"            # fixed by the "key" in extension/manifest.json (loaded unpacked)
+STORE = {                                                 # the IDs the stores give the same extension; filled in after the first upload
+    "chrome": {"id": "", "url": "https://chromewebstore.google.com/detail/{id}"},
+    "edge": {"id": "", "url": "https://microsoftedge.microsoft.com/addons/detail/{id}"},
+}
+EXT_IDS = [EXT_ID] + [v["id"] for v in STORE.values() if v["id"]]
 HERE = os.path.dirname(os.path.abspath(__file__))
 KINDS = {"button": "button", "link": "link", "text box": "text box", "checkbox": "checkbox", "option": "option", "tab": "tab",
          "menu item": "menu item", "list": "list", "slider": "slider", "tree item": "tree item", "item": "item", "row": "row", "heading": "heading", "text": "text"}
@@ -172,7 +177,7 @@ def ready(window_title=""):
 
 # ---------------------------------------------------------------- registration with Chrome and Edge (per user, no admin)
 def host_manifest(path):
-    return {"name": NAME, "description": "Arvox voice assistant", "path": path, "type": "stdio", "allowed_origins": [f"chrome-extension://{EXT_ID}/"]}
+    return {"name": NAME, "description": "Arvox voice assistant", "path": path, "type": "stdio", "allowed_origins": [f"chrome-extension://{x}/" for x in EXT_IDS]}
 
 
 def register():
@@ -201,6 +206,12 @@ def register():
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as k: winreg.SetValueEx(k, "", 0, winreg.REG_SZ, path)
         except OSError: pass
     return path
+
+
+def store_page(browser="chrome"):
+    """The extension's page in the browser's own store, or "" while it is not listed yet."""
+    v = STORE.get(browser) or {}
+    return v["url"].format(id=v["id"]) if v.get("id") else ""
 
 
 def extension_folder():

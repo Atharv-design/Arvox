@@ -2397,10 +2397,17 @@ class Arvox:
         """Arvox's own browser extension: Chrome shows its extensions page and Explorer shows the folder; the person turns on Developer mode
         and presses Load unpacked once. Nothing is installed without them, and nothing is downloaded."""
         import browser, subprocess
-        folder = browser.extension_folder()
-        if not folder: self.show("error", "The extension folder is missing. Install Arvox again", 4); return
         try: browser.register()
         except Exception: log_error(sys.exc_info())
+        page = browser.store_page("chrome")
+        if page:                                                     # listed in the Chrome Web Store: one press on "Add to Chrome", no Developer mode
+            webbrowser.open(page)
+            self.talk.plain = True; self.talk.avoid = None
+            self.talk.answer("Add Arvox to Chrome (once)", "On the page that opened, press Add to Chrome, then Add extension.\n\n"
+                             "It only acts when you ask Arvox, never on bank, payment or password pages. Say 'extension status' to check.")
+            return
+        folder = browser.extension_folder()
+        if not folder: self.show("error", "The extension folder is missing. Install Arvox again", 4); return
         try:
             QApplication.clipboard().setText(folder)
             exe = next((p for p in (os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"), os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),

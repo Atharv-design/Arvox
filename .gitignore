@@ -12,3 +12,4 @@ private/
 *.pem
 *.key
 update-signing-key*
+build/out/
