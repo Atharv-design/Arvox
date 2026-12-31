@@ -128,7 +128,7 @@ Same key: hold **Ctrl + Space**, talk, let go. Text box in front? It writes. No 
 | *"Sab roko"*, *"kya chal raha hai"*, *"sab pause karo"* | Stops, shows or pauses everything it is doing. Ctrl + Alt + Esc stops everything too |
 | *"Riya ko mail ka draft banao, aur VS Code me tests chalao"* | A big order is split into steps and done one by one; a failed step is tried again, then it asks |
 | *"Dusra wala roko"*, *"isko pehle karo"*, *"retry"* | Stops one task by its number, runs the waiting one first, tries the failed step again |
-| *"Extension jodo"* | Adds Arvox's own Chrome / Edge extension (once), so it reads web pages and presses the exact button |
+| *"Extension jodo"* | Optional: adds Arvox's own Chrome / Edge extension. Web pages work without it too, through Chrome's and Edge's own page details |
 
 **Live mode:** turn it on in Commands, then keep talking, each thing is done at once. Say "bas" to stop.
 **Hey Arvox:** turn it on in Preferences and talk without the key.

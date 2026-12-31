@@ -1,5 +1,13 @@
 # What's new in Arvox
 
+## 0.44.0
+- Web pages now work without the extension
+- Arvox reads Chrome's and Edge's own page details
+- Bank, payment, password pages: never read, here too
+- Refuses to press if the page moved to another address
+- Presses web buttons without the mouse when it is sure
+- Two same buttons moved? It looks again, never guesses
+
 ## 0.43.1
 - The extension is ready for Chrome Web Store and Edge
 - Without the Arvox app, its popup shows where to get it

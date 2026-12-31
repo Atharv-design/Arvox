@@ -176,7 +176,11 @@ class InterviewWindow(QWidget):
             self.private_on = True
             self._set_btn_state(self.priv_btn, "Hidden", "ok")
 
-        self.set_status("Ready  ·  Click Listen or type a question", True)
+        rlen = len((self.ctx.get("resume") or "").strip())
+        if rlen:
+            self.set_status(f"Ready  ·  Resume active ({rlen:,} chars)", True)
+        else:
+            self.set_status("Ready  ·  No resume loaded (generic answers)", None)
 
     def _set_btn_state(self, btn, text, obj=""):
         btn.setText(text)

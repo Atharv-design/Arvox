@@ -83,7 +83,9 @@ def read_page(wait=2.0, fresh=False):
     changes.start(); title_now = screen.title(window)
     if not fresh:
         old = changes.cache.get(window, title_now, program)
-        if old is not None: return copied(old)
+        if old is not None:
+            import webuia
+            return webuia.check(copied(old), program)                          # a bank page is refused even from the kept reading
     mark = changes.seen(window)                                                   # counted before reading: a change while reading means a fresh read next time
     before = -1
     with look.Eyes() as eyes:
@@ -102,6 +104,9 @@ def read_page(wait=2.0, fresh=False):
     if not rows: raise Problem(look.BLIND.replace("buttons", "text and buttons"), "bad")
     look.last.update(tap=0, seen=len(things), hunt=wait - max(0, end - time.time()))
     page = Page(screen.title(window), program, rows, under)
+    page.docs = [u for t in things for u in [getattr(t, "url_doc", "")] if u]           # every web document's own address, frames included
+    import webuia
+    webuia.check(page, program)
     changes.cache.checked(window, program, rows)
     changes.cache.put(window, page.title, page, mark)
     return copied(page)
@@ -111,7 +116,7 @@ def copied(page):
     """A copy of a reading, so that what one step changes in it never changes the kept one."""
     import copy
     out = Page(page.title, page.program, [copy.copy(t) for t in page.rows], page.pointer)
-    for k in ("url", "web", "canvas", "dialog", "more", "closed_frames"):
+    for k in ("url", "web", "canvas", "dialog", "more", "closed_frames", "docs"):
         if hasattr(page, k): setattr(out, k, getattr(page, k))
     return out
 

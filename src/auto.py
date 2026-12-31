@@ -1759,12 +1759,21 @@ def perform(do, thing, words, check):
         if do == "drag" or do == "right": raise again("on a web page, use press or type")
         if getattr(words, "web", None) is not None: raise again("on a web page, use press or type")
         return browser.perform(do, thing, words, check)
+    program = screen.program_of(window) if window else ""
+    web = program in screen.BROWSERS
     with look.Eyes() as eyes:
         def refind(x):
-            full = x.kind in ("row", "calendar"); now = [t for w_ in look.surfaces(window) for t in eyes.things(w_, full) if t.kind == x.kind and label(t) == label(x) and not t.off]
+            import webuia
+            full = x.kind in ("row", "calendar") or web                                               # a browser: the address bar is read too
+            seen = [t for w_ in look.surfaces(window) for t in eyes.things(w_, full)]
+            if web:
+                if any(webuia.denied(a) for a in webuia.addresses(seen)): raise Problem(webuia.REFUSED, "bad")          # the page or a frame of it, as it is now
+                if not webuia.same_page(x, seen): raise again("the page's address changed since it was read, or cannot be confirmed. Look again")
+            now = [t for t in seen if t.kind == x.kind and label(t) == label(x) and not t.off]
+            if web: return webuia.pick(x, now)                                                        # clearly the same one, or none
             return min(now, key=lambda t: abs(t.box[0] - x.box[0]) + abs(t.box[1] - x.box[1]), default=None)
         t = refind(thing)
-        if not t: raise again("it was no longer there")
+        if not t: raise again("it was no longer there, or two like it are on the page now. Look again")
         if t.secret: raise Problem("I never touch passwords, codes or card details", "bad")
         frame = look.w.RECT(); look.USER.GetWindowRect(window, ctypes.byref(frame))
         if clean(t.name) in ("close", "minimize", "minimise", "maximize", "maximise", "restore", "restore down") and t.box[1] - frame.top < 45 and frame.right - t.box[2] < 160: raise again("that closes or moves the window itself")
@@ -1796,6 +1805,9 @@ def perform(do, thing, words, check):
         if do == "press" and t.kind == "option":                                                   # a choice in a list or a quiz is selected the way Windows does it, not by aiming the mouse
             way = eyes.get(t.press, 16, ctypes.c_int(10010))
             if way and not eyes.call(way, 3): time.sleep(.2); return
+        if do == "press" and web:                                                                  # a web button: its own Invoke, no mouse, once nothing covers it
+            import webuia
+            if webuia.press(eyes, t, program): time.sleep(.15); return
         try: look.click(t, eyes, {"right": "right", "double": "double"}.get(do, "left"))
         except Problem: raise again("something covers it")
         if do not in ("type", "enter"): return

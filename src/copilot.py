@@ -302,7 +302,8 @@ def load_context():
         if isinstance(data, dict):
             for k in DEFAULT_CTX:
                 if k in data and data[k] is not None:
-                    out[k] = str(data[k])[:14000]
+                    cap = 20000 if k == "resume" else 14000
+                    out[k] = str(data[k])[:cap]
     except (OSError, ValueError):
         pass
     if out["interview_type"] not in INTERVIEW_TYPES:
@@ -314,7 +315,7 @@ def load_context():
 
 def save_context(ctx):
     os.makedirs(DATA_DIR, exist_ok=True)
-    clean = {k: str(ctx.get(k, DEFAULT_CTX[k]))[:14000] for k in DEFAULT_CTX}
+    clean = {k: str(ctx.get(k, DEFAULT_CTX[k]))[:(20000 if k == "resume" else 14000)] for k in DEFAULT_CTX}
     with open(CTX_FILE, "w", encoding="utf-8") as f:
         json.dump(clean, f, ensure_ascii=False, indent=2)
 
@@ -556,8 +557,18 @@ def _decompress_pdf_stream(raw_bytes):
             return raw
 
 
-def extract_pdf_text(path, most=14000):
-    """Extract readable text from PDFs (per-font ToUnicode CMap, FlateDecode & TJ spacing) using stdlib only."""
+def extract_pdf_text(path, most=20000):
+    """Extract clean readable text from PDFs: tries bundled pypdf first, falls back to stdlib CMap parser."""
+    try:
+        import pypdf
+        reader = pypdf.PdfReader(path)
+        joined = "\n\n".join((pg.extract_text() or "") for pg in reader.pages)
+        cleaned = _clean_pdf_text(joined)
+        if len(cleaned) >= 20:
+            return cleaned[:most]
+    except Exception:
+        pass
+
     with open(path, "rb") as f:
         data = f.read()
 
@@ -639,6 +650,69 @@ def set_private_window(hwnd, on):
         return False
 
 
+_STOP_WORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "your", "have", "about",
+    "what", "when", "where", "which", "how", "why", "are", "was", "were", "can",
+    "could", "would", "should", "tell", "explain", "describe", "give", "you", "did",
+    "does", "into", "using", "used", "have", "has", "been", "being", "their", "them",
+}
+_RESUME_TOPIC_WORDS = (
+    "project", "projects", "certification", "certifications", "certificate", "certificates",
+    "skill", "skills", "experience", "internship", "intern", "education", "degree",
+    "tech", "stack", "achievement", "achievements", "award", "awards", "role", "worked",
+)
+
+
+def select_resume_context(resume, question="", budget=10000):
+    """Return full resume if within budget; otherwise keep top summary/skills + highest-matching
+    sections (projects, certifications, skills, experience & question keywords) in original order."""
+    text = (resume or "").strip()
+    if len(text) <= budget:
+        return text
+
+    # Keep top header/summary/skills block (~2,400 chars)
+    head_limit = min(2400, budget // 3)
+    head = text[:head_limit]
+    rest = text[head_limit:]
+
+    # Split remaining text into chunks (prefer blank lines / section breaks, else line windows)
+    raw_chunks = [c.strip() for c in re.split(r"\n{2,}", rest) if c.strip()]
+    if len(raw_chunks) < 4:
+        lines = [ln for ln in rest.split("\n") if ln.strip()]
+        raw_chunks = ["\n".join(lines[i:i + 8]) for i in range(0, len(lines), 8)]
+
+    q_words = {
+        w for w in re.findall(r"[a-z0-9]{3,}", (question or "").lower())
+        if w not in _STOP_WORDS
+    }
+    scored = []
+    for idx, ch in enumerate(raw_chunks):
+        low = ch.lower()
+        score = 0
+        for w in q_words:
+            if w in low:
+                score += 6
+        for tw in _RESUME_TOPIC_WORDS:
+            if tw in low:
+                score += 1
+        scored.append((score, idx, ch))
+
+    # Pick highest-scoring chunks within remaining budget
+    picked = []
+    used = len(head) + 2
+    for score, idx, ch in sorted(scored, key=lambda x: (-x[0], x[1])):
+        cost = len(ch) + 2
+        if used + cost <= budget:
+            picked.append((idx, ch))
+            used += cost
+        elif not picked:
+            picked.append((idx, ch[:max(200, budget - used)]))
+            break
+
+    picked.sort(key=lambda x: x[0])
+    return (head + "\n\n" + "\n\n".join(ch for _, ch in picked)).strip()[:budget]
+
+
 def build_messages(mode, question, ctx=None, screen_text="", history=None, image_b64=""):
     ctx = ctx or DEFAULT_CTX
     lang = ctx.get("language", "English")
@@ -648,6 +722,8 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
         else "Reply in clear, natural English."
     )
     extra = (ctx.get("extra") or "").strip()
+    resume_raw = (ctx.get("resume") or "").strip()
+    q_raw = (question or "").strip()
     length = ctx.get("length") if ctx.get("length") in LENGTH_SPECS else "Medium"
     len_rule, _ = LENGTH_SPECS[length]
     parts = []
@@ -666,8 +742,17 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
     role, company = (ctx.get("role") or "").strip(), (ctx.get("company") or "").strip()
     if role or company:
         parts.append(f"TARGET ROLE: {role}" + (f" at {company}" if company else ""))
-    if (ctx.get("resume") or "").strip():
-        parts.append("RESUME:\n" + guide.private(ctx["resume"].strip())[:3500])
+    if resume_raw:
+        resume_sel = select_resume_context(resume_raw, q_raw, budget=10000)
+        parts.append(
+            "RESUME GROUNDING (use whenever the question touches my background, projects, certifications, "
+            "skills, internships, experience, or education):\n"
+            "Keep the exact normal answer style. Whenever asked about ANY project, certification, skill, "
+            "internship, or experience mentioned in my resume, cite its EXACT name, tech stack, issuer/company, "
+            "and real details directly from the CANDIDATE RESUME below. Never invent projects, certificates, "
+            "employers, or metrics not written in the resume."
+        )
+        parts.append("CANDIDATE RESUME:\n" + guide.private(resume_sel))
     if (ctx.get("notes") or "").strip():
         parts.append("JOB / NOTES:\n" + guide.private(ctx["notes"].strip())[:1800])
     if screen_text and screen_text.strip():
@@ -678,9 +763,14 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
     for m in (history or [])[-4:]:
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
             msgs.append({"role": m["role"], "content": str(m["content"])[:800]})
-    q_text = guide.private((question or "").strip())[:2500]
+    q_text = guide.private(q_raw)[:2500]
+    tags = []
     if extra:
-        q_text = f"{q_text}\n[Must follow: {guide.private(extra)[:220]}]"
+        tags.append(f"Must follow: {guide.private(extra)[:220]}")
+    if resume_raw:
+        tags.append("For projects/certifications/skills/experience, use exact details from my resume.")
+    if tags:
+        q_text = f"{q_text}\n[" + " | ".join(tags) + "]"
     if image_b64:
         msgs.append({
             "role": "user",

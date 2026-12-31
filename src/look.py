@@ -143,6 +143,8 @@ class Eyes:
             name, help_ = " ".join(self.text(item, 55).split())[:400 if full else 120], " ".join(self.text(item, 63).split())[:80]
             hint = "" if clean(name) or clean(help_) else SIGNS.get(name[:1], "") or plain_id(self.text(item, 61) + " " + self.text(item, 62))        # its name in the program, like "settings-button"
             t = Thing(name or help_, kinds.get(self.number(item, 53), "button"), b, help_, bool(self.number(item, 67)), item, window, hint); out.append(t)
+            t.aid = self.text(item, 61)[:120]                                                   # the program's own id for it (a web page's element id, when it gives one)
+            if full and t.kind == "document": t.url_doc = str(self.value(item, 30045) or "")[:500]          # a web document says its own address: the page and each frame
             if full:
                 t.off = off
                 if t.kind in ("text box", "list") and not t.secret: t.value = " ".join(str(self.value(item, 30045) or "").split())[:300]
