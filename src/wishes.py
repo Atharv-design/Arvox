@@ -30,6 +30,9 @@ teaching = {"on": False}                # a lesson is running, so "next" and "st
 
 
 
+CIRCLE = (r"(?:circle (?:to|and) ask|circle (?:karke|kar ke|kr ke|krke) (?:poochho|pucho|puchho|poocho|batao)|"
+          r"screen (?:pe|par|pr) (?:se )?(?:poochho|pucho|puchho|poocho)|screen (?:ke|ka) (?:baare|bare) (?:me|mein|mai) (?:poochho|pucho|puchho|batao)|"
+          r"ask about (?:the |my |this )?screen|open circle to ask)(?:[,:]? (?!(?:mat|nahi|nhi|na|mt|don't|dont|not)\b)(?P<q>(?:\S+ ?){1,15}))?")
 OUTREACH = (r"(?:(?:is|iss|ye|yeh|this) )?(?:job|naukri|role)(?: ke liye| ka| for)? (?:(?:hiring manager|recruiter|hr) (?:ko )?)?(?:cold )?(?:email|mail) "
             r"(?:likho|likh do|bana do|banao|write|draft karo|draft)"
             r"|(?:write|draft) (?:a |an )?(?:cold )?(?:email|mail) (?:for|to the hiring manager for) (?:this|the) (?:job|role)"
@@ -160,6 +163,8 @@ def care_wish(t, raw):
         return [("care", ("ask_agent", m.group("q").strip()), 0)]
     if re.fullmatch(OUTREACH, words):
         return [("care", ("outreach", ""), 0)]                                   # the copied job link is used when there is one
+    m = re.fullmatch(CIRCLE, words)
+    if m: return [("care", ("circle", (m.group("q") or "").strip()), 0)]        # Circle to Ask, with the question when one was said
     m = re.fullmatch(r"(?:(?:agents?|agent ka|agents ka) ?)?(?P<p>chat|agents?|providers?|apps|jobs|data sources?|logs?|engine|briefing|research)(?: (?:page|wala page|section))? (?:kholo|khol do|dikhao|open|show|open karo)|(?:open|show) (?:the )?(?:agents? )?(?P<q>chat|agents?|providers?|apps|data sources?|logs?|engine)(?: page)?|agents? (?:kholo|khol do|open|dikhao|open karo)", words)
     if m:
         page = (m.group("p") or m.group("q") or "agents").replace("agent", "Agent")
@@ -350,6 +355,8 @@ def by_hand(t, raw, writing=False):
     c = apps.job_wish(t)                                                          # a job search, even with the cursor in a box: it names a portal and says find
     if c: return c
     if re.fullmatch(OUTREACH, t): return [("care", ("outreach", ""), 0)]            # "is job ke liye email likho", even in a box
+    m = re.fullmatch(CIRCLE, t)
+    if m: return [("care", ("circle", (m.group("q") or "").strip()), 0)]          # "screen pe poochho", even in a box
     if not writing:
         c = learn_wish(t, raw) or index_wish(t, raw)
         if c: return c

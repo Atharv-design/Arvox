@@ -62,6 +62,7 @@ class Shortcut:
         self.set(text); self.send = send
         self.active, self.eaten, self.capture, self.busy = False, set(), False, lambda: False
         self.touched = lambda: None                              # a real key was pressed, and not for Arvox
+        self.extra = {}                                          # (ctrl, shift, alt, key code): event name, for keys that only open something
         options = {"win32_event_filter": self._windows} if WIN else {}
         self.listener = keyboard.Listener(**options)
 
@@ -94,6 +95,9 @@ class Shortcut:
             self.eaten.add(vk); self.active = False; self.send("cancel", None); return True
         if vk == ESC and self.busy():
             self.eaten.add(vk); self.send("stop", None); return True
+        hit = self.extra.get((bool(ctrl), bool(shift), bool(alt), vk))
+        if hit and not win:
+            self.eaten.add(vk); self.send(hit, None); return True
         if (ctrl, shift, vk) == self.combo and not alt and not win:
             self.eaten.add(vk); self.active = True; self.send("down", None); return True
         self.touched(); return False

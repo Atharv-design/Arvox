@@ -1,5 +1,15 @@
 # What's new in Arvox
 
+## 0.39.0
+- New: Circle to Ask. Press Ctrl + Alt + Space
+- Draw around anything on screen, then ask about it
+- Type or speak, in English or Hinglish
+- Quick asks: explain, is this real?, fix this error
+- Also summarize, translate, what should I reply
+- Is this real? ends with a coloured verdict
+- Say “screen pe poochho” to open it by voice
+- Only the part you circle is sent, when you ask
+
 ## 0.38.23
 - Job Outreach never takes an unrelated website
 - Their website from their own LinkedIn page first

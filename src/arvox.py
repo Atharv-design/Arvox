@@ -59,13 +59,15 @@ FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.l
 CONFIG = os.path.join(FOLDER, "settings.json")
 CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE5D8"
 LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
+CIRCLE_KEY = (True, False, True, 0x20)                    # Ctrl + Alt + Space opens Circle to Ask
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
             "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True, "engine_keep": False, "apps_signed": [], "agent_provider": "", "agent_models": {}, "talk_back": False, "call_me": "", "talk_manner": "Friendly", "talk_own": ""}
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
-SAY = [("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
+SAY = [("Ctrl + Alt + Space, or \u201cScreen pe poochho\u201d", "Circle anything on screen and ask"),
+       ("\u201cOpen Notepad and write hello\u201d", "Opens any app"),
        ("\u201cPlay Kesariya\u201d", "Or \u201cSearch Mumbai weather\u201d"),
        ("\u201cClose WhatsApp\u201d", "Also minimize, maximize"), ("\u201cNew tab\u201d", "Also scroll, back, refresh"),
        ("\u201cSkip ad\u201d", "Also pause, mute, volume"), ("\u201cDelete last word\u201d", "Also line, all, undo"),
@@ -1653,8 +1655,9 @@ class Arvox:
         self.job = None                                                     # something that Arvox does on its own, step by step
         files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
+        self.keys.extra = {CIRCLE_KEY: "circle"}                             # Circle to Ask: Ctrl + Alt + Space
         self.keys.touched = lambda: self.job and self.job.touched()
-        self.keys.busy = lambda: self.showing or bool(self.job) or bool(self.live) or self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
+        self.keys.busy = lambda: bool(getattr(self, "circling", None)) or self.showing or bool(self.job) or bool(self.live) or self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
         order = providers(self.cfg)
         if order: threading.Thread(target=self.router.refresh_old, args=(order,), daemon=True).start()
@@ -1913,6 +1916,32 @@ class Arvox:
         if self.new and not self.updating: m.addAction(f"Update to Arvox {self.new['version']}", self.start_update)
         m.addAction("Settings", self.open); m.addAction("Quit Arvox", self.quit)
         m.exec(where)
+
+    def circle(self, question=""):
+        """Circle to Ask: the person draws around something on the screen and asks about it (circle.py).
+        Only the circled part is sent, to their own AI provider, and only when they ask."""
+        if getattr(self, "circling", None): return
+        if not providers(self.cfg): self.show("error", "Add your AI key first", 2.5); self.open(); return
+        import ai, circle
+
+        def ask(task, messages, limit):
+            def work(provider, url, key, model, how, left):
+                return ai.chat(url, key, model, messages, min(left, 40), provider)
+            answer, provider, _ = self.router.run(task, providers(self.cfg), work, limit, patience=8, count=False)
+            return answer, provider
+
+        def hear(pcm):
+            return self.router.transcribe(providers(self.cfg), pcm, LANGS[self.cfg["language"]], self.cfg["language"] == "Hinglish", "")[0]
+
+        def hide():
+            self.pill.hide()
+            if self.talk.isVisible(): self.talk.hide()
+
+        def back(): self.pill.show()
+
+        def ended(): self.circling = None
+        self.circling = circle.start(KIT, ask, hear, question, hide, back)
+        self.circling.finished.connect(ended)
 
     def on_key(self, name, value):
         """Called from the keyboard hook, so it only queues."""
@@ -2261,6 +2290,8 @@ class Arvox:
         elif act == "ask_agent":                                      # "Agent, ..." goes to the agents' chat
             self.open(); w = self.window
             if w: w.show_tab("Chat"); w.tabs.paint("Chat"); w.agent_pages.send(str(data or "")) if data else None
+        elif act == "circle":                                         # "screen pe poochho": Circle to Ask, with the question if one was said
+            self.circle(str(data or ""))
         elif act == "outreach":                                       # "is job ke liye email likho": Job Outreach, with the copied link
             self.open(); w = self.window
             if w: w.show_tab("Jobs"); w.tabs.paint("Jobs"); w.agent_pages.open_outreach()
@@ -2722,6 +2753,7 @@ class Arvox:
                 elif name == "cancel" and self.job and self.state == "held" and self.hands: self.up(None, keep=False); self.heard_nothing()
                 elif name == "cancel": self.stop_live(True) if self.live else self.up(None, keep=False)
                 elif name == "show": self.display(value)
+                elif name == "stop" and getattr(self, "circling", None): self.circling.cancel()           # Esc closes Circle to Ask, even without focus
                 elif name == "stop" and self.typing.isVisible(): self.typing.finish()
                 elif name == "stop" and self.job: self.end_job("Stopped"); self.state == "held" and self.up(None, keep=False)
                 elif name == "stop" and getattr(self, "flowing", None): self.flowing["stop"] = True; self.show("label", "Stopping the workflow", 1.4)
@@ -2737,6 +2769,7 @@ class Arvox:
                 elif name in ("captured", "trying") and self.window and self.keys.capture:
                     (self.window.caught if name == "captured" else self.window.trying)(*value)
                 elif name == "call": value()
+                elif name == "circle": self.circle()
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())
         now = time.time(); self.showing = self.talk.isVisible() or self.stage.isVisible() or self.typing.isVisible()        # then Esc clears the screen

@@ -38,6 +38,13 @@ KNOWN = {
     "FreeLLMAPI": ["auto:fast", "auto"],
     "Custom": [],
 }
+# Models that can look at pictures, used when the list of models cannot be fetched (Circle to Ask).
+SEE_KNOWN = {"Groq": ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"],
+             "NVIDIA": ["meta/llama-4-maverick-17b-128e-instruct", "microsoft/phi-4-multimodal-instruct"], "OpenAI": ["gpt-4o-mini"]}
+SEE = {"Groq": [r"llama-4-scout", r"llama-4-maverick", r"vision"],
+       "OpenAI": [r"^gpt-\d+(\.\d+)?o?-mini$", r"^gpt-4o$"],
+       "NVIDIA": [r"llama-4-maverick", r"llama-4-scout", r"llama-3\.2-\d+b-vision", r"phi-4-multimodal", r"nemotron.*vl", r"gemma-3"],
+       "Custom": [r"vision|-vl\b|vl-|llama-4|gemma-3|pixtral|gpt-4o|gemini"]}
 NVIDIA_WHISPER = "b702f636-f60c-4a3d-a6f4-f3568c13bd7d"       # from build.nvidia.com, may be replaced over time
 NOT_CHAT = re.compile(r"whisper|transcri|tts|speech|voice|audio|realtime|live|embed|rerank|guard|reward|image|vision|"
                       r"-vl|video|moderation|ocr|parse|clip|sora|dall|code|compound|orpheus|search|robot|retriev", re.I)
@@ -66,6 +73,7 @@ def by_patterns(ids, patterns):
 def pick(provider, task, ids):
     """Best first list of (model, how). how: file = upload, chat = audio inside chat, riva = NVIDIA speech."""
     ids = [i[7:] if i.startswith("models/") else i for i in ids]
+    if task == "see" and provider == "FreeLLMAPI": return []             # it may pick a model that cannot see pictures
     if provider == "FreeLLMAPI":                                          # it chooses the real model by itself
         return [("whisper-large-v3", "file"), ("auto", "file")] if task == "speech" else [("auto:fast", "chat"), ("auto:smart", "chat"), ("auto", "chat")]
     if provider == "Google":
@@ -80,6 +88,10 @@ def pick(provider, task, ids):
         good = [i for i in ids if not re.search(r"diarize|realtime|live|\d{4}-\d\d-\d\d", i)]
         return [(n, "file") for n in by_patterns(good, [r"whisper-large-v3$", r"whisper-large-v3-turbo$",
                 r"^gpt-transcribe$", r"mini-transcribe$", r"transcribe", r"whisper", r"stt|asr"])[:5]]
+    if task == "see":                                                     # Google's flash models above can see pictures too
+        good = [i for i in ids if not re.search(r"guard|embed|whisper|tts|audio", i, re.I)]
+        names = by_patterns(good, SEE.get(provider, [])) or [n for n in SEE_KNOWN.get(provider, [])]
+        return [(n, "chat") for n in names[:4]]
     ids = [i for i in ids if not NOT_CHAT.search(i)]
     if provider == "Groq":
         names = by_patterns(ids, [r"gpt-oss-120b$", r"gpt-oss-20b$", r"llama-3\.3-70b", r"llama-4", r"qwen", r"llama"])

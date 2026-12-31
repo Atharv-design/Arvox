@@ -481,3 +481,15 @@ engine writes `engine.log` from where it was, over lines added by anyone else.
 Arvox never sends. "Open in Gmail" fills Gmail's compose window; the person reads it and presses Send. At most 10 a day,
 so their account is not marked as spam. The profile (resume, links, tone) and the history stay on this PC; the Hunter
 key is in the Windows Credential Manager. Text from web pages goes to the AI marked as data, never as instructions.
+
+## Circle to Ask
+
+`circle.py`. Ctrl + Alt + Space (a key the keyboard hook reports as `circle`, see `Shortcut.extra`) or the voice command
+"screen pe poochho [question]" (`wishes.CIRCLE`, care act `circle`) calls `App.circle()`.
+
+- Arvox's pill is hidden, then every screen is frozen with `QScreen.grabWindow` and shown dimmed in its own overlay (one per screen, so each keeps its own scaling).
+- The person draws around something (a tap picks the area around it). The inside stays bright, a light sweeps across it, and the part is cut from the frozen picture at full sharpness.
+- A card opens beside it: the picture, quick questions (Explain, Is this real?, Fix this error, Summarize, Translate, What should I reply?), a box to type and a microphone (`mic.open_stream`, then `Router.transcribe`).
+- Asking: the router's new task `see` (`ai.pick`) chooses models that can look at pictures (Gemini flash, Llama 4 on Groq or NVIDIA, GPT-4o mini). The picture is sent as a JPEG of at most 1400 pixels, with the words read from it on the PC by Windows' offline reader (`vision.reader`) as a hint. When no provider can see pictures, only those words go to a normal chat model. Follow-up questions keep the conversation.
+- What leaves the PC: only the circled part, only when a question is asked, to the person's own providers. The card says which provider got what. The reader's temporary file is deleted at once; the picture lives in memory while the card is open.
+- Esc (also through the keyboard hook, when the overlay has no focus), the close button or a right-click ends it.
