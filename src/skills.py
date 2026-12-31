@@ -356,6 +356,32 @@ def palette_has(title):
 
 
 # ---------------------------------------------------------------- contacts
+def misheard(who, kind, again, as_heard=None):
+    """A name that is not in the book but sounds like one in it (hotwords.py, setting "smart_names"): asked, never guessed and never
+    replaced. One close name: "Did you mean Riya Sharma?" (yes runs again(name)). Two or more: which one. Nothing close: returns.
+    With as_heard, the name as said is offered too (the last choice), so an order that worked before (a WhatsApp chat that is not in
+    the book) still can."""
+    try:
+        import hotwords
+        if not hotwords.ON: return
+        hotwords.forget(); known = hotwords.people(wait=True, kind=kind)
+        if kind == "phone":
+            import whatsapp
+            if whatsapp.front_is_whatsapp(): known += hotwords.clean(hotwords.screen_names(), hotwords.MOST_SCREEN)     # chats on the screen
+        q = hotwords.resolve(who, known)
+    except Exception: return
+    if not q: return
+    names = q["names"][:2 if as_heard else 3]                                         # a pick has at most three numbers
+    if as_heard:
+        ask_pick(names + [f"{who} (as I heard it)"], f"Which one did you mean by \u201c{who}\u201d?",
+                 lambda n: again(names[n]) if n < len(names) else as_heard())
+    if q["status"] == "confirm":
+        ask_yes("name-" + hashlib.sha1(f"{kind}\x00{who}\x00{names[0]}".encode("utf-8")).hexdigest()[:10],
+                f"Did you mean {names[0]}?\n\nI heard \u201c{who}\u201d. Say yes to use {names[0]}. Nothing goes out before you check it.",
+                "Which person?", "OK", lambda: again(names[0]))
+    ask_pick(names, f"Which one did you mean by \u201c{who}\u201d?", lambda n: again(names[n]))
+
+
 def run_mail_draft(a, ctx):
     import contacts, mail
     if not mail.connected(): raise Problem("Connect Gmail first: say \u201cgmail jodo\u201d", "bad")
@@ -373,6 +399,7 @@ def run_mail_draft(a, ctx):
         name = " ".join(re.sub(r"\b(ka|ki|ke|mail|email|id|address|pe|par|ko)\b", " ", who.replace(m.group(), " "), flags=re.I).split())
         return write({"email": m.group().lower(), "name": name})
     found = contacts.find(who, "email")
+    if not found and not a.get("named"): misheard(who, "email", lambda name: run_mail_draft({**a, "to": name, "named": True}, ctx))
     if not found: raise Problem(f"I do not know {who}'s email yet. Say it once with the address, like: {who} ka mail abc@gmail.com", "bad")
     if len(found) == 1: return write(found[0])
     ask_pick([f"{c.get('name') or who} \u00b7 {c['email']}" for c in found[:3]], f"Which {who}?", lambda n: write(found[n]))
@@ -383,6 +410,8 @@ def run_whatsapp(a, ctx):
     who = a["to"]
     if re.fullmatch(r"\+?\d[\d -]{7,}", who): return whatsapp.prepare({"name": "", "phone": re.sub(r"\D", "", who)}, a["text"], ask_yes)
     found = contacts.find(who, "phone")
+    if not found and not a.get("named"): misheard(who, "phone", lambda name: run_whatsapp({**a, "to": name, "named": True}, ctx),     # a chosen name is not asked about again
+                           lambda: whatsapp.prepare({"name": who, "phone": ""}, a["text"], ask_yes))
     if len(found) > 1: ask_pick([f"{c.get('name') or who} \u00b7 {c['phone']}" for c in found[:3]], f"Which {who}?", lambda n: whatsapp.prepare(found[n], a["text"], ask_yes))
     return whatsapp.prepare(found[0] if found else {"name": who, "phone": ""}, a["text"], ask_yes)
 

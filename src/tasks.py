@@ -187,6 +187,7 @@ class Store:
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, title BLOB, lane TEXT, kind TEXT, state TEXT, made REAL, began REAL, ended REAL, steps INTEGER, note BLOB)")
             self.db.execute("CREATE TABLE IF NOT EXISTS steps (task INTEGER, n INTEGER, label BLOB, state TEXT, proof BLOB, at REAL, PRIMARY KEY (task, n))")
+            self.db.execute("CREATE TABLE IF NOT EXISTS spines (task INTEGER PRIMARY KEY, data BLOB, at REAL)")          # a long job's task spine (spine.py), sealed
             self.db.commit()
         except Exception: self.db = None
 
@@ -225,6 +226,7 @@ class Store:
         self._run("DELETE FROM tasks WHERE made < ? AND id NOT IN (SELECT id FROM tasks ORDER BY id DESC LIMIT ?)", (now - KEEP_DAYS * 86400, KEEP_MOST))
         self._run("DELETE FROM tasks WHERE id NOT IN (SELECT id FROM tasks ORDER BY id DESC LIMIT ?)", (KEEP_MOST * 2,))
         self._run("DELETE FROM steps WHERE task NOT IN (SELECT id FROM tasks)")
+        self._run("DELETE FROM spines WHERE task NOT IN (SELECT id FROM tasks)")
 
     def recent(self, n=20):
         cur = self._run("SELECT id, title, lane, kind, state, made, ended, steps, note FROM tasks ORDER BY id DESC LIMIT ?", (n,))
@@ -234,6 +236,19 @@ class Store:
     def steps_of(self, task_id):
         cur = self._run("SELECT n, label, state, proof FROM steps WHERE task=? ORDER BY n", (task_id,))
         return [{"n": r[0], "label": self._u(r[1]), "state": r[2], "proof": self._u(r[3])} for r in (cur.fetchall() if cur else [])]
+
+    def save_spine(self, task_id, data):
+        """A long job's spine (goal, checked milestones, where it is), sealed, so the task goes on with it after a crash."""
+        import json
+        self._run("INSERT OR REPLACE INTO spines VALUES (?,?,?)", (task_id, self._s(json.dumps(data)), time.time()))
+
+    def load_spine(self, task_id):
+        import json
+        cur = self._run("SELECT data FROM spines WHERE task=?", (task_id,))
+        try:
+            row = cur.fetchone() if cur else None
+            return json.loads(self._u(row[0])) if row else None
+        except Exception: return None
 
     def close(self):
         if self.db is not None:

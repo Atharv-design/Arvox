@@ -16,9 +16,9 @@ STEP_LEVEL = {"ask": "read", "show": "read", "guide": "read", "find": "read", "n
               "app": "change", "url": "change", "site": "change", "google": "change", "youtube": "change", "write": "change", "close": "change", "min": "change",
               "max": "change", "restore": "change", "media": "change", "key": "change", "set": "change", "select": "change", "click": "change", "tap": "change",
               "erase": "change", "notes": "change", "event": "change", "save_entry": "send", "work": "change", "step": "change"}
-MONEY = r"\b(pay|payment|buy|buy now|place (?:your )?order|order now|purchase|proceed to pay|donate|transfer|send money|subscribe and pay|rent|complete purchase|make payment)\b"
+MONEY = r"\b(pay|payment|buy|buy now|place (?:your )?order|order now|purchase|proceed to pay|donate|transfer|send money|subscribe and pay|rent|complete purchase|make payment|bhu[gk]a?ta+n\w*|kh?ar[ie]+d\w*|(?:order|ordar) (?:kar|karo|kare|karen|karein|karien)|abhi (?:order|ordar))\b"
 GONE = r"\b(delete[ds]?|permanent\w*|remove[ds]?|erase[ds]?|discard|empty|uninstall|format|hata\w*|mita\w*|reset)\b"
-OUT = r"\b(send|submit|post|publish|share|tweet|reply|forward|invite|apply|register|follow|unfollow|connect|like|repost|confirm|book|reserve|bhej\w*)\b"
+OUT = r"\b(send|submit|post|publish|share|tweet|reply|forward|invite|apply|register|follow|unfollow|connect|like|repost|confirm|book|reserve|bhej\w*|pushti\w*|sabmit\w*|jama kar\w*|aavedan\w*|avedan\w*)\b"
 
 
 def clean(text): return " ".join(re.sub(r"[^a-z0-9]+", " ", romanize(text or "").lower()).split())

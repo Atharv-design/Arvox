@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Atharv Gupta
 # SPDX-License-Identifier: GPL-3.0-only
-"""\"Hey Arvox\": waits for its name on this PC. Nothing is saved or sent anywhere until the name is heard."""
+"""\"Hey Arvox\" (or just \"Arvox\", see wakegate.py): waits for its name on this PC. Nothing is saved or sent anywhere until the name is heard."""
 import base64
 import ctypes
 import difflib
@@ -76,6 +76,7 @@ class Ear:
         self.lib.ear_like.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]; self.lib.ear_print.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         self.lib.ear_reset.argtypes = self.lib.ear_free.argtypes = [ctypes.c_void_p]
         self.me = self.lib.ear_new(); self.last, self.how = deque(maxlen=4), 0
+        self.sure, self.need, self.score = SURE, NEED, 0                # with the "wake_gates" setting, wakegate.Level sets the user's own level
         self.mine = [(ctypes.c_float * (len(rows) // 4)).from_buffer_copy(rows) for rows in mine or ()]            # said in a quiet room, and with noise added
 
     def __del__(self):
@@ -90,13 +91,16 @@ class Ear:
     def hears(self, raw):
         """True at the moment the name was said."""
         self.last.append(self.lib.ear_feed(self.me, raw, len(raw) // 2, None, None))
+        sure, need = self.sure, self.need                                               # SURE and NEED unless the user's own level is used
         self.how = sorted(self.last)[-NEED:][0] if len(self.last) >= NEED else 0         # the weakest of the three best
-        name = sum(v > SURE for v in self.last) >= NEED
+        self.score = sorted(self.last)[-need:][0] if len(self.last) >= need else 0
+        name = sum(v > sure for v in self.last) >= need
         if not self.mine: return name
         clean, noisy = (self.lib.ear_like(self.me, rows, len(rows) // PRINT) for rows in self.mine)
         total = max(clean, noisy + .08) + .25 * self.how          # the word itself and the user's own way of saying it, together
-        self.how = .9 if total > .65 else .6
-        return total > .55
+        self.score = total - .05                                   # on the same scale as SURE
+        self.how = .9 if total > .65 else .6 if total > .55 or sure >= SURE else max(0.0, total - .05)      # below .55 only with a lower level: a doubtful wake
+        return total > .55 + (sure - SURE)
 
 
 # ---------------------------------------------------------------- learning the user's voice
@@ -189,6 +193,7 @@ class Listener:
         self.on, self.back, self.wait = True, deque(maxlen=int(BACK * RATE / BLOCK)), deque(maxlen=400)
         self.bell, self.beat, self.calm, self.fast, self.works = threading.Event(), 0, 0, True, False
         self.on_refused, self.zero_since, self.checked, self.reopened = None, 0.0, 0.0, 0.0
+        self.score = 0                                       # how sure the ear was at the last wake, on its own level's scale
         threading.Thread(target=self.run, daemon=True).start()
 
     def block(self, raw, frames, when, status):
@@ -267,6 +272,6 @@ class Listener:
                     hit = False
                     while quiet: hit = self.ear.hears(quiet.popleft()) or hit
                     if self.ear.hears(now) or hit:
-                        how = self.ear.how; self.ear.reset(); piece = b""
+                        how, self.score = self.ear.how, self.ear.score; self.ear.reset(); piece = b""
                         if not locked() and self.allowed(): self.heard(how)
         self.close()

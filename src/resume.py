@@ -28,6 +28,11 @@ def data_of(job, why="running"):
     data = {"goal": job.goal, "said": job.said, "steps": steps, "news": [list(n) for n in job.news][-12:], "answers": job.answers[-8:],
             "found": list(getattr(job, "found", []))[-10:], "apps": list(getattr(job, "apps", []))[-6:], "why": why, "at": time.time(),
             "count": len(job.steps), "done_public": public_done(job.steps)}
+    try:
+        import spine
+        sp = spine.dump(job)                                                # a long job's spine goes on with it (spine.py)
+        if sp: data["spine"] = sp
+    except Exception: pass
     t = getattr(job, "trail", None)
     if t is not None: data["trail"], data["safe"], data["safe_of"] = t.dump(), t.last_verified(), len(t.rows)
     return data
@@ -99,4 +104,9 @@ def worker(data, ai, tell):
         safe, total = data.get("safe", 0), data.get("safe_of", 0)
         if total > safe: job.steps.append(f"the last {total - safe} step(s) before the stop were not confirmed. Look whether they happened before doing them again")
     job.resumed = True
+    if data.get("spine"):
+        try:
+            import spine
+            spine.restore(job, data["spine"])                              # the spine as it was: checked milestones are not done again
+        except Exception: pass
     return job

@@ -2718,7 +2718,7 @@ class Arvox:
         elif act == "window": self.open()
         elif act == "ask_agent":                                      # "Agent, ..." goes to the agents' chat
             self.open(); w = self.window
-            if w: w.show_tab("Chat"); w.tabs.paint("Chat"); w.agent_pages.send(str(data or "")) if data else None
+            if w and "Chat" in agents_ui.TABS: w.show_tab("Chat"); w.tabs.paint("Chat"); w.agent_pages.send(str(data or "")) if data else None
         elif act == "circle":                                         # "screen pe poochho": Circle to Ask, with the question if one was said
             self.circle(str(data or ""))
         elif act in ("gmail", "gmail_off", "calendar_link"): self.connect_service(act)
