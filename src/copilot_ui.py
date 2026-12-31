@@ -314,15 +314,6 @@ class InterviewWindow(QWidget):
         self.dim_btn.clicked.connect(self._toggle_auto_dim)
         modes_row.addWidget(self.dim_btn)
 
-        self.hist_btn = QPushButton("History")
-        self.hist_btn.clicked.connect(self._toggle_hist)
-        modes_row.addWidget(self.hist_btn)
-
-        copy_btn = QPushButton("Copy")
-        copy_btn.setToolTip("Copy answer")
-        copy_btn.clicked.connect(self._copy_answer)
-        modes_row.addWidget(copy_btn)
-
         clear_btn = QPushButton("Clear")
         clear_btn.setToolTip("Pause listening & clear screen/answer (Esc)")
         clear_btn.clicked.connect(self._panic_clear)

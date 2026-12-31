@@ -24,7 +24,7 @@ import auth_ui
 import copilot
 import copilot_ui
 
-TABS = ["Chat", "Copilot", "Agents", "Providers", "Apps", "Jobs"]
+TABS = ["Copilot", "Providers", "Apps", "Jobs"]
 DEFAULT_AGENT = "orchestrator"
 SHOWN_AGENTS = ["orchestrator", "simple", "deep_research", "native_react", "monitor_operative", "morning_digest"]
 
@@ -112,7 +112,7 @@ class Pages:
 
     def build(self):
         self.states = []
-        return [self.chat_page(), self.copilot_page(), self.agents_page(), self.providers_page(), self.apps_page(), self.jobs_page()]
+        return [self.copilot_page(), self.providers_page(), self.apps_page(), self.jobs_page()]
 
     def shown(self, name):
         """A page came into view: its numbers are fetched again (the engine is started first if needed)."""
