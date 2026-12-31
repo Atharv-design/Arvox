@@ -36,7 +36,7 @@ INTERVIEW_TYPES = [
     "Mock Interview",
 ]
 LANGUAGES = ["English", "Hinglish"]
-MODES = ["Answer", "Bullets", "Code", "Follow-up", "Mock"]
+MODES = ["Answer", "Code", "Follow-up", "Mock"]
 LENGTHS = ["Small", "Medium", "Large"]
 
 LENGTH_SPECS = {
@@ -67,10 +67,6 @@ MODE_PROMPTS = {
         "NO headings, NO bullet dashes, and NO em-dashes or hyphens as separators. "
         "NEVER ask a question back to the user or end with a follow-up question. "
         "Ground personal details strictly in the resume when provided; never invent employers or metrics."
-    ),
-    "Bullets": (
-        "Return clean, short talking points, one per line, separated by a blank line. "
-        "NO dashes, NO hyphens, NO asterisks, NO markdown. NEVER ask a question back."
     ),
     "Code": (
         "Give a short 2-line approach in plain words, then clean working code, then time and space complexity. "

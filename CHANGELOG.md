@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.44.1
+- Removed Bullets mode from Interview Copilot overlay
+- Keeps Answer, Code, Follow-up and Mock modes clean
+- Gives more room to the remaining mode buttons
+
 ## 0.44.0
 - Web pages now work without the extension
 - Arvox reads Chrome's and Edge's own page details
