@@ -163,6 +163,8 @@ def plain(text, most=1200):
 def answer(question, ai, language="Hinglish"):
     """Answers a question about the front window. Shows a card, and circles the lines that prove it."""
     page = read_page(); text, rows = as_text(page)
+    import tasks
+    tasks.get().leave_screen()                                                # the window is read: the answer is worked out in the background
     under = f"\nUnder the mouse pointer: {page.pointer.name or page.pointer.hint} ({page.pointer.kind})" if page.pointer and (page.pointer.name or page.pointer.hint) else ""
 
     def check(row):

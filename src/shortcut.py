@@ -93,11 +93,11 @@ class Shortcut:
             self.eaten.add(vk); self.send("captured", (ctrl, shift, vk)); return True
         if self.active and vk == ESC:
             self.eaten.add(vk); self.active = False; self.send("cancel", None); return True
+        hit = self.extra.get((bool(ctrl), bool(shift), bool(alt), vk))
+        if hit and not win:                                       # before plain Esc, so Ctrl + Alt + Esc always stops everything
+            self.eaten.add(vk); self.send(hit, None); return True
         if vk == ESC and self.busy():
             self.eaten.add(vk); self.send("stop", None); return True
-        hit = self.extra.get((bool(ctrl), bool(shift), bool(alt), vk))
-        if hit and not win:
-            self.eaten.add(vk); self.send(hit, None); return True
         if (ctrl, shift, vk) == self.combo and not alt and not win:
             self.eaten.add(vk); self.active = True; self.send("down", None); return True
         self.touched(); return False

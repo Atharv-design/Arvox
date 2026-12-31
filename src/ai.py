@@ -439,6 +439,9 @@ class Router:
         and the first answer wins. Returns (result, provider, model). count=False: not counted as the AI being needed for a command."""
         end, last, answers = time.time() + limit, None, queue.Queue(); self.calls += 1 if count else 0
         away, running, started = set(), 0, 0                    # providers that cannot work now
+        import tasks
+        token = tasks.current()                                 # the task this call is for: when it is stopped, the call is given up at once
+        if token is not None and token.cancelled: raise Problem("Stopped", "bad")
 
         def ask(provider, key, model, how, left):
             try: answers.put((provider, model, work(provider, self.url(provider), key, model, how, left), None))
@@ -457,13 +460,23 @@ class Router:
             """The next model to ask. Normally the next model of the same provider, then the next provider:
             all of one provider's models are tried before the next provider. When the one asked is only slow, another provider is asked beside it."""
             nonlocal last
+            full = []                                                         # providers whose share of calls is used up for a moment
             for line in list(lines):
                 provider, key, models = line
                 if provider in away or (other and busy.get(provider)): continue
+                if not tasks.bucket.take(provider, most=0): full.append(line); continue          # tasks side by side share one free key fairly
                 for model, how in models:
                     if self.rest.get((provider, task, model), 0) > time.time(): last = last or Problem("Free limit reached", "limit"); continue
                     return provider, key, model, how
                 lines.remove(line)
+            if full and not other:                                            # every one is busy: the first waits a few seconds for its turn
+                try: free = tasks.bucket.take(full[0][0], token, most=8)
+                except tasks.Cancelled: raise Problem("Stopped", "bad")
+                if free and full[0] in lines:
+                    for model, how in full[0][2]:
+                        if self.rest.get((full[0][0], task, model), 0) > time.time(): continue
+                        return full[0][0], full[0][1], model, how
+                last = last or Problem("Free limit reached", "limit")
             return None
 
         more, hedge = True, False
@@ -477,7 +490,13 @@ class Router:
                 elif not hedge: more = False
                 hedge = False
             if not running: break
-            try: provider, model, result, p = answers.get(timeout=max(.01, min(patience, left) if more and running < 3 else left))
+            wait = max(.01, min(patience, left) if more and running < 3 else left); began = time.time()
+            try:
+                while True:
+                    try: provider, model, result, p = answers.get(timeout=min(wait - (time.time() - began), .1) if token is not None else wait); break
+                    except queue.Empty:
+                        if token is None or time.time() - began >= wait: raise
+                        if token.cancelled: raise Problem("Stopped", "bad")          # "sab roko": the answer that is still coming is thrown away
             except queue.Empty:
                 if time.time() >= end: break
                 hedge = True; continue                                       # slow: another provider is asked beside it

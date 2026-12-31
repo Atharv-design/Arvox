@@ -51,7 +51,7 @@ PAUSE = r"(?:(?:arvox|bhai|ok|please|zara|abhi|thoda|thodi der|ek|do) )*(?:ruko|
 STOP = r"(?:(?:arvox|bhai|ok|please|ab) )*(?:stop|stop it|stop now|stop karo|bas|bas karo|bas kar|cancel|cancel karo|band karo|band kar|band kar do|rehne do|chhodo|chhod do|mat karo|mat kar|khatam karo|no|nahi)(?: (?:arvox|bhai|please|ab|ise|isko|it))*"
 GO = r"(?:(?:arvox|bhai|ok|okay|haan|han|yes|please|ab|chalo) )*(?:continue|continue karo|aage karo|aage kar|aage badho|aage badhao|aage chalo|jaari rakho|jari rakho|chalu rakho|chalu karo|karte raho|karta reh|go on|go ahead|carry on|keep going|resume|resume karo|shuru karo|phir se shuru karo|phir se karo|chalo|karo)(?: (?:arvox|bhai|please|ab|ise|isko|it))*"
 NEXT = r"(?:(?:arvox|bhai|ok|please|ab|sirf|bas|only|do|the|perform) )*(?:next|next step|agla|agla step|agla wala|ek step|ek step aur|one step|one more step)(?: (?:karo|kar|kar do|do|please|bhai|only|now|bas))*"
-SECRET = r"\b(password|passcode|passwd|pin|upi pin|mpin|otp|one time|cvv|cvc|security code|verification code|card number|card no|name on card|expiry|account number|ifsc|aadhaa?r|pan number|ssn)\b"
+from tasks import SECRET                     # one list for the safety wall and the job
 YES = r"\b(ok|okay|yes|yep|sure|haan|continue|next|proceed|done|finish|go ahead|got it|save changes)\b"
 RISK = r"\b(delete[ds]?|permanent\w*|remove[ds]?|erase[ds]?|reset|discard|cannot be undone|can t be undone|lose|send|publish|post|uninstall|sign out|log out|unsubscribe|deactivate|hataye\w*|hatana)\b"
 MONEY = r"\b(pay now|place (?:your )?order|order total|amount payable|proceed to pay|total payable|complete purchase|confirm (?:and|your) (?:pay|order)|card number|cvv)\b"
@@ -112,11 +112,10 @@ def spoken(what, goal):
 def weigh(thing, rows, sure):
     """Decides whether a control may be pressed. Raises when it may not, or when a yes is needed first."""
     name = thing.name or thing.hint; t = clean(name)
-    if thing.secret or re.search(SECRET, t): raise Problem("I never touch passwords, codes or card details", "bad")
-    import engine
-    risk = engine.button_level(name)                                                            # one permission check, graded by risk
-    if engine.policy(risk) == "never": raise Problem("I never press pay or buy buttons", "bad")
-    if engine.policy(risk) == "yes" and not sure: raise Problem(f"Press \u201c{name[:22]}\u201d? Say yes", "ask")
+    import tasks
+    rule, why = tasks.firewall(name, getattr(thing, "secret", False), sure)                  # the one safety wall, graded by risk, never the AI's choice
+    if rule == "never": raise Problem(why, "bad")
+    if rule == "ask": raise Problem(why, "ask")
     look.careful(name, sure)
     if (re.search(rf"^(?:{YES[2:-2]})\b", t) or not t) and not re.fullmatch(r"(?:proceed to (?:checkout|buy)|checkout|check out|go to checkout)(?: \d+ items?)?", t):                                          # "OK" says nothing, so what stands around it counts
         about = [clean(r.name)[:300] for r in rows.values() if r is not thing and not r.off]

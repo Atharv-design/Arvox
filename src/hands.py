@@ -168,6 +168,8 @@ def notes(kind, ai):
     """Writes notes or a revision sheet from the window in front into a text file in Documents, and opens it."""
     page = guide.read_page(); text, _ = guide.as_text(page, 14000)
     if len(text) < 300: raise bad("There is too little text here for notes")
+    import tasks
+    tasks.get().leave_screen()                                                # the page is read: the next order can use the screen while the notes are written
 
     def check(row):
         out = romanize(str(row["notes"])).replace("\r", "")
@@ -180,6 +182,7 @@ def notes(kind, ai):
     path = os.path.join(folder, f"{name} - {'revision' if kind == 'revision' else 'notes'}.txt"); n = 2
     while os.path.exists(path): path = os.path.join(folder, f"{name} - {'revision' if kind == 'revision' else 'notes'} {n}.txt"); n += 1
     with open(path, "w", encoding="utf-8") as f: f.write(got.strip() + "\n\nMade by Arvox from: " + page.title[:120] + "\n")
+    tasks.get().need_screen()                                                 # opening the file needs the screen again: it waits for its turn
     os.startfile(path); return f"Saved in Documents, Arvox Notes"
 
 

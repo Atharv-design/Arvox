@@ -1,5 +1,19 @@
 # What's new in Arvox
 
+## 0.40.0
+- New: Arvox can do more than one thing at a time
+- Ask a slow question, then speak the next order
+- Its answer waits until you finish speaking
+- A new job no longer cancels the one before it
+- The older job waits and goes on from where it was
+- A tasks panel shows what is running, with Stop
+- Say “sab roko” to stop everything at once
+- Or press Ctrl + Alt + Esc, or Esc twice
+- Also stops a question already sent to the AI
+- “sab pause karo” and “sab chalu karo”
+- “kya chal raha hai” says what is running
+- One safety check for every press, as before
+
 ## 0.39.1
 - Job Outreach: reads Naukri, Workday, Workable too
 - Reads a job from a PDF or screenshot

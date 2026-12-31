@@ -123,6 +123,7 @@ Same key: hold **Ctrl + Space**, talk, let go. Text box in front? It writes. No 
 | *"Riya Sharma ki profile kholo"* | Opens a profile or company page |
 | *"Pehle 3 products compare karo"* | Compares price, rating and delivery |
 | *"No, the light one"*, *"wait"*, *"next step"* | Changes course while it works |
+| *"Sab roko"*, *"kya chal raha hai"*, *"sab pause karo"* | Stops, shows or pauses everything it is doing. Ctrl + Alt + Esc stops everything too |
 
 **Live mode:** turn it on in Commands, then keep talking, each thing is done at once. Say "bas" to stop.
 **Hey Arvox:** turn it on in Preferences and talk without the key.

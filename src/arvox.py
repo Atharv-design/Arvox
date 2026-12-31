@@ -35,6 +35,7 @@ import look
 import screen
 import shortcut
 import suggest
+import tasks
 import update
 import wake
 import who
@@ -59,6 +60,7 @@ FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.l
 CONFIG = os.path.join(FOLDER, "settings.json")
 CREAM, CARD, INK, SOFT, LINE = "#FCF5EC", "#FFFFFF", "#2F2E2A", "#6F685E", "#EFE5D8"
 LOGO, CORAL, TINT, GREEN, RED, AMBER = "#E16A32", "#C4531F", "#FDEBDD", "#2E7D5B", "#B3392F", "#A86A12"
+STOP_ALL_KEY = (True, False, True, 0x1B)                                    # Ctrl + Alt + Esc: stop every task
 CIRCLE_KEY = (True, False, True, 0x20)                    # Ctrl + Alt + Space opens Circle to Ask
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
@@ -1606,6 +1608,75 @@ class Picker(QWidget):
     def paintEvent(self, e): Popup.paintEvent(self, e)
 
 
+class Events(queue.Queue):
+    """The app's event queue. What a command shows after it went on in the background waits for a quiet moment,
+    so it never lands in the middle of the next order (see Arvox.later)."""
+    LATER = ("show", "did", "problem", "unsure", "ask", "pick", "numbers", "text")
+
+    def put(self, item, block=True, timeout=None):
+        if tasks.away() and isinstance(item, tuple) and item and item[0] in self.LATER: item = ("later", (item, tasks.window_of_turn(), time.monotonic(), tasks.current()))
+        super().put(item, block, timeout)
+
+
+class Tray(QWidget):
+    """The tasks that are going on: one line each, with Stop, and Stop all. It shows by itself when work goes on in the background,
+    a job waits its turn, or the user asks "kya chal raha hai". It never takes the cursor."""
+    DOT = {"running": "GREEN", "background": "GREEN", "waiting": "AMBER", "queued": "AMBER", "parked": "AMBER", "paused": "AMBER", "asking": "CORAL"}
+
+    def __init__(self, app):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.app, self.asked_until, self.idle_since, self.looked = app, 0, 0, 0.0
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setWindowTitle("Arvox tasks"); self.setFixedWidth(430)
+        self.box = QVBoxLayout(self); self.box.setContentsMargins(28, 24, 28, 30); self.box.setSpacing(4)
+
+    def wanted(self, live):
+        """Shown only for work worth watching: something in the background, a job, a workflow, or a task waiting its turn."""
+        return any(t.kind != "command" or t.state not in ("running",) for t in live)
+
+    def settle(self):
+        """Once a second while shown: hides it a moment after the work is over, without building it again."""
+        live, now = self.app.tasks.live(), time.time()
+        if now < self.asked_until: return
+        if live and self.wanted(live): self.idle_since = 0; return
+        if not self.idle_since: self.idle_since = now
+        if now - self.idle_since > 2.5: self.hide(); self.idle_since = 0
+
+    def refresh(self, asked=False):
+        live = self.app.tasks.live(); now = time.time()
+        if asked: self.asked_until = now + 8
+        if not (asked or now < self.asked_until or (live and self.wanted(live)) or self.isVisible()): return
+        if live and self.wanted(live): self.idle_since = 0
+        while self.box.count():
+            item = self.box.takeAt(0); w = item.widget()
+            if w: w.deleteLater()
+        ended = [t for t in self.app.tasks.recent if now - (t.ended or 0) < 6][-2:]               # what just finished stays a moment, so it can be read
+        head = QHBoxLayout(); head.addWidget(label("Arvox tasks" if live or ended else "Nothing is running", 15, 800), 1)
+        if live: stop = button("Stop all", "soft", self.app.stop_everything, 12); stop.setFixedHeight(28); stop.setAccessibleName("Stop all tasks"); head.addWidget(stop)
+        holder = QWidget(); holder.setLayout(head); head.setContentsMargins(0, 0, 0, 4); self.box.addWidget(holder)
+        shown = (live[:6] + ended[::-1])[:6] or list(self.app.tasks.recent)[-1:]
+        for t in shown: self.box.addWidget(self.row(t))
+        if len(live) > 6: self.box.addWidget(label(f"+{len(live) - 6} more", 11, 400, SOFT))
+        self.adjustSize(); Popup.place(self)
+        if not self.isVisible(): self.show()
+        self.raise_()
+
+    def row(self, t):
+        line = QFrame(); line.setStyleSheet(f"QFrame {{ background: {CARD}; border-radius: 10px; }}")
+        out = QHBoxLayout(line); out.setContentsMargins(8, 4, 6, 4); out.setSpacing(10)
+        dot = QLabel("\u25cf"); dot.setFont(font(12)); dot.setStyleSheet(f"color: {getattr(KIT, self.DOT.get(t.state, 'SOFT'))};"); out.addWidget(dot)
+        words = QVBoxLayout(); words.setSpacing(0); f = QFontMetrics(font(13, 600))
+        name = label(f.elidedText(t.title, Qt.ElideRight, 250), 13, 600); name.setTextFormat(Qt.PlainText); words.addWidget(name)
+        what = t.line().split(" \u2014 ", 1)[-1]; small = label(QFontMetrics(font(11)).elidedText(what, Qt.ElideRight, 250), 11, 400, SOFT); small.setTextFormat(Qt.PlainText)
+        words.addWidget(small); out.addLayout(words, 1)
+        if t.state == "parked":
+            go = button("Go on", "soft", lambda tid=t.id: self.app.go_on_parked(tid), 11); go.setFixedHeight(26); out.addWidget(go)
+        if t.live:
+            stop = button("Stop", "soft", lambda tid=t.id: self.app.stop_task(tid), 11); stop.setFixedHeight(26); stop.setAccessibleName(f"Stop {t.title}"); out.addWidget(stop)
+        return line
+
+    def paintEvent(self, e): Popup.paintEvent(self, e)
+
+
 def named_late(s):
     """Only the name was said and nothing came after it, or it was not the name at all."""
     return s.named and time.time() - s.began > 6
@@ -1639,7 +1710,7 @@ class Arvox:
             except Exception: pass
         try: qt.aboutToQuit.connect(clean); qt.commitDataRequest.connect(lambda *_: clean())
         except Exception: pass
-        self.events = queue.Queue()
+        self.events = Events()
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
         self.ears, self.hands, self.asked, self.live, self.told, self.certain, self.woke, self.voice = None, False, 0, None, 0, True, 0, wake.load_voice(FOLDER); self.kept = None; self.owner, self.called, self.refusals = wake.load_who(FOLDER), wake.load_who(FOLDER, "called"), 0
@@ -1653,9 +1724,14 @@ class Arvox:
         self.follower, self.lesson, self.count, self.thinking, self.due, self.why, self.showing = None, None, 0, False, 0, "", False
         self.brief = False; self.typing, self.past = Typing(self), None                          # the typing box, and the job that has just ended
         self.job = None                                                     # something that Arvox does on its own, step by step
+        import vault
+        self.tasks = tasks.start(FOLDER, vault.seal, vault.unseal)          # every order is a task: the tray, "sab roko", and two lanes (tasks.py)
+        self.tray, self.job_task, self.turn_token, self.last_esc, self.tray_due = Tray(self), None, (0, tasks.Token()), 0.0, False
+        self.tasks.on_change(lambda task: self.events.put(("tasks", None)))
+        self.tasks.on_leave = lambda task: self.events.put(("call", self.went_background))
         files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
-        self.keys.extra = {CIRCLE_KEY: "circle"}                             # Circle to Ask: Ctrl + Alt + Space
+        self.keys.extra = {CIRCLE_KEY: "circle", STOP_ALL_KEY: "stopall"}    # Circle to Ask: Ctrl + Alt + Space; stop every task: Ctrl + Alt + Esc
         self.keys.touched = lambda: self.job and self.job.touched()
         self.keys.busy = lambda: bool(getattr(self, "circling", None)) or self.showing or bool(self.job) or bool(self.live) or self.state == "work" or (self.hands and self.state == "held"); self.keys.start()
         if server: threading.Thread(target=self.serve, daemon=True).start()
@@ -1830,6 +1906,8 @@ class Arvox:
             health.stopped_cleanly()
         except Exception: pass
         self.keys.stop()
+        try: self.tasks.close()
+        except Exception: pass
         try: agents.engine.stop("Arvox is closing")
         except Exception: pass
         if self.ears: self.ears.stop()
@@ -2259,14 +2337,14 @@ class Arvox:
 
     # -- work that Arvox does on its own
     def begin_job(self, goal, said, recipe=None):
-        self.end_job(); self.clear_stage(); mine = [None]
+        self.park_job(); self.end_job(); self.clear_stage(); mine = [None]
 
         def tell(kind, words): self.events.put(("call", lambda: self.job is mine[0] and self.job_news(kind, words)))
         self.job = mine[0] = auto.Worker(goal, said, (self.router, providers(self.cfg)), tell)
         if recipe: self.job.follow(*recipe)                                    # a task the user showed: done the same way, every step checked
-        self.job.start()
+        self.track_job(self.job); self.job.start()
 
-    def resume_job(self, data):
+    def resume_job(self, data, task=None):
         """Goes on with a job that stopped part way, from where it stopped (resume.py)."""
         import resume
         self.end_job(); self.clear_stage(); mine = [None]
@@ -2274,7 +2352,7 @@ class Arvox:
         def tell(kind, words): self.events.put(("call", lambda: self.job is mine[0] and self.job_news(kind, words)))
         self.job = mine[0] = resume.worker(data, (self.router, providers(self.cfg)), tell)
         self.show("label", "Going on: " + data["said"][:50], 1.6)
-        self.job.start()
+        self.track_job(self.job, task); self.job.start()
 
     def care(self, act, data):
         """The parts of health and accessibility that belong to the app itself."""
@@ -2351,6 +2429,7 @@ class Arvox:
         flow = flows.get(name)
         if not flow or getattr(self, "flowing", None): return
         state = self.flowing = {"stop": False}; order = providers(self.cfg)
+        flow_task = self.tasks.track("Workflow: " + flow["name"][:50], "flow", stop=lambda: state.update(stop=True))
 
         def stopped(): return state["stop"]
 
@@ -2408,12 +2487,19 @@ class Arvox:
             try: kind, words = flows.FlowRun(flow, values, ways, start).run()
             except Exception: log_error(sys.exc_info()); kind, words = "stopped", "Something broke in the workflow"
             finally: self.flowing = None
+            self.tasks.finish(flow_task, "done" if kind == "done" else "stopped", (words or "")[:120])
             self.events.put(("call", lambda: (setattr(self.talk, "plain", True), setattr(self.talk, "avoid", None), self.talk.answer(("Workflow done" if kind == "done" else "Workflow stopped"), words))))
         self.show("label", f"Workflow: {flow['name'][:30]}", 1.6)
         threading.Thread(target=work, daemon=True).start()
 
     def job_news(self, kind, words):
+        task = self.job_task
+        if task and kind == "step" and words and not re.match(r"(?:Going on|Got it)\b", words): task.step(words)
+        if task and kind in ("pause", "ask", "form", "card") and task.state == "running": task.set("asking" if kind in ("ask", "form") else task.state)
+        elif task and kind == "step" and task.state == "asking": task.set("running")
         if kind in ("done", "bad", "broke", "gone", "unsure"):
+            if task: self.tasks.finish(task, {"done": "done", "unsure": "unsure", "gone": "stopped"}.get(kind, "failed"), (words or "")[:120]); self.job_task = None
+            if kind in ("done", "unsure", "bad"): QTimer.singleShot(1800, self.next_parked)          # a job that a newer order pushed aside goes on now
             if self.brain and self.job:
                 try: self.brain.memory.task("work", "", (words or "")[:120], {"done": "done", "unsure": "not confirmed"}.get(kind, "stopped"))
                 except Exception: pass
@@ -2431,16 +2517,112 @@ class Arvox:
     def end_job(self, note=""):
         job, self.job = self.job, None
         if job: job.stop()
+        task, self.job_task = self.job_task, None
+        if task: self.tasks.finish(task, "stopped", note or "ended")
         if job and note: self.show("label", note, 1.4)
         if job and note == "Stopped" and len(job.trail.rows) >= 2:                       # Esc part way: what got done, so nothing is guessed
             self.talk.plain = True; self.talk.avoid = None; self.talk.answer("Stopped. What got done", job.report() + "\n\nSay 'jahan ruka tha wahan se karo' to go on.")
+
+    # -- tasks (tasks.py)
+    def track_job(self, job, task=None):
+        """A job is a task: shown in the tray, stopped by Stop or "sab roko", paused by "sab pause karo". task: the waiting task it goes on with."""
+        hooks = dict(stop=lambda j=job: self.on_main(lambda: self.job is j and self.end_job("Stopped")), pause=lambda j=job: j.hold("pause", "Paused. Say sab chalu karo"), resume=lambda j=job: j.go())
+        self.job_task = self.tasks.adopt(task, **hooks) if task is not None and task.live else self.tasks.track(romanize(job.said or job.goal)[:70], "job", **hooks)
+
+    def on_main(self, fn):
+        """fn on Qt's own thread: at once when already there, else through the event queue."""
+        if threading.current_thread() is threading.main_thread(): fn()
+        else: self.events.put(("call", fn))
+
+    def park_job(self):
+        """A newer order came while a job was working: the job waits its turn and goes on afterwards, from where it was."""
+        job = self.job
+        if not job or not job.on or not job.steps or getattr(job, "secret_typed", False): return
+        try:
+            import resume
+            self.tasks.park(romanize(job.said or job.goal)[:70], resume.data_of(job, "parked"), task=self.job_task); self.job_task = None          # end_job leaves it waiting
+            self.show("label", "The other task waits, and goes on after this", 2.2)
+        except Exception: log_error(sys.exc_info())
+
+    def next_parked(self, tries=0):
+        """Goes on with the job that waited, when nothing else is happening."""
+        if not self.tasks.parked or self.job: return
+        if self.state in ("held", "work", "live") or getattr(self, "flowing", None):
+            if tries < 40: QTimer.singleShot(1500, lambda: self.next_parked(tries + 1))
+            return
+        t = self.tasks.take_parked()
+        if t and t.data: self.resume_job(t.data, t)
+
+    def go_on_parked(self, tid):
+        """The tray's Go on: this job now, the one running (if any) waits."""
+        with self.tasks.lock: t = next((x for x in self.tasks.parked if x.id == tid), None)
+        if not t: return
+        with self.tasks.lock:
+            if t in self.tasks.parked: self.tasks.parked.remove(t); self.tasks.parked.append(t)          # newest goes first
+        self.park_job(); self.end_job()
+        t = self.tasks.take_parked()
+        if t and t.data: self.resume_job(t.data, t)
+
+    def stop_task(self, tid):
+        self.tasks.stop(tid, "you stopped it"); self.tray_tick(True)
+
+    def stop_everything(self):
+        """"sab roko", Ctrl + Alt + Esc, Esc twice, or Stop all: every task, job, workflow and waiting job stops, every question that waits
+        for a yes is dropped, and an AI call that is in flight is given up."""
+        n = self.tasks.stop_all("sab roko")
+        self.halt = self.turn; self.turn_token[1].cancel("sab roko")
+        if self.job: self.end_job()
+        if getattr(self, "flowing", None): self.flowing["stop"] = True
+        commands.waiting.clear(); self.badges.hide(); self.picker.hide()
+        if getattr(self, "circling", None):
+            try: self.circling.cancel()
+            except Exception: pass
+        if self.state == "held": self.up(None, keep=False)
+        self.show("label", "Stopped everything" if n != 1 else "Stopped", 2)
+        self.tray_tick()
+
+    def all_tasks(self, word):
+        if word == "stop": self.stop_everything()
+        elif word == "pause":
+            self.tasks.pause_all(); self.show("label", "Everything paused. Say sab chalu karo", 3)
+        elif word == "go":
+            self.tasks.resume_all()
+            if self.job and self.job.paused(): self.job.go()
+            self.show("label", "Going on", 1.4)
+        elif word == "what":
+            self.talk.plain = True; self.talk.avoid = None
+            self.talk.answer("What is running", self.tasks.summary()); self.tray_tick(True)
+
+    def went_background(self):
+        """A command stepped off the screen: the person can speak again while it finishes."""
+        if self.state == "work": self.show("label", "Working on it. You can speak", 2.2)
+        self.tray_tick()
+
+    def later(self, value):
+        """What a background command shows, once the person is not speaking or giving an order. Marks are dropped
+        when another window is in front now, because they would point at the wrong place."""
+        item, window, made, token = value
+        if made < self.tasks.stopped_at or (token is not None and token.cancelled): return          # stopped meanwhile ("sab roko", Stop, Esc): never shown
+        if self.state in ("held", "work", "live") or self.typing.isVisible() or self.tasks.held.is_set():
+            if time.monotonic() - made < 300: QTimer.singleShot(400, lambda: self.events.put(("later", value)))
+            return
+        name, what = item
+        if name == "text": return                                                         # writing never lands in another window later
+        if name == "show" and isinstance(what, dict) and what.get("marks") and window and front_window() != window:
+            what = dict(what); what["marks"] = []
+            if not what.get("card"): return
+        self.events.put((name, what))
+
+    def tray_tick(self, asked=False):
+        try: self.tray.refresh(asked)
+        except Exception: log_error(sys.exc_info())
 
     def go_on(self, past, raw):
         """Words that belong to a job that has just ended, such as "no, the light one"."""
         if self.job: return
         self.past = None; mine = [None]
         past.tell = lambda kind, words: self.events.put(("call", lambda: self.job is mine[0] and self.job_news(kind, words)))
-        self.clear_stage(); self.job = mine[0] = past.after(raw); self.job.start()
+        self.clear_stage(); self.job = mine[0] = past.after(raw); self.track_job(self.job); self.job.start()
 
     # -- typing instead of talking
     def type_instead(self):
@@ -2473,6 +2655,8 @@ class Arvox:
     def job_word(self, raw):
         """"Wait", "continue", "next step", "stop", "yes", or the answer to a question. True when it was one of these."""
         job, t = self.job, commands.simple(raw); self.brief = False
+        word = tasks.heard(t)                                                   # "sab roko", "sab pause karo", "kya chal raha hai": about every task, before any job hears it
+        if word: self.events.put(("quiet", None)); self.events.put(("call", lambda: self.all_tasks(word))); return True
         self.spot.ready.wait(.35); writing = self.spot.box == "box" and not getattr(self.spot, "hands", False)
         if not job:
             if self.lesson and not self.lesson.done and re.search(auto.CHANGE, t) and not commands.quick(raw) and not writing:
@@ -2604,9 +2788,15 @@ class Arvox:
         except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
 
     def think(self, cfg, window, pcm, t0, job=None):
+        tok = self.tasks.watch(tasks.Token()); self.turn_token = (self.turn, tok); tasks.fresh_turn(window)          # Esc or "sab roko" cancels this turn, its AI call included
+        try:
+            with tasks.use(tok): self.think_now(cfg, window, pcm, t0, job, tok)
+        finally: self.tasks.unwatch(tok)
+
+    def think_now(self, cfg, window, pcm, t0, job, tok):
         try:
             order, my, hands_free = providers(cfg), self.turn, self.hands
-            stopped = lambda: self.halt == my
+            stopped = lambda: self.halt == my or tok.cancelled
             self.unsent = pcm
             t = time.time()
             if job and job.raw: raw, who, listen = job.raw, job.who, job.listen
@@ -2643,7 +2833,8 @@ class Arvox:
                     talk = cfg.get("talk_back") and not typed
                     if talk: self.talk_back(raw, plan[1], order)              # the reply is made while the command runs
                     acted = time.time()
-                    with instant.turn: text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])          # one command after another, in the order said
+                    with self.tasks.turn(romanize(raw)[:60] or plan[1], "command", tok):         # one command after another on the screen; a slow part can step off it
+                        text = commands.run(plan[0], raw, stopped, (self.router, order), notes := [])
                     instant.note("act", (time.time() - acted) * 1000); instant.note("total", (time.time() - t0) * 1000)
                     if text:                                         # the writing part of "open Notepad and write ..."
                         self.spot = screen.Spot(False); self.spot.box = screen.focus()
@@ -2665,7 +2856,7 @@ class Arvox:
                                     wait=time.time() - t0, early=bool(job), **look.last); look.last.clear()
                     return
                 except Problem as p:
-                    if stopped(): return
+                    if stopped() or (tasks.away() and p.kind == "bad" and str(p) == "Stopped"): return
                     if talk and p.kind not in ("show", "numbers", "pick", "ask", "unsure"): self.talk_back(raw, plan[1], order, f"it did not work: {p}")
                     if look.last: self.note_speed(do=1, step=plan[0][0][0], listen=listen, clean=clean, wait=time.time() - t0, **look.last); look.last.clear()
                     self.remember_command(raw, "shown" if p.kind in ("show", "numbers", "pick") else f"not done: {p}")
@@ -2682,7 +2873,10 @@ class Arvox:
             self.events.put(("text", (text, why, window, time.time() - t0)))
             self.note_speed(cursor=self.spot.box or "?", audio=len(pcm) / 32000, mic=getattr(self, "mic_time", 0), listen=listen, clean=clean,
                             wait=time.time() - t0, early=bool(job))
-        except Problem as p: self.events.put(("unsure" if p.kind == "unsure" else "problem", str(p)))
+        except tasks.Cancelled: pass                                                     # stopped while it waited for the screen
+        except Problem as p:
+            if tok.cancelled: return                                                    # "sab roko" already said what happened
+            self.events.put(("unsure" if p.kind == "unsure" else "problem", str(p)))
         except Exception: log_error(sys.exc_info()); self.events.put(("problem", "Something broke"))
 
     def note_speed(self, **numbers):
@@ -2741,6 +2935,9 @@ class Arvox:
         try:
             while True:
                 name, value = self.events.get_nowait()
+                if name == "stop":
+                    now_ = time.time(); twice = now_ - self.last_esc < .7; self.last_esc = now_
+                    if twice and (self.tasks.busy() or self.job): self.stop_everything(); continue          # Esc twice: everything stops
                 if name == "down": self.down()
                 elif name == "wake": self.down(True, value)
                 elif name == "numbers": self.badges.show_for(commands.waiting.get("things") or []); self.show("label", value, 15)
@@ -2760,7 +2957,7 @@ class Arvox:
                 elif name == "stop" and self.live: self.stop_live(True)
                 elif name == "stop" and self.state in ("idle", "label", "done", "error", "unsure") and (self.talk.isVisible() or self.stage.isVisible()): self.clear_stage(); self.show("idle")
                 elif name == "stop" and self.state == "held" and self.hands: self.up(None, keep=False)
-                elif name == "stop" and self.state == "work": self.halt = self.turn; self.show("label", "Stopped", 1.2)
+                elif name == "stop" and self.state == "work": self.halt = self.turn; self.turn_token[1].cancel("Esc"); self.show("label", "Stopped", 1.2)
                 elif name == "heard": self.heard = value
                 elif name == "quiet": self.show("idle"); self.heard_nothing()
                 elif name == "text": self.paste(*value)
@@ -2770,8 +2967,13 @@ class Arvox:
                     (self.window.caught if name == "captured" else self.window.trying)(*value)
                 elif name == "call": value()
                 elif name == "circle": self.circle()
+                elif name == "stopall": self.stop_everything()
+                elif name == "later": self.later(value)
+                elif name == "tasks": self.tray_due = True
         except queue.Empty: pass
         except Exception: log_error(sys.exc_info())
+        if self.tray_due: self.tray_due = False; self.tray_tick()
+        elif self.tray.isVisible() and time.time() - self.tray.looked > 1: self.tray.looked = time.time(); self.tray.settle()
         now = time.time(); self.showing = self.talk.isVisible() or self.stage.isVisible() or self.typing.isVisible()        # then Esc clears the screen
         if self.due and now > self.due and self.state not in ("held", "work", "live"): self.next_step(self.why)
         if self.badges.isVisible() and (now > commands.waiting.get("until", 0) or "things" not in commands.waiting): self.badges.hide()

@@ -22,16 +22,22 @@ PUBLIC_DONE = re.compile(r"^(?:pressed|double clicked) (?P<x>.*?(?:\b(?:send|sub
 def path(): return os.path.join(vault.HOME, "resume.sealed")
 
 
+def data_of(job, why="running"):
+    """What the job knows, as a dict that worker() can go on from. Also used when a newer order pushes a job aside (tasks.py)."""
+    steps = [s for s in job.steps if s != "finished"][-40:]
+    data = {"goal": job.goal, "said": job.said, "steps": steps, "news": [list(n) for n in job.news][-12:], "answers": job.answers[-8:],
+            "found": list(getattr(job, "found", []))[-10:], "apps": list(getattr(job, "apps", []))[-6:], "why": why, "at": time.time(),
+            "count": len(job.steps), "done_public": public_done(job.steps)}
+    t = getattr(job, "trail", None)
+    if t is not None: data["trail"], data["safe"], data["safe_of"] = t.dump(), t.last_verified(), len(t.rows)
+    return data
+
+
 def save(job, why="running"):
     """Writes what the job knows. Never fails the job."""
     try:
         if not job or not getattr(job, "said", ""): return False
-        steps = [s for s in job.steps if s != "finished"][-40:]
-        data = {"goal": job.goal, "said": job.said, "steps": steps, "news": [list(n) for n in job.news][-12:], "answers": job.answers[-8:],
-                "found": list(getattr(job, "found", []))[-10:], "apps": list(getattr(job, "apps", []))[-6:], "why": why, "at": time.time(),
-                "count": len(job.steps), "done_public": public_done(job.steps)}
-        t = getattr(job, "trail", None)
-        if t is not None: data["trail"], data["safe"], data["safe_of"] = t.dump(), t.last_verified(), len(t.rows)
+        data = data_of(job, why)
         os.makedirs(vault.HOME, exist_ok=True)
         with lock:
             if why == "running" and not getattr(job, "on", True): return False        # it was stopped meanwhile: the stop's note stays
@@ -71,7 +77,7 @@ def describe(data):
     """One line for the card: what it was and how far it got."""
     when = time.time() - data.get("at", 0)
     ago = "just now" if when < 90 else f"{int(when // 60)} min ago" if when < 3600 else f"{int(when // 3600)} h ago"
-    why = {"running": "Arvox closed before it finished", "stopped": "you stopped it", "gone": "it waited too long", "bad": "it hit a problem"}.get(data.get("why"), "it stopped")
+    why = {"running": "Arvox closed before it finished", "stopped": "you stopped it", "gone": "it waited too long", "bad": "it hit a problem", "parked": "a newer order came first"}.get(data.get("why"), "it stopped")
     return f"\"{data['said'][:80]}\": {len(data.get('steps', []))} steps done, stopped {ago} because {why}"
 
 
