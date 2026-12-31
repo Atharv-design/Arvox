@@ -1,5 +1,38 @@
 # What's new in Arvox
 
+## 0.46.0
+- Wake Arvox with just "Arvox"; "Hey Arvox" still works
+- An oddly spelled name no longer drops your order
+- Speak within 1.2 s of "Arvox", or say it all in one go
+- One-tap "Was that you?" after an unsure wake
+- Learns how you say "Arvox", only from real wakes
+- "Teach the name again" in the pill menu and voice page
+- Names on your screen are now spelling hints for speech
+- A misheard name asks "Did you mean Riya Sharma?"
+- Passwords, OTPs and card numbers never go as hints
+- Checks it is the same button just before pressing
+- Equal buttons named by their product card or row
+- Asks "Which one?" when two buttons look the same
+- "Isko / wahi wala" means the last button that worked
+- Waits until the window is ready, then acts
+- Checks each step worked; slow govt sites get more time
+- Never presses Next, +, OK or toggles twice by itself
+- Long tasks keep a short summary, so they stay on track
+- A long job past 16 steps continues as milestones
+- Filled forms and carts are never started over
+- Stops and asks when the same step keeps failing
+- Says "please check" when it cannot see a job finished
+- Hindi pay and buy buttons are never pressed
+
+## 0.45.0
+- See Arvox work: its own pointer goes to each button
+- A ring and a line say what it is doing, step by step
+- Your mouse is never taken for it
+- "Listening" shows the moment it hears its name
+- Didn't catch "Arvox"? It says so, never goes silent
+- End with "cancel" or "rehne do" to drop an order
+- No more "say continue" every 15 steps
+
 ## 0.44.1
 - Removed Bullets mode from Interview Copilot overlay
 - Keeps Answer, Code, Follow-up and Mock modes clean

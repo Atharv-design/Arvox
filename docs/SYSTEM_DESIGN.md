@@ -112,6 +112,16 @@ FreeLLMAPI runs on the user's own PC. Arvox looks for it at 127.0.0.1 on ports 3
 - It acts only when one order is clearly closest. In a text box, and before closing an app, it must be closer still.
 - Measured with Whisper large-v3-turbo on 48 short orders in computer-made Hindi voices: 12 percent were understood before and 69 percent now, none wrongly. Of 4,000 ordinary short sentences, none was taken for an order. The app also gives Whisper the names of common apps, which is not part of these numbers.
 
+## Names as hints, misheard names asked
+
+`hotwords.py`, setting `smart_names` (default on; off gives exactly the old hint and no name questions).
+
+- The speech-to-text hint (Whisper's prompt, at most 300 characters) is filled in a fixed order: the person's custom words, the words Arvox learned they say, the app in front, the parts of the window's title, the names of buttons, links and tabs on the screen, then contacts (most recently used first). A name that does not fit is left out whole; the custom words are never cut for names.
+- Nothing is read for it on the critical path: the screen names are the ones `look.live` already read while the person spoke (same window, at most 15 seconds old), and the contact names come from a cache refreshed in the background at most once a minute. Building it takes well under a millisecond.
+- Dropped: one letter, numbers only, anything over 40 characters or 5 words (a message or a mail's text), anything with 4 or more digits in a row or 12 or more digits in all (OTPs, card, account and phone numbers), addresses and links, words like password, PIN, OTP or CVV, password fields and the content of text boxes. Hindi-script names are written in Roman letters.
+- Privacy: this text stays on the PC, except as the prompt sent with the audio to the speech-to-text provider the person chose, which already hears the audio. It is not stored or logged.
+- After speech to text, `suggest()` finds words close to (not equal to) a known contact or screen name, comparing simple Hinglish sound keys (Reya / Riya / रिया) and spelling; the first sound must be alike and common words (kya, ko, bhej) never count. The text itself is never changed. When a WhatsApp message or a Gmail draft is for a name that is not in the contact book, one close name becomes "Did you mean Riya Sharma?" and two or more become a numbered question. A name known as said asks nothing.
+
 ## Live mode
 
 - An extra setting, off by default. A tap on the shortcut or "Hey Arvox" starts a session (`live.py`), and holding the shortcut works as before.
@@ -453,6 +463,10 @@ Job Outreach (0.42.0): an address listed on a company's site, GitHub or Play Sto
 ## Web pages without the extension
 
 0.44.0, agreed by all four reviewers: Chrome 138 and later, and Edge, give Windows a native UI Automation description of the page, so the extension is optional. `webuia.py` adds what the extension had: the deny list on the address bar and on every web document's own address (frames included), at reading time and again at press time; the page's address bound to every row and compared before an action (by site, port, path and query, "#/route" kept), and an unknown address refuses the action; a control found again only when it is clearly the same one (same kind and name, the page's own id when it has one, never two equal ones at similar places); Invoke only when Windows confirms that the control itself is at that point (ElementFromPoint, CompareElements up to four parents), else the checked mouse path. Typing stays real keyboard input. `private/tests/webuia_live.py` checks it on real Chrome and Edge with Arvox's own test page.
+
+## Seeing Arvox work
+
+0.45.0 (Phase 0 of the final plan). `ghost.py` and the `Ghost` sheet: right before each action the job asks Qt to draw Arvox's own pointer gliding to the control, a ring round it and a pill with the step ("Step 3 . Pressing ...", "2/5 . ..." in a plan), waits until Qt confirms the drawing (at most 350 ms, else it goes on without it) and the 240 ms glide, then acts. The press call re-finds the control after the glide; if it moved more than 12 px the pointer follows it first. The sheet lets every click through, never takes focus, never moves the real mouse, leaves the control's centre unpainted (Windows' own check of what is at that point still sees the control), maps monitors with Windows' own rectangles, and is hidden (confirmed by Qt, then DwmFlush) before Arvox compares screen pixels. "Listening" shows at once when the ear hears the name; an order ending in a cancel phrase is dropped (only a bare cancel when dictating into a box; a bare cancel during a job stops the job); the 15-step pause is replaced by a note at 20 minutes and a question at 40.
 
 ## Keeping the memory safe
 

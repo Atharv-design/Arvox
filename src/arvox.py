@@ -18,7 +18,7 @@ from collections import deque
 import keyring
 from pynput import keyboard
 from PySide6.QtCore import (Property, QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRectF, Qt, QTimer)
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QFontMetrics, QLinearGradient, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QFontDatabase, QIcon, QPainter, QFontMetrics, QLinearGradient, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -29,6 +29,7 @@ import agents
 import agents_ui
 import reply
 import files
+import ghost
 import guide
 import live
 import look
@@ -38,6 +39,7 @@ import suggest
 import tasks
 import update
 import wake
+import wakegate
 import who
 import wishes
 from ai import PROVIDERS, Problem, Router, nice, plenty
@@ -64,7 +66,8 @@ STOP_ALL_KEY = (True, False, True, 0x1B)                                    # Ct
 CIRCLE_KEY = (True, False, True, 0x20)                    # Ctrl + Alt + Space opens Circle to Ask
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True, "engine_keep": False, "apps_signed": [], "agent_provider": "", "agent_models": {}, "talk_back": False, "call_me": "", "talk_manner": "Friendly", "talk_own": ""}
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True, "engine_keep": False, "apps_signed": [], "agent_provider": "", "agent_models": {}, "talk_back": False, "call_me": "", "talk_manner": "Friendly", "talk_own": "", "smart_names": True, "wake_gates": True, "long_tasks": True}
+DEFAULTS.update(action_contract=True, settle_proof=True)          # Phase 3: every action has a contract (contract.py); Phase 4: act when ready, prove the change (settle.py)
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -518,6 +521,10 @@ class Pill(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton: return
         if self.moved: self.app.put(x=self.x(), y=self.y())
+        elif self.last == "asked" and self.app.state == "asked":                         # "Was that you?": Yes or No
+            yes, no = self.ask_chips(); at = e.position()
+            if yes.adjusted(-6, -6, 6, 6).contains(at): self.app.wake_answer(True)
+            elif no.adjusted(-6, -6, 6, 6).contains(at): self.app.wake_answer(False)
         elif self.last in ("job", "live") and not self.on_stop(e.position()): self.app.type_instead()
         elif self.on_stop(e.position()) and self.last == "job": self.app.end_job("Stopped")
         elif self.on_stop(e.position()): self.app.stop_live() if self.app.live else self.app.up(front_window())             # what was said so far is used. Esc drops it
@@ -532,7 +539,7 @@ class Pill(QWidget):
     # -- motion
     def scene(self):
         a = self.app
-        if a.state in ("held", "work", "live") and not a.certain: return "idle"
+        if a.state in ("work", "live") and not a.certain: return "idle"                     # listening is always shown at once: a slow reply never looks like a miss
         if a.state == "held": return "wave" if a.rec.live else "wait"
         if a.state == "work": return "clean" if a.heard else "read"
         if a.state == "done": return "words"
@@ -543,7 +550,7 @@ class Pill(QWidget):
         text = {"clean": self.app.heard, "words": self.app.said}.get(sc, self.app.note)
         wide = self.big.horizontalAdvance(text[-80:].replace("\n", " "))
         return {"idle": (62, 30) if self.over else (54, 26), "wait": (74, 32), "wave": (222, 42), "live": (330, 44), "read": (58, 44), "job": (min(352, self.big.horizontalAdvance(self.app.job.say if self.app.job else "") + 104), 42),
-                "clean": (min(340, wide + 66), 40), "words": (min(340, wide + 66), 40)}.get(sc, (min(340, wide + 38), 34))
+                "clean": (min(340, wide + 66), 40), "words": (min(340, wide + 66), 40), "asked": (250, 38)}.get(sc, (min(340, wide + 38), 34))
 
     def moving(self):
         w, h = self.size_for(self.scene())
@@ -692,6 +699,19 @@ class Pill(QWidget):
             c = QColor(INK); c.setAlphaF(k); p.setPen(c); p.drawText(QPointF(wx, base + 9 * (1 - k) ** 2), w)
         self.words(p, box, y, self.app.said, 41, paint)
 
+    def ask_chips(self):
+        """Where Yes and No are, in "Was that you?"."""
+        x, y = self.width() / 2 + self.w / 2, self.height() / 2
+        return QRectF(x - 104, y - 12, 46, 24), QRectF(x - 52, y - 12, 42, 24)
+
+    def draw_asked(self, p, box, x, y, t, age):
+        """After a doubtful wake that brought no words: one tap tells Arvox whether it was the user."""
+        p.setPen(QColor(INK)); p.setFont(font(13, 600))
+        p.drawText(QRectF(box.left() + 16, box.top(), box.width() - 120, box.height()), Qt.AlignVCenter | Qt.AlignLeft, self.app.note)
+        for r, text, color in zip(self.ask_chips(), ("Yes", "No"), (GREEN, SOFT)):
+            p.setPen(Qt.NoPen); p.setBrush(QColor(TINT)); p.drawRoundedRect(r, 12, 12)
+            p.setPen(QColor(color)); p.setFont(font(12, 700)); p.drawText(r, Qt.AlignCenter, text)
+
     def draw_note(self, p, box, x, y, t, age):
         p.setPen(QColor(RED if self.app.state == "error" else AMBER if self.app.state == "unsure" else INK)); p.setFont(font(14, 600))
         p.drawText(box, Qt.AlignCenter, self.app.note)
@@ -779,7 +799,7 @@ class Window(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.check_id, self.mic_test, self.takes, self.got = 0, None, None, []
+        self.check_id, self.mic_test, self.takes, self.got, self.name_only = 0, None, None, [], False
         self.teach_clock = QTimer(self); self.teach_clock.timeout.connect(self.teach_step)
         self.setWindowTitle(APP); self.setStyleSheet(f"Window {{ background: {CREAM}; }}")
         self.setAttribute(Qt.WA_StyledBackground)
@@ -938,9 +958,9 @@ class Window(QWidget):
         lang = Chips(list(LANGS), cfg["language"], lambda v: app.put(language=v)); lang.setFixedWidth(200)
         row.addWidget(lang); c.box.addLayout(row)
         row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0)
-        words.addWidget(label("Say \u201cHey Arvox\u201d to start", 14, 600))
+        words.addWidget(label(f"Say \u201c{app.wake_word()}\u201d to start", 14, 600))
         words.addWidget(label("The mic stays on. Only this PC listens for the name.", 12, 400, SOFT)); row.addLayout(words, 1)
-        row.addWidget(Switch(cfg["hey"], "Say Hey Arvox to start", app.set_hey)); c.box.addLayout(row)
+        row.addWidget(Switch(cfg["hey"], f"Say {app.wake_word()} to start", app.set_hey)); c.box.addLayout(row)
         row = QHBoxLayout(); row.setSpacing(10); words = QVBoxLayout(); words.setSpacing(0); words.addWidget(label("Listen only to my voice", 14, 600))
         self.me_text = label("", 12, 400, SOFT); words.addWidget(self.me_text); row.addLayout(words, 1)
         self.me_btn = button("", "soft", self.open_voice, 12); row.addWidget(self.me_btn)
@@ -1075,10 +1095,13 @@ class Window(QWidget):
         self.line_text = label("", 13, 400, SOFT, True); row.addWidget(self.line_text, 1); c.box.addLayout(row); col.addWidget(c)
         c = Card(8); c.box.addWidget(label("Your voice stays on this PC as a list of numbers. The recordings are deleted. This keeps other people out, but it is not a lock.", 12, 400, SOFT, True))
         row = QHBoxLayout(); self.teach = button("Start", "soft", self.teach_voice, 14, 800); row.addWidget(self.teach); row.addStretch()
+        self.name_again = button("Teach the name again", "link", self.app.teach_name, 12); row.addWidget(self.name_again)
         self.forget = button("Forget my voice", "link", self.forget_voice, 12); row.addWidget(self.forget); c.box.addLayout(row); col.addWidget(c)
         col.addStretch(); return page
 
-    def lines(self): return ["Hey Arvox"] * 5 + (READ_EN if self.app.cfg["language"] == "English" else READ)
+    def lines(self):
+        name = [self.app.wake_word()] * 5                                       # with "wake_gates": plain "Arvox", the way it is said to wake it
+        return name if self.name_only else name + (READ_EN if self.app.cfg["language"] == "English" else READ)
 
     def show_voice(self, text=""):
         """Keeps the voice page and its row in Preferences in step."""
@@ -1089,14 +1112,15 @@ class Window(QWidget):
         self.forget.setVisible(known and not self.takes); self.teach.setText("Stop" if self.takes else "Start again" if known else "Start")
         if self.takes: self.line_no.setText(f"{n + 1} of {len(all_)}"); self.line.setText(all_[n]); self.line_text.setText(text or ("Say it, then pause." if n < 5 else "Read it aloud."))
         else: self.line_no.setText(""); self.line.setText("Arvox knows your voice." if known else "Five times the name, then five lines."); self.line_text.setText(text or ("Only you can use it now." if known and self.app.cfg["only_me"] else ""))
+        self.name_again.setVisible(known and not self.takes and self.app.gates())
 
     def open_voice(self):
-        self.pages.setCurrentIndex(len(TABS)); self.tabs.paint(""); self.got = []; self.app.put(voice_asked=True); self.show_voice()
+        self.pages.setCurrentIndex(len(TABS)); self.tabs.paint(""); self.got = []; self.name_only = False; self.app.put(voice_asked=True); self.show_voice()
 
     def forget_voice(self): self.app.learned(None); self.show_voice("Forgotten.")
 
     def teach_voice(self):
-        if self.takes: self.end_teaching(); self.show_voice(); return
+        if self.takes: self.end_teaching(); self.name_only = False; self.show_voice(); return
         if self.mic_test or self.app.state in ("held", "work"): return
         if mic_blocked(): self.show_voice("Allow the microphone in Windows first."); return
         rec = Recorder()
@@ -1133,17 +1157,20 @@ class Window(QWidget):
         if len(self.got) < len(self.lines()): self.show_voice("Good. Next one."); return
         got = self.got; self.end_teaching(); self.got = []; self.show_voice("Learning..."); self.teach.setEnabled(False)
 
+        only_name = self.name_only
+
         def run():
             try:
-                name = wake.learn([raw for _, raw in got[:5]]); mine = who.average([v for v, _ in got[5:]])
-                said = who.model.print(b"".join(who.trimmed(raw) for _, raw in got[:5]))                       # the name must be the same person too
+                name = wake.learn([raw for _, raw in got[:5]]); mine = who.average([v for v, _ in got[5:]]) if not only_name else self.app.owner      # only the name: the voice lines are kept
+                said = who.model.print(b"".join(who.trimmed(raw) for _, raw in got[:5])) if mine is not None else None          # the name must be the same person too
                 if said and who.like(said, mine) < .34: name = "other"
-                prints = [p for p in (who.model.print(who.trimmed(raw)) for _, raw in got[:5]) if p]; called = who.calling([v for v, _ in got[5:]], prints)
+                prints = [p for p in (who.model.print(who.trimmed(raw)) for _, raw in got[:5]) if p]
+                called = (who.calling([mine], prints) if prints else self.app.called) if only_name and mine is not None else None if only_name else who.calling([v for v, _ in got[5:]], prints)
             except Exception: log_error(sys.exc_info()); name, mine, called = None, None, None
             self.app.events.put(("call", lambda: done(name, mine, called)))
 
         def done(name, mine, called):
-            self.teach.setEnabled(True)
+            self.teach.setEnabled(True); self.name_only = False
             if name == "other": self.show_voice("The name and the lines sounded like two people. Try once more."); return
             if not name: self.show_voice("The five names did not sound alike. Try once more."); return
             self.app.learned(name, mine, called); self.show_voice()
@@ -1279,7 +1306,7 @@ class Window(QWidget):
         self.hot_chips.paint(cfg["hotkey"]); self.style_chips.paint(cfg["style"]); self.style_hint(cfg["style"])
         if not self.app.keys.capture:
             self.hot.setText(cfg["hotkey"]); self.hot_hint()
-        self.one_key.setText(f"Hold {cfg['hotkey']}" + (" or \u201cHey Arvox\u201d" if cfg["hey"] else " and say"))
+        self.one_key.setText(f"Hold {cfg['hotkey']}" + (f" or \u201c{self.app.wake_word()}\u201d" if cfg["hey"] else " and say"))
         self.live_text.setText(f"Keep talking, and each thing is done at once. Tap {cfg['hotkey']} to start and to stop, or say \u201cbas\u201d.")
         if self.s1.done and not self.mic_test:
             self.mic_text.setText("Working"); self.mic_btn.setText("Test")
@@ -1494,6 +1521,105 @@ class Stage(QWidget):
         for i in range(8, 0, -1): p.setBrush(QColor(0, 0, 0, 6)); p.drawRoundedRect(box.adjusted(-i, -i + 3, i, i + 3), 11 + i, 11 + i)
         p.setBrush(QColor(CARD)); p.setPen(QPen(QColor("#F0B48F"), 1)); p.drawRoundedRect(box, 11, 11)
         p.setPen(QColor(INK)); p.setFont(f); p.drawText(box.adjusted(13, 8, -11, -7), Qt.TextWordWrap, m.text)
+
+
+CANCEL_TAIL = r"(?:^|[\s,.!?])(?:cancel(?: karo| kar do| it)?|nahi nahi|nahin nahin|rehne do|rahne do|chhodo|chodo|mat karo|never ?mind|forget it|ruko nahi)(?:[\s,]+(?:yaar|yar|bhai|please|plz|abhi|na))*[\s.!?,\u2026]*$"
+CANCEL_ONLY = r"^\W*(?:arvox\W+)?(?:cancel(?: karo| kar do| it)?|nahi nahi|nahin nahin|rehne do|rahne do|chhodo|chodo|mat karo|never ?mind|forget it)(?:[\s,]+(?:yaar|yar|bhai|please|plz|abhi|na))*[\s.!?,\u2026]*$"
+
+
+def monitors():
+    """(Qt screen, left, top, right, bottom) in Windows' real pixels for every monitor, matched by the device name; [] off Windows."""
+    if not screen.WIN: return []
+    try:
+        import ctypes
+        from ctypes import wintypes as w
+        class INFO(ctypes.Structure): _fields_ = [("size", w.DWORD), ("rc", w.RECT), ("work", w.RECT), ("flags", w.DWORD), ("name", w.WCHAR * 32)]
+        out, qs = [], {s.name(): s for s in QApplication.screens()}
+        def each(h, dc, rc, data):
+            i = INFO(); i.size = ctypes.sizeof(INFO)
+            if ctypes.windll.user32.GetMonitorInfoW(h, ctypes.byref(i)) and i.name in qs: out.append((qs[i.name], i.rc.left, i.rc.top, i.rc.right, i.rc.bottom))
+            return True
+        CB = ctypes.WINFUNCTYPE(ctypes.c_int, w.HMONITOR, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+        ctypes.windll.user32.EnumDisplayMonitors(None, None, CB(each), 0)
+        return out
+    except Exception:
+        return []
+
+
+class Ghost(QWidget):
+    """Arvox's own pointer (ghost.py): it glides to the control Arvox is about to use, a ring goes round it, and a pill says what
+    it is doing. Drawn on a clear sheet that every click goes through; it never takes focus and never moves the real mouse.
+    The very middle of the control is left clear, so that Windows' check of what is at that point still sees the control."""
+    def __init__(self):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.box, self.text, self.zero, self.ratio, self.born, self.start, self.end = None, "", QPointF(), 1.0, 0.0, QPointF(), QPointF()
+        self.timer = QTimer(self); self.timer.setInterval(16); self.timer.timeout.connect(self.beat)
+
+    def home_for(self, x, y):
+        """The Qt screen that holds the physical point (x, y), and that screen's physical top-left corner. Windows gives each
+        monitor's real rectangle; Qt's logical geometry alone is wrong when monitors have different scales or one is left of 0."""
+        for s, left, top, right, bottom in monitors():
+            if left <= x < right and top <= y < bottom: return s, QPointF(left, top)
+        home = QApplication.primaryScreen()
+        for s in QApplication.screens():
+            g, k = s.geometry(), s.devicePixelRatio()
+            if g.x() <= x < g.x() + g.width() * k and g.y() <= y < g.y() + g.height() * k: home = s
+        return home, QPointF(home.geometry().x(), home.geometry().y())
+
+    def go(self, box, text):
+        self.text, self.born = text, time.time()
+        if box:
+            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2; home, phys = self.home_for(x, y)
+        else:
+            home = QApplication.primaryScreen(); box = None; phys = QPointF(home.geometry().x(), home.geometry().y())
+        old = self.end if self.isVisible() else None
+        self.zero, self.ratio = phys, home.devicePixelRatio()
+        if self.geometry() != home.geometry(): self.setGeometry(home.geometry())
+        self.box = QRectF((box[0] - self.zero.x()) / self.ratio, (box[1] - self.zero.y()) / self.ratio, (box[2] - box[0]) / self.ratio, (box[3] - box[1]) / self.ratio) if box else None
+        if self.box:
+            c = self.box.center(); self.end = QPointF(c.x() + 11, c.y() + 11)        # the tip stops just beside the middle, never on it
+            here = QCursor.pos() - home.geometry().topLeft()
+            self.start = old if old is not None else QPointF(here.x(), here.y())
+            if calm(): self.start = self.end
+        if not self.isVisible(): self.show(); self.raise_()
+        self.timer.start(); self.update()
+
+    def clear(self): self.timer.stop(); self.box = None; self.text = ""; self.hide()
+
+    def beat(self):
+        if time.time() - self.born > 1.6: self.clear(); return        # gone well before Arvox looks at the screen again
+        self.update()
+
+    def tip(self):
+        t = 1.0 if calm() else min(1.0, (time.time() - self.born) / ghost.GLIDE); t = 1 - (1 - t) ** 3
+        return QPointF(self.start.x() + (self.end.x() - self.start.x()) * t, self.start.y() + (self.end.y() - self.start.y()) * t), t
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        fade = max(0.0, min(1.0, (1.6 - (time.time() - self.born)) / .3))
+        if self.box:
+            at, t = self.tip()
+            if t > .55:                                              # the ring, round the control, its middle left clear
+                r = self.box.adjusted(-6, -5, 6, 5); line = QPainterPath(); line.addRoundedRect(r, 9, 9)
+                p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor(255, 255, 255, int(200 * fade)), 6)); p.drawPath(line)
+                c = QColor(LOGO); c.setAlpha(int(255 * fade)); p.setPen(QPen(c, 2.6)); p.drawPath(line)
+            arrow = QPainterPath(); x, y, k = at.x(), at.y(), 1.35        # a pointer, its tip at `at`
+            for dx, dy in ((0, 0), (0, 21), (5.5, 16), (9.5, 25), (13, 23.5), (9, 14.5), (16, 14.5)):
+                (arrow.moveTo if not arrow.elementCount() else arrow.lineTo)(x + dx * k, y + dy * k)
+            arrow.closeSubpath()
+            p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, int(60 * fade))); p.drawPath(arrow.translated(1.5, 2))      # a soft shadow
+            p.setPen(QPen(QColor(255, 255, 255, int(255 * fade)), 2)); c = QColor(LOGO); c.setAlpha(int(255 * fade)); p.setBrush(c); p.drawPath(arrow)
+        if self.text:
+            f = font(12, 700); fm = QFontMetrics(f); w = min(fm.horizontalAdvance(self.text) + 44, self.width() - 20); h = 30
+            if self.box:
+                x = max(10, min(self.box.center().x() - w / 2, self.width() - w - 10)); y = max(self.box.bottom() + 16, self.end.y() + 40)       # below the pointer
+                if y + h > self.height() - 10: y = self.box.top() - h - 14
+            else: x, y = (self.width() - w) / 2, self.height() - h - 70
+            pill = QRectF(x, y, w, h); bg = QColor(INK); bg.setAlpha(int(235 * fade))
+            p.setPen(Qt.NoPen); p.setBrush(bg); p.drawRoundedRect(pill, 15, 15)
+            fg = QColor("#FFFFFF"); fg.setAlpha(int(255 * fade)); p.setPen(fg); p.setFont(f)
+            p.drawText(pill.adjusted(16, 0, -12, 0), Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(self.text, Qt.ElideRight, int(w - 28)))
 
 
 class Talk(QWidget):
@@ -1725,6 +1851,10 @@ READ_EN = ["The weather is lovely today, so let us go for a short walk outside."
 class Arvox:
     def __init__(self, qt, server=None, quiet=False):
         self.qt, self.server, self.cfg = qt, server, load_config()
+        import hotwords; hotwords.ON = bool(self.cfg.get("smart_names", True))          # names as hints and suggestions (hotwords.py)
+        try:
+            import spine; spine.on = bool(self.cfg.get("long_tasks", True))          # long tasks (Phase 5); off = the old way exactly
+        except Exception: pass
         def clean():                                           # Windows shutting down or signing out is not a crash
             try:
                 import health; health.stopped_cleanly()
@@ -1735,6 +1865,7 @@ class Arvox:
         self.state, self.note, self.until, self.heard = "idle", "", 0, ""
         self.rec, self.opening, self.held_at, self.fail = Recorder(), None, 0, None
         self.ears, self.hands, self.asked, self.live, self.told, self.certain, self.woke, self.voice = None, False, 0, None, 0, True, 0, wake.load_voice(FOLDER); self.kept = None; self.owner, self.called, self.refusals = wake.load_who(FOLDER), wake.load_who(FOLDER, "called"), 0
+        self.wake_level, self.wake_score, self.gated, self.trusted, self.followed, self.wake_doubt = wakegate.Level(FOLDER), 0, False, False, True, False      # just "Arvox" (wakegate.py)
         self.window, self.spot, self.said = None, screen.Spot(False), ""
         self.turn, self.halt, self.early, self.used, self.no_early = 0, -1, None, [], 0
         self.last, self.took, self.via, self.unsent = "", None, "", None
@@ -1742,6 +1873,7 @@ class Arvox:
                              lambda task: self.cfg["voice_model" if task == "speech" else "text_model"])
         self.keys_out = keyboard.Controller()
         self.pill = Pill(self); self.pill.show(); self.badges, self.picker, self.stage, self.talk = Badges(), Picker(self), Stage(), Talk(self)
+        self.ghost = Ghost(); ghost.widget = self.ghost; ghost.post = lambda fn: self.on_main(fn)          # Arvox's own pointer shows what it is doing (ghost.py)
         self.follower, self.lesson, self.count, self.thinking, self.due, self.why, self.showing = None, None, 0, False, 0, "", False
         self.brief = False; self.typing, self.past = Typing(self), None                          # the typing box, and the job that has just ended
         self.job = None                                                     # something that Arvox does on its own, step by step
@@ -1758,6 +1890,10 @@ class Arvox:
         self.tasks.on_change(lambda task: self.events.put(("tasks", None)))
         self.tasks.on_leave = lambda task: self.events.put(("call", self.went_background))
         files.allowed.update(on=self.cfg["files"], more=self.cfg["folders"])
+        try:
+            import contract, settle
+            contract.on, settle.on = bool(self.cfg.get("action_contract", True)), bool(self.cfg.get("settle_proof", True))          # off = the old behaviour exactly
+        except Exception: log_error(sys.exc_info())
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
         self.keys.extra = {CIRCLE_KEY: "circle", STOP_ALL_KEY: "stopall"}    # Circle to Ask: Ctrl + Alt + Space; stop every task: Ctrl + Alt + Esc
         self.keys.touched = lambda: self.job and self.job.touched()
@@ -1816,6 +1952,12 @@ class Arvox:
 
     def put(self, **kw):
         self.cfg.update(kw); save_config(self.cfg)
+        if "smart_names" in kw: import hotwords; hotwords.ON = bool(kw["smart_names"])
+        if wakegate.KEY in kw and getattr(self, "ears", None): self.set_hey(True)         # a fresh ear: off is the old level exactly, on is the learned one
+        if "long_tasks" in kw:
+            try:
+                import spine; spine.on = bool(kw["long_tasks"])
+            except Exception: pass
         if getattr(self, "brain", None):
             try: self.brain.memory.preferences(self.cfg)                                          # a copy of the choices travels with the memory
             except Exception: pass
@@ -1902,18 +2044,36 @@ class Arvox:
         """Starts or stops waiting for "Hey Arvox"."""
         if self.ears: self.ears.stop(); self.ears = None
         if on:
-            try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)), self.voice, self.called if self.cfg["only_me"] else None)
+            gates = self.gates(); owner = (self.called if self.called is not None or not gates else self.owner) if self.cfg["only_me"] else None     # gate 2: the voice, before speech to text
+            try: self.ears = wake.Listener(lambda how: self.events.put(("wake", how)), self.voice, owner)
             except OSError: log_error(sys.exc_info())
-            if getattr(self, "ears", None): self.ears.on_refused = lambda: self.tell_once("wake-voice", "I heard \u201cHey Arvox\u201d, but not in your voice")
+            if getattr(self, "ears", None):
+                self.ears.on_refused = lambda: self.tell_once("wake-voice", f"I heard \u201c{self.wake_word()}\u201d, but not in your voice")
+                if gates: self.wake_level.apply(self.ears.ear)
         self.put(hey=on)
         if self.window: self.window.refresh()
 
+    def gates(self):
+        """Just "Arvox", with the gates of wakegate.py. Off: the old "Hey Arvox" rules exactly."""
+        return bool(self.cfg.get(wakegate.KEY, True))
+
+    def wake_word(self): return "Arvox" if self.gates() else "Hey Arvox"
+
     def learned(self, voice, owner=None, called=None):
         """Keeps or forgets the user's voice and how they say the name, and starts to listen that way."""
+        if self.gates() and voice is not self.voice: self.wake_level.reset()           # new recordings of the name: the old level no longer counts
         self.voice, self.owner, self.called = voice, owner, called
         try: wake.save_voice(FOLDER, voice, owner, called)
         except OSError: log_error(sys.exc_info())
         if self.ears: self.set_hey(True)
+
+    def teach_name(self):
+        """Records the name again, five times plain "Arvox". The voice lines are kept when a voice is already known."""
+        self.open()
+        w = self.window
+        if not w or w.takes: return
+        w.open_voice(); w.name_only = self.owner is not None; w.show_voice(); w.teach_voice()
+        if not w.takes: w.name_only = False                                        # it did not start (mic busy or blocked): Start is the full teaching again
 
     def use_voice(self, on):
         """Listens only to the user's voice, or to everybody."""
@@ -2020,6 +2180,7 @@ class Arvox:
         if self.unsent: m.addAction("Try again", self.again)
         m.addAction("Copy last text", lambda: self.qt.clipboard().setText(self.last)).setEnabled(bool(self.last))
         if self.new and not self.updating: m.addAction(f"Update to Arvox {self.new['version']}", self.start_update)
+        if self.gates(): m.addAction("Teach the name again", self.teach_name)
         m.addAction("Settings", self.open); m.addAction("Quit Arvox", self.quit)
         m.exec(where)
 
@@ -2084,10 +2245,15 @@ class Arvox:
         self.turn += 1; self.early = None; self.hands = hands
         # A name that was heard clearly shows at once. A doubtful one is only a small light until the words prove it.
         self.certain = not hands or how > wake.CERTAIN or providers(self.cfg)[0] not in FREE; self.woke = round(how, 2) if hands else 0
+        self.gated = hands and self.gates(); self.followed = not self.gated                      # gate 3 (speech follows) is still ahead
+        if self.gated:
+            self.wake_score = getattr(self.ears, "score", 0) or how
+            self.wake_doubt = wakegate.doubtful(how)                                             # the old ear would not have woken for it
+            self.trusted = not self.wake_doubt or bool(self.ears and self.ears.owner is not None)          # gate 2 was checked, or the ear was as sure as before
         self.rec.guard = who.Guard(self.owner) if self.owner and self.cfg["only_me"] else None
         self.opening = threading.Thread(target=self.open_mic, args=(dict(self.cfg), self.turn), daemon=True); self.opening.start()
         threading.Thread(target=self.warm_up, daemon=True).start()
-        if hands and self.cfg["live"]: self.go_live(True)
+        if hands and self.cfg["live"] and not self.gated: self.go_live(True)               # with the gates, live mode begins once speech followed the name
 
     # -- live mode
     def use_live(self, on):
@@ -2141,7 +2307,7 @@ class Arvox:
                     data = [b for i, b in enumerate(data) if not any(a <= i < z for a, z in out)]
                 began, pcm = time.time(), louder(b"".join(data))
                 guide.voice.stop()                                                                        # the person speaks: Arvox stops reading aloud
-                try: raw, who_, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", ("Hey Arvox. " if s.named else "") + self.hint_words(cfg))
+                try: raw, who_, _ = self.router.transcribe(order, pcm, LANGS[cfg["language"]], cfg["language"] == "Hinglish", ((("Arvox. " if self.gated else "Hey Arvox. ") if s.named else "") + self.hint_words(cfg)))
                 except Problem as p:
                     said = ""
                     if p.kind in ("net", "server"):                                                       # no internet: a few fixed commands still work, heard on this PC
@@ -2154,8 +2320,11 @@ class Arvox:
                         self.events.put(("problem", str(p)))
                         if p.kind in ("key", "net"): self.events.put(("call", lambda: self.live is s and self.stop_live(True, str(p)))); break
                         continue
-                rest = wake.after_name(raw)
-                if s.named and rest is None and self.woke > .8: rest = wake.drop_name(raw)
+                if self.gated: rest = wakegate.order_from(raw, self.trusted, self.woke > .8) if s.named else wakegate.strip_name(raw)[0]
+                else:
+                    rest = wake.after_name(raw)
+                    if s.named and rest is None and self.woke > .8: rest = wake.drop_name(raw)
+                if s.named and rest is not None and self.gated and re.search(r"\w", rest): self.events.put(("call", lambda: self.wake_confirmed()))
                 if s.named and rest is None: self.events.put(("call", lambda: self.live is s and self.stop_live(True))); break       # it was not the name after all
                 if rest is not None: raw = rest
                 s.named, self.certain, s.heard = False, True, time.time()
@@ -2209,14 +2378,24 @@ class Arvox:
         is done quickly. Everything else ends two seconds after the last word."""
         rec, began = self.rec, time.time()
         rec.near(); time.sleep(.3); start = rec.heard                                   # the last sound of the name itself
+        follow = wakegate.Follow(began, start) if self.gated else None                  # an order in the same breath goes on past this moment, so it passes at once
         while self.turn == turn and self.state == "held":
             time.sleep(.03)
             job, quiet = self.early, rec.silence()
+            if follow and not self.followed:                                            # gate 3: speech must follow the name quickly
+                seen = follow.look(rec.heard, time.time())
+                if seen == "none": self.note_speed(wake=self.woke, name=-1); self.events.put(("cancel", None)); self.events.put(("call", lambda: self.wake_nothing(turn))); return
+                if seen != "ok": continue
+                self.followed = True
+                if self.cfg["live"]: self.events.put(("call", lambda: self.turn == turn and self.state == "held" and not self.live and self.go_live(True))); return
             fresh = job and job.done.is_set() and rec.heard <= job.heard + 1
             if rec.heard - start < 6:
                 if time.time() - began > 3.5: self.note_speed(wake=self.woke, name=int(not job.other) if job and job.done.is_set() else -1); self.events.put(("cancel", None)); return
                 continue
-            if fresh and job.other: self.note_speed(wake=self.woke, name=0); self.events.put(("cancel", None)); return               # somebody said something else
+            if fresh and job.other:                                                                                                    # somebody said something else
+                self.note_speed(wake=self.woke, name=0); self.events.put(("cancel", None))
+                if self.gated: self.events.put(("call", self.wake_false))
+                return
             wait = 2.0
             if fresh and job.raw: wait = (.65 if len(job.plan[0]) == 1 and commands.quick(job.raw) else .9) if job.plan else 2.0
             if fresh and job.raw and self.job and not auto.control(commands.simple(job.raw), self.job): wait = 1.2
@@ -2225,19 +2404,24 @@ class Arvox:
 
     def hint_words(self, cfg):
         """Spelling hints for speech to text: the person's own words, the words Arvox learned they say often, and the app in front.
-        Nothing from the screen's text goes with it."""
+        With "smart_names" on, also the names on the screen and the person's contacts (hotwords.py); never secrets or long text."""
         try:
             import accent
             learned = accent.hints()
         except Exception: learned = ""
         app = (self.spot.app if getattr(self, "spot", None) and self.spot.app else getattr(self.spot, "site", "")) if getattr(self, "spot", None) else ""
+        import hotwords
+        hotwords.ON = bool(cfg.get("smart_names", True))
+        if hotwords.ON:
+            try: return hotwords.prompt(cfg["words"], learned, app, hotwords.screen_names(), hotwords.people(), budget=288)     # names on the screen and contacts too
+            except Exception: pass
         return ", ".join(x for x in (cfg["words"], learned, app) if x)[:300]
 
     def text_of(self, cfg, order, pcm, hands, final=False):
         """Speech to text. After "Hey Arvox", the name must really be in it and is taken off. None when it is not there.
         With no internet, a few fixed commands are still understood on this PC (offline.py)."""
         words = self.hint_words(cfg)
-        words = ("Hey Arvox. " + words).strip() if hands else words
+        words = (("Arvox. " if self.gated else "Hey Arvox. ") + words).strip() if hands else words          # gate 4: the name as a hint word
         try:
             if final and cfg.get("instant", True) and os.name == "nt" and instant.eligible(len(pcm) / 32000, hands=hands):     # short: the PC listens too, and may be sure first
                 import offline
@@ -2252,6 +2436,7 @@ class Arvox:
             if not said: raise
             return "Arvox " + offline.as_order(said), "offline"                  # a command, never text to type
         if not hands: return raw, who
+        if self.gated: return wakegate.order_from(raw, self.trusted, self.woke > .8), who          # every gate passed: an odd spelling never drops the order
         rest = wake.after_name(raw)
         return (wake.drop_name(raw) if rest is None and self.woke > .8 else rest), who          # a sure ear is believed when the name is spelled strangely
 
@@ -2270,6 +2455,7 @@ class Arvox:
             time.sleep(.02)
             # After a pause that was only a pause, a longer one is needed, so free requests are not wasted.
             if rec.heard < 5 or rec.heard <= seen + 1 or rec.silence() < (.6 if seen else .3 if self.hands else .45) or time.time() < after: continue
+            if self.hands and not self.followed: continue                                 # the name alone is never sent: speech must follow it first
             who, model = self.router.next_up("speech", order)              # the one that will really be asked, also when Groq's limit is used up
             if not who or not plenty(model, 20 if self.hands else 40) or not self.allowed("listen", 6 if who in ("Groq", "NVIDIA") else 4): continue
             seen, t = rec.heard, time.time()
@@ -2450,6 +2636,7 @@ class Arvox:
     def plan_step(self, goal):
         if not goal or not self.plan: return
         n = self.plan.at + 1
+        ghost.context = f"{n}/{len(self.plan.ms)}"                                                     # the pill says which milestone
         if self.plan_task: self.plan_task.step(f"Step {n}: {goal[:80]}")
         self.begin_job(goal, goal, plan=self.plan)
 
@@ -2463,6 +2650,7 @@ class Arvox:
         if act in ("next", "again"): QTimer.singleShot(900, lambda: self.plan is run and self.plan_step(what)); return
         task = self.plan_task
         if act == "done":
+            ghost.context = ""
             try:
                 import planner
                 planner.Plans().keep(run.said, run.ms)
@@ -2484,6 +2672,7 @@ class Arvox:
         self.show("label", f"Trying step {run.at + 1} again", 2); self.plan_step(goal)
 
     def end_plan(self, note=""):
+        ghost.context = ""
         tok = getattr(self, "plan_token", None)
         if tok: tok.cancel("stopped")
         run, self.plan = self.plan, None
@@ -2708,6 +2897,7 @@ class Arvox:
         """A job is a task: shown in the tray, stopped by Stop or "sab roko", paused by "sab pause karo". task: the waiting task it goes on with."""
         hooks = dict(stop=lambda j=job: self.on_main(lambda: self.job is j and self.end_job("Stopped")), pause=lambda j=job: j.hold("pause", "Paused. Say sab chalu karo"), resume=lambda j=job: j.go())
         self.job_task = self.tasks.adopt(task, **hooks) if task is not None and task.live else self.tasks.track(romanize(job.said or job.goal)[:70], "job", **hooks)
+        job.task = self.job_task                                                          # a long job keeps its spine with its task (spine.py)
 
     def on_main(self, fn):
         """fn on Qt's own thread: at once when already there, else through the event queue."""
@@ -2847,6 +3037,33 @@ class Arvox:
         if time.time() - told.get(kind, 0) < every: return
         told[kind] = time.time(); self.told_kinds = told
         self.events.put(("call", lambda: QTimer.singleShot(150, lambda: self.state == "idle" and self.show("label", text, 4))))
+
+    # -- just "Arvox": what each wake teaches (wakegate.py)
+    def wake_confirmed(self, score=None):
+        """The wake led to an order: it was the user, and the ear's level may learn from it."""
+        self.wake_level.confirm(self.wake_score if score is None else score)
+        if self.ears: self.wake_level.apply(self.ears.ear)
+
+    def wake_false(self):
+        """The wake led to nothing. Counted for this session only, never learned from."""
+        if self.wake_level.false_wake() and self.ears: self.wake_level.apply(self.ears.ear)
+
+    def wake_nothing(self, turn):
+        """No speech followed the name. After a doubtful wake the user is asked, with one tap, whether it was them."""
+        if not self.wake_doubt or self.live or self.state not in ("idle", "label", "done") or self.turn != turn: self.wake_false(); return
+        self.asking = token = (turn, self.wake_score)
+        self.show("asked", "Was that you?", wakegate.ASK_SECONDS)
+        QTimer.singleShot(int(wakegate.ASK_SECONDS * 1000) + 60, lambda: self.wake_answer(None, token))
+
+    def wake_answer(self, yes, token=None):
+        """Yes counts as a confirmed wake, No (or no answer) as a wake that led to nothing."""
+        asking = getattr(self, "asking", None)
+        if not asking or (token is not None and token is not asking): return
+        self.asking = None
+        if yes: self.wake_confirmed(asking[1]); self.show("label", "Thanks. I will listen for you better", 1.6)
+        else:
+            self.wake_false()
+            if self.state == "asked": self.show("idle")
 
     def heard_nothing(self):
         """The user said nothing after all, so the work goes on."""
@@ -2996,6 +3213,7 @@ class Arvox:
     def think_now(self, cfg, window, pcm, t0, job, tok):
         try:
             order, my, hands_free = providers(cfg), self.turn, self.hands
+            gated, score = hands_free and self.gated, self.wake_score
             stopped = lambda: self.halt == my or tok.cancelled
             self.unsent = pcm
             t = time.time()
@@ -3010,6 +3228,16 @@ class Arvox:
                 self.events.put(("call", lambda: QTimer.singleShot(3000, lambda: self.state == "idle" and self.show("label", slow, 4))))
             if stopped(): return
             if hands_free and raw is not None: self.certain = True
+            if hands_free and raw is None and self.woke >= wake.SURE:                          # the ear heard the name, the words did not show it
+                self.events.put(("quiet", None)); self.events.put(("call", lambda: self.show("label", "Did not catch \u201cArvox\u201d clearly. Say it again", 2.4))); return
+            writing = getattr(self.spot, "box", "") == "box" and not getattr(self.spot, "hands", False)          # words to type into a box: only a bare "cancel" cancels
+            if raw and (re.fullmatch(CANCEL_ONLY, romanize(raw).lower()) if writing else re.search(CANCEL_TAIL, romanize(raw).lower())):          # "... nahi, rehne do": the order is dropped
+                if self.job and re.fullmatch(CANCEL_ONLY, romanize(raw).lower()):                # only "cancel" while a job works: the job stops
+                    self.events.put(("quiet", None)); self.events.put(("call", lambda: self.job and self.end_job("Stopped"))); return
+                self.events.put(("quiet", None)); self.events.put(("call", lambda: self.show("label", "Cancelled", 1.6))); return
+            if gated:
+                nothing = not re.search(r"\w", raw or "") or (who != "local" and phantom(raw, getattr(self, "speech_seconds", 9)))
+                self.events.put(("call", (lambda: self.wake_false()) if nothing else (lambda: self.wake_confirmed(score))))      # the level learns only from wakes that led to an order
             if not re.search(r"\w", raw or ""): self.events.put(("quiet", None)); return
             if who != "local" and phantom(raw, getattr(self, "speech_seconds", 9)):           # words speech-to-text makes up from noise
                 self.events.put(("quiet", None)); self.tell_once("phantom", "I did not catch that. Say it again", 30); return
