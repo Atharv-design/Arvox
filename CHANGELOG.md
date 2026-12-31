@@ -1,5 +1,19 @@
 # What's new in Arvox
 
+## 0.39.1
+- Job Outreach: reads Naukri, Workday, Workable too
+- Reads a job from a PDF or screenshot
+- Opens script-built job pages in Edge, privately
+- Finds the site from the Apply button and Play Store
+- Also GitHub, name addresses and certificate logs
+- Every address shows where it was found
+- Green when published or confirmed, amber if not
+- Contact form, Apply page and LinkedIn as backups
+- A little detective, a scan beam, a clue board
+- Hand-drawn circles and an envelope that opens
+- History: check if an email bounced, get the next
+- Copy a short LinkedIn note (under 300 letters)
+
 ## 0.39.0
 - New: Circle to Ask. Press Ctrl + Alt + Space
 - Draw around anything on screen, then ask about it

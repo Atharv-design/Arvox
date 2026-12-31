@@ -465,18 +465,33 @@ engine writes `engine.log` from where it was, over lines added by anyone else.
 `outreach.py` runs five steps on a worker thread and reports each one through `emit`, which `outreach_ui.py` shows live
 (steps on the left; on the right the page being read, then every page, search and check):
 
-1. The job post: LinkedIn's public job page (the jobs-guest address), Greenhouse and Lever's public APIs, any other
-   page, or job text the person pastes. The AI pulls out the title, company, needs and team.
-2. The company: its own website (found by a public search when the post does not say it), then its about, careers and
-   team pages, linked from the home page. Addresses published there are kept.
-3. Who is hiring: the job poster when the post lists one, then public profile search results. The AI ranks them, and
-   any name that no source contains is dropped, so a made-up person is never shown.
-4. Their email: an address the company publishes for that person; else, with the person's own Hunter key, Hunter's
-   finder; else the company's address pattern (learned from a published address of a named person) checked against the
-   mail server without sending. When the server cannot be asked (port 25 blocked) or accepts every address, the guess is
-   shown as not confirmed. The company's published hiring inbox is kept as another choice. Only work addresses at the
-   company's domain are used.
-5. The email: written from the person's resume only, in their tone and language.
+1. The job post, surest way first: the job board's own public data (LinkedIn's jobs-guest page, Greenhouse, Lever, Ashby,
+   Workday, SmartRecruiters, Workable, Naukri, Internshala), then the page's schema.org JobPosting (JSON-LD), OpenGraph and
+   Next.js data, then, for pages built by scripts, the page as Edge shows it (`render`: the Edge already on Windows, headless,
+   in a fresh temporary profile, one at a time, the whole process tree ended afterwards), then the person's open tab, then a
+   public search for that exact job. A job description saved as a PDF or a picture is read on the PC (pypdf, Windows' OCR).
+   LinkedIn's hidden Apply address (`linkedin_apply`) and closed jobs (`gone`) are noted.
+2. The company's website (`find_site`), each source shown as a note on the detective board (`clue` events): where the
+   Apply button leads (`apply_target`: their own site, or the job board's name for them), the site the post states,
+   LinkedIn's company page, their Android app on the Play Store (developer website, or the app's name com.x.app -> x.com),
+   their GitHub organisation, Clearbit's free autocomplete, their name as a web address (`name_domains`: up to 40, mail
+   servers asked 8 at a time), certificate logs (`cert_domains`, crt.sh), and web search last. A guessed domain needs a
+   mail server and two signs on its homepage. Then its about, careers, team, contact and privacy pages; every address keeps
+   the page it was published on, and a contact form is noted.
+3. Who is hiring: the job poster, then public profile search results; a name no source contains is dropped. With no name,
+   the likely roles (Head of Engineering, Founder, HR).
+4. Every way to reach them (`email`, `routes`), each with where it came from and an honest status: published (post, site,
+   Play Store, GitHub) and confirmed (their mail server knows the inbox; nothing is sent) are green; not confirmed and best
+   guess are amber. Order: the hiring person's own address, a published hiring inbox, other published addresses, an inbox the
+   server confirmed, then the rest. privacy@, noreply@, legal@ and the like are never offered. Port 25 is tried once per run.
+   Then the contact form, their own Apply page and LinkedIn. With no address, those routes are shown instead.
+5. The email: written from the person's resume only, in their tone and language; missing details become [placeholders].
+
+Only public http(s) addresses are opened (`public_url`; redirects are checked too): never the PC, a router or a private
+network. The live view advances only on real events: the detective (five logo bars as a face) speaks, a light sweeps over
+the post, the detective board fills, "Most likely them" and a published address get a hand-drawn circle, an envelope opens.
+History: "Check bounce" opens a search in the person's own Gmail (Arvox reads nothing there); "It bounced" marks the address
+red and offers the next way to reach them.
 
 Arvox never sends. "Open in Gmail" fills Gmail's compose window; the person reads it and presses Send. At most 10 a day,
 so their account is not marked as spam. The profile (resume, links, tone) and the history stay on this PC; the Hunter

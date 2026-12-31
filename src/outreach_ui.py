@@ -11,7 +11,7 @@ import urllib.parse
 import webbrowser
 
 from PySide6.QtCore import QEasingCurve, QObject, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QTextCharFormat, QTextCursor, QLinearGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QTextCharFormat, QTextCursor, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient
 from PySide6.QtWidgets import (QDialog, QTextEdit, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -258,6 +258,293 @@ def appear(w, delay=0, ms=280):
     QTimer.singleShot(delay, a.start)
 
 
+# ------------------------------------------------------------------ the detective: Arvox's five bars as a little face
+class Mascot(QWidget):
+    """A round little detective made of Arvox's logo: two eyes that blink and look around, the five bars as its mouth
+    (they move while it talks), and a magnifying glass while it searches. mood: search, think, happy, oops."""
+    def __init__(self, k, size=64):
+        super().__init__(); self.k, self.s, self.mood, self.talk_until, self.t0 = k, size, "search", 0.0, time.time()
+        self.setFixedSize(size + 22, size + 8); self.blink_at = time.time() + 2
+        self.timer = QTimer(self); self.timer.timeout.connect(self.update); self.timer.start(33)
+
+    def set(self, mood, talk=1.6): self.mood, self.talk_until = mood, time.time() + talk
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); t = time.time() - self.t0; s = self.s
+        bob = math.sin(t * 2.4) * 2 if self.mood in ("search", "think") else (abs(math.sin(t * 6)) * -4 if self.mood == "happy" and time.time() < self.talk_until else 0)
+        cx, cy, r = s / 2 + 4, s / 2 + 4 + bob, s / 2 - 2
+        p.setPen(Qt.NoPen); p.setBrush(QColor(60, 35, 15, 30)); p.drawEllipse(QPointF(cx, s + 2), r * .7, 3)
+        g = QRadialGradient(QPointF(cx - r * .3, cy - r * .4), r * 1.4); g.setColorAt(0, QColor("#FFF3E8")); g.setColorAt(1, QColor(self.k.TINT))
+        p.setBrush(g); p.setPen(QPen(QColor(self.k.LOGO), 2)); p.drawEllipse(QPointF(cx, cy), r, r)
+        blink = time.time() >= self.blink_at
+        if time.time() > self.blink_at + .14: self.blink_at = time.time() + random.uniform(2.2, 4.5)
+        look = math.sin(t * .9) * r * .12 if self.mood == "search" else 0
+        ink = QColor(self.k.INK)
+        for side in (-1, 1):
+            ex, ey = cx + side * r * .34, cy - r * .18
+            if self.mood == "happy":
+                p.setPen(QPen(ink, 2.4, Qt.SolidLine, Qt.RoundCap)); p.setBrush(Qt.NoBrush)
+                p.drawArc(QRectF(ex - r * .14, ey - r * .08, r * .28, r * .24), 20 * 16, 140 * 16)
+            elif blink or self.mood == "oops":
+                p.setPen(QPen(ink, 2.4, Qt.SolidLine, Qt.RoundCap)); p.drawLine(QPointF(ex - r * .11, ey), QPointF(ex + r * .11, ey))
+            else:
+                p.setPen(Qt.NoPen); p.setBrush(QColor("white")); p.drawEllipse(QPointF(ex, ey), r * .15, r * .17)
+                p.setBrush(ink); p.drawEllipse(QPointF(ex + look, ey + (r * .03 if self.mood == "think" else 0)), r * .075, r * .085)
+                p.setBrush(QColor("white")); p.drawEllipse(QPointF(ex + look + r * .03, ey - r * .04), r * .025, r * .025)
+        talking = time.time() < self.talk_until
+        wave = [.35 + .65 * (.5 + .5 * math.sin(t * 11 + i * 1.1)) for i in range(5)] if talking else \
+               ([.55, .8, 1, .8, .55] if self.mood == "happy" else [.3, .3, .3, .3, .3] if self.mood == "oops" else [.45, .6, .7, .6, .45])
+        p.setPen(QPen(QColor(self.k.LOGO), max(2.0, r * .09), Qt.SolidLine, Qt.RoundCap))
+        for i, w in enumerate(wave):
+            x = cx + (i - 2) * r * .16; half = r * .14 * w
+            p.drawLine(QPointF(x, cy + r * .38 - half), QPointF(x, cy + r * .38 + half))
+        if self.mood == "happy":                                         # rosy cheeks
+            p.setPen(Qt.NoPen); p.setBrush(QColor(240, 128, 100, 70))
+            for side in (-1, 1): p.drawEllipse(QPointF(cx + side * r * .58, cy + r * .12), r * .12, r * .07)
+        if self.mood == "search":                                        # the magnifying glass, bobbing at its side
+            gx, gy = cx + r * .85, cy + r * .35 + math.sin(t * 3) * 3
+            p.setPen(QPen(QColor("#8A6A4A"), 3.2, Qt.SolidLine, Qt.RoundCap)); p.drawLine(QPointF(gx + 5, gy + 5), QPointF(gx + 12, gy + 12))
+            p.setPen(QPen(QColor(self.k.INK), 2.2)); p.setBrush(QColor(200, 230, 255, 120)); p.drawEllipse(QPointF(gx, gy), 7.5, 7.5)
+        if self.mood == "think":                                         # little thought dots
+            for i in range(3):
+                a = (t * 2 + i * .6) % 3
+                p.setPen(Qt.NoPen); p.setBrush(QColor(self.k.SOFT)); p.drawEllipse(QPointF(cx + r * .9 + i * 5, cy - r * .8 - i * 4), 1.6 + i * .6 * (a > i), 1.6 + i * .6 * (a > i))
+        p.end()
+
+
+class MascotBar(QFrame):
+    """The detective and what it is saying, in a speech bubble that types itself. Only real events make it speak."""
+    def __init__(self, k):
+        super().__init__(); self.k = k
+        lay = QHBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(6)
+        self.face = Mascot(k, 56); lay.addWidget(self.face, 0, Qt.AlignVCenter)
+        self.bubble = QLabel(""); self.bubble.setWordWrap(True); self.bubble.setMinimumHeight(38)
+        self.bubble.setStyleSheet(f"background: white; border: 1.5px solid {k.LINE}; border-radius: 16px; padding: 8px 14px; color: {k.INK}; font-size: 14px; font-weight: 600;")
+        lay.addWidget(self.bubble, 1)
+        self.full, self.n = "", 0
+        self.typer = QTimer(self); self.typer.timeout.connect(self.more)
+
+    def say(self, text, mood="search"):
+        """Good news (happy) and problems (oops) stay at least 1.6 s; a plain "working on it" line waits until then."""
+        if text == self.full: return
+        left = getattr(self, "keep_until", 0) - time.time()
+        if left > 0 and mood not in ("happy", "oops"):
+            self.pending = (text, mood)
+            if not getattr(self, "waiting", False):
+                self.waiting = True
+                QTimer.singleShot(int(left * 1000) + 30, self.flush)
+            return
+        self.pending = None
+        self.full, self.n = text, 0; self.face.set(mood, min(3.0, .5 + len(text) / 30)); self.typer.start(18)
+        if mood in ("happy", "oops"): self.keep_until = time.time() + 1.6
+
+    def flush(self):
+        self.waiting = False
+        if getattr(self, "pending", None):
+            text, mood = self.pending; self.pending = None; self.keep_until = 0; self.say(text, mood)
+
+    def more(self):
+        self.n = min(len(self.full), self.n + 2); self.bubble.setText(self.full[:self.n])
+        if self.n >= len(self.full): self.typer.stop()
+
+
+class ScanBeam(QWidget):
+    """A soft light that sweeps down over the job post while Arvox reads it."""
+    def __init__(self, over, k):
+        super().__init__(over); self.k, self.part = k, -1.0
+        self.setAttribute(Qt.WA_TransparentForMouseEvents); self.setGeometry(over.rect()); self.raise_()
+        self.timer = QTimer(self); self.timer.timeout.connect(self.step)
+
+    def sweep(self, times=1):
+        self.left, self.part = times, 0.0; self.setGeometry(self.parentWidget().rect()); self.show(); self.raise_(); self.timer.start(16)
+
+    def step(self):
+        self.part += 16 / 1400
+        if self.part >= 1:
+            self.left -= 1
+            if self.left <= 0: self.timer.stop(); self.part = -1; self.hide(); return
+            self.part = 0.0
+        self.update()
+
+    def paintEvent(self, _):
+        if self.part < 0: return
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        e = .5 - .5 * math.cos(math.pi * self.part)                       # in-out: slow at the ends
+        y = 54 + (self.height() - 70) * e
+        g = QLinearGradient(0, y - 46, 0, y + 6)
+        g.setColorAt(0, QColor(255, 200, 120, 0)); g.setColorAt(.8, QColor(255, 190, 110, 70)); g.setColorAt(1, QColor(255, 255, 255, 0))
+        p.fillRect(QRectF(10, y - 46, self.width() - 20, 52), g)
+        p.setPen(QPen(QColor(self.k.LOGO), 2)); p.drawLine(QPointF(18, y), QPointF(self.width() - 18, y))
+        p.setPen(Qt.NoPen); p.setBrush(QColor(self.k.LOGO))
+        for x in (18, self.width() - 18): p.drawEllipse(QPointF(x, y), 3.5, 3.5)
+        p.end()
+
+
+NOTE_COLOURS = ["#FFF2A8", "#FFD6E0", "#D7F5DD", "#D8E8FF", "#FFE2C2", "#E9DDFF", "#D2F2F2", "#FFF2A8", "#FFD6E0", "#D7F5DD"]
+
+
+class DetectiveBoard(QFrame):
+    """Where Arvox looked for the company's website: a sticky note per place, tied with red string to the middle.
+    Notes that led nowhere get a hand-drawn cross; the one that found it gets a green pin and the website is circled."""
+    def __init__(self, k, company):
+        super().__init__(); self.k, self.company, self.notes, self.found, self.t0 = k, company, [], "", time.time()
+        self.setMinimumHeight(300); self.found_at = 0.0
+        self.timer = QTimer(self); self.timer.timeout.connect(self.update); self.timer.start(33)
+
+    def clue(self, ev):
+        n = next((x for x in self.notes if x["source"] == ev["source"]), None)
+        if n is None:
+            n = {"source": ev["source"], "at": time.time(), "tilt": random.uniform(-6, 6), "colour": NOTE_COLOURS[len(self.notes) % len(NOTE_COLOURS)]}
+            self.notes.append(n)
+        n.update(state=ev["state"], detail=ev.get("detail", ""), changed=time.time())
+        if ev["state"] == "found": self.found, self.found_at = ev.get("detail", ""), time.time()
+
+    def spot(self, i, w, h):
+        """Places around the middle, like notes pinned around a photo."""
+        slots = [(.14, .2), (.86, .2), (.13, .78), (.87, .78), (.5, .1), (.32, .9), (.68, .9), (.06, .5), (.94, .5), (.5, .93)]
+        x, y = slots[i % len(slots)]
+        return QPointF(x * w, y * h)
+
+    def jitter_line(self, p, a, b, seed, wobble=1.6):
+        rnd = random.Random(seed); path = QPainterPath(a); steps = 6
+        for i in range(1, steps + 1):
+            t = i / steps; pt = a + (b - a) * t
+            path.lineTo(pt + QPointF(rnd.uniform(-wobble, wobble), rnd.uniform(-wobble, wobble)))
+        p.drawPath(path)
+
+    def paintEvent(self, _):
+        k = self.k; p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); w, h = self.width(), self.height(); now = time.time()
+        board = QRectF(1, 1, w - 2, h - 2)
+        p.setPen(QPen(QColor("#E6D2B5"), 2)); p.setBrush(QColor("#FBF1E1")); p.drawRoundedRect(board, 18, 18)
+        p.setPen(QPen(QColor(222, 200, 170, 80), 1))                      # faint cork speckles
+        rnd = random.Random(7)
+        for _ in range(70): p.drawPoint(QPointF(rnd.uniform(10, w - 10), rnd.uniform(10, h - 10)))
+        f = QFont("Segoe UI"); f.setPixelSize(13); f.setWeight(QFont.DemiBold); p.setFont(f)
+        p.setPen(QColor(k.SOFT)); p.drawText(QRectF(18, 10, w - 36, 22), Qt.AlignLeft | Qt.AlignVCenter, f"Case file: where is {self.company}'s website?")
+        mid = QPointF(w / 2, h / 2 + 6)
+        for i, n in enumerate(self.notes):                                 # red string from each note to the middle, drawn as it appears
+            at = self.spot(i, w, h); grow = min(1.0, (now - n["at"]) / .6)
+            end = at + (mid - at) * grow
+            pen = QPen(QColor(200, 50, 50, 200 if n["state"] in ("checking", "found", "lead") else 90), 1.6, Qt.DashLine); pen.setDashOffset(-(now - n["at"]) * 14)
+            p.setPen(pen); p.drawLine(at, end)
+        pw, ph = 150, 120                                                  # the photo in the middle
+        photo = QRectF(mid.x() - pw / 2, mid.y() - ph / 2, pw, ph)
+        p.save(); p.translate(mid); p.rotate(-2); p.translate(-mid)
+        p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, 30)); p.drawRect(photo.translated(3, 4))
+        p.setBrush(QColor("white")); p.drawRect(photo)
+        inner = photo.adjusted(10, 10, -10, -30)
+        p.setBrush(QColor("#EEF3FB" if not self.found else "#E3F4EA")); p.drawRect(inner)
+        f2 = QFont("Segoe UI"); f2.setPixelSize(30 if not self.found else 15); f2.setWeight(QFont.Bold); p.setFont(f2)
+        p.setPen(QColor(k.SOFT if not self.found else k.GOOD))
+        p.drawText(inner, Qt.AlignCenter, "?" if not self.found else self.found)
+        f3 = QFont("Segoe UI"); f3.setPixelSize(12); f3.setWeight(QFont.DemiBold); p.setFont(f3); p.setPen(QColor(k.INK))
+        p.drawText(QRectF(photo.left(), photo.bottom() - 28, pw, 24), Qt.AlignCenter, "Their website" if not self.found else "Found it!")
+        p.restore()
+        if self.found:                                                     # a marker circle drawn around the photo
+            grow = min(1.0, (now - self.found_at) / .7)
+            path = QPainterPath(); rnd = random.Random(3); steps = 48
+            for i in range(int(steps * grow) + 1):
+                a = -math.pi / 2 + 2.1 * math.pi * i / steps
+                rx, ry = pw * .72 + rnd.uniform(-3, 3), ph * .72 + rnd.uniform(-3, 3)
+                pt = QPointF(mid.x() + rx * math.cos(a), mid.y() + ry * math.sin(a))
+                path.moveTo(pt) if i == 0 else path.lineTo(pt)
+            p.setPen(QPen(QColor(k.GOOD), 3.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); p.setBrush(Qt.NoBrush); p.drawPath(path)
+        for i, n in enumerate(self.notes):                                 # the sticky notes
+            at = self.spot(i, w, h); pop = min(1.0, (now - n["at"]) / .35); sc = .6 + .4 * (1 - (1 - pop) ** 3)
+            p.save(); p.translate(at); p.rotate(n["tilt"]); p.scale(sc, sc)
+            r = QRectF(-62, -30, 124, 60)
+            p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, 28)); p.drawRect(r.translated(2, 3))
+            faded = n["state"] in ("none", "rejected")
+            col = QColor(n["colour"]); col.setAlpha(150 if faded else 255); p.setBrush(col); p.drawRect(r)
+            pin = {"found": k.GOOD, "none": "#B9B4AC", "rejected": k.RED, "lead": k.AMBER}.get(n["state"], k.LOGO)
+            pulse = 1 + .25 * math.sin(now * 8) if n["state"] == "checking" else 1
+            p.setBrush(QColor(pin)); p.drawEllipse(QPointF(0, -28), 5 * pulse, 5 * pulse)
+            f4 = QFont("Segoe UI"); f4.setPixelSize(12); f4.setWeight(QFont.Bold); p.setFont(f4); p.setPen(QColor(k.INK if not faded else k.SOFT))
+            p.drawText(QRectF(-58, -22, 116, 18), Qt.AlignCenter, n["source"])
+            f5 = QFont("Segoe UI"); f5.setPixelSize(11); p.setFont(f5); p.setPen(QColor(k.SOFT))
+            note = {"checking": "looking…", "found": n["detail"], "none": n["detail"] or "nothing here", "rejected": n["detail"] or "not theirs",
+                    "lead": n["detail"]}.get(n["state"], n["detail"])
+            fm = p.fontMetrics(); note = fm.elidedText(note, Qt.ElideRight, 112)
+            p.drawText(QRectF(-58, -2, 116, 26), Qt.AlignCenter, note)
+            if faded:                                                      # a quick hand-drawn cross
+                grow = min(1.0, (now - n["changed"]) / .4)
+                p.setPen(QPen(QColor(k.RED), 2.4, Qt.SolidLine, Qt.RoundCap)); p.setOpacity(.75)
+                self.jitter_line(p, QPointF(-40, -18), QPointF(-40 + 80 * grow, -18 + 36 * grow), i)
+                if grow >= 1: self.jitter_line(p, QPointF(40, -18), QPointF(-40, 18), i + 50)
+                p.setOpacity(1)
+            if n["state"] == "found":
+                p.setPen(QPen(QColor(k.GOOD), 2.6, Qt.SolidLine, Qt.RoundCap)); p.setBrush(Qt.NoBrush)
+                path = QPainterPath(QPointF(40, 14)); path.lineTo(QPointF(46, 21)); path.lineTo(QPointF(58, 6)); p.drawPath(path)
+            p.restore()
+        p.end()
+
+
+class Doodle(QWidget):
+    """A marker circle and a little arrow, drawn by hand around a widget (on top of it, never in the way of clicks)."""
+    def __init__(self, target, colour, width=0):
+        super().__init__(target.parentWidget()); self.target, self.colour, self.t0 = target, colour, time.time()
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        g = target.geometry().adjusted(-14, -12, 14, 12)
+        if width: g.setLeft(g.center().x() - width // 2); g.setWidth(width)            # around the words only, not the whole box
+        self.setGeometry(g); self.raise_(); self.show()
+        self.timer = QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(16)
+
+    def tick(self):
+        self.update()
+        if time.time() - self.t0 > 1.2: self.timer.stop()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); grow = min(1.0, (time.time() - self.t0) / .7)
+        w, h = self.width(), self.height(); rnd = random.Random(11); steps = 60; path = QPainterPath()
+        for i in range(int(steps * grow) + 1):
+            a = math.pi + 2.08 * math.pi * i / steps
+            pt = QPointF(w / 2 + (w / 2 - 6 + rnd.uniform(-2, 2)) * math.cos(a), h / 2 + (h / 2 - 6 + rnd.uniform(-2, 2)) * math.sin(a))
+            path.moveTo(pt) if i == 0 else path.lineTo(pt)
+        col = QColor(self.colour); col.setAlpha(230)
+        p.setPen(QPen(col, 3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); p.setBrush(Qt.NoBrush); p.drawPath(path)
+        p.end()
+
+
+class Envelope(QWidget):
+    """An envelope that opens when the address is found: the flap lifts and a little letter peeks out with the @."""
+    def __init__(self, k):
+        super().__init__(); self.k, self.open_at, self.t0 = k, 0.0, time.time()
+        self.setFixedSize(120, 92)
+        self.timer = QTimer(self); self.timer.timeout.connect(self.update); self.timer.start(33)
+
+    def open(self):
+        if not self.open_at: self.open_at = time.time()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); k = self.k; now = time.time()
+        bob = math.sin((now - self.t0) * 2.5) * 2 if not self.open_at else 0
+        x, y, w, h = 12, 30 + bob, 96, 58
+        o = min(1.0, (now - self.open_at) / .5) if self.open_at else 0.0
+        o = 1 - (1 - o) ** 3
+        tip = y + h * .55 - (h * .55 + 22) * o                              # the flap: down when closed, up when open
+        if o > 0:                                                          # open: the flap goes behind, the letter rises in front of it
+            p.setPen(QPen(QColor("#D9C3A3"), 1.2)); p.setBrush(QColor("#F2DBB8")); p.drawPolygon(QPolygonF([QPointF(x, y), QPointF(x + w, y), QPointF(x + w / 2, tip)]))
+            rise = 26 * o
+            p.setPen(QPen(QColor(k.LINE), 1)); p.setBrush(QColor("white")); p.drawRoundedRect(QRectF(x + 10, y + 8 - rise, w - 20, 40), 4, 4)
+            f = QFont("Segoe UI"); f.setPixelSize(20); f.setWeight(QFont.Bold); p.setFont(f); p.setPen(QColor(k.LOGO))
+            p.drawText(QRectF(x + 10, y + 6 - rise, w - 20, 26), Qt.AlignCenter, "@")
+        p.setPen(QPen(QColor("#D9C3A3"), 1.4)); p.setBrush(QColor("#F7E7CF")); p.drawRoundedRect(QRectF(x, y, w, h), 6, 6)
+        p.setPen(QPen(QColor("#D9C3A3"), 1.2))
+        p.drawLine(QPointF(x + 2, y + h - 2), QPointF(x + w / 2, y + h * .45)); p.drawLine(QPointF(x + w - 2, y + h - 2), QPointF(x + w / 2, y + h * .45))
+        if not o:                                                          # closed: the flap on top, with a little seal
+            p.setBrush(QColor("#F2DBB8")); p.drawPolygon(QPolygonF([QPointF(x, y), QPointF(x + w, y), QPointF(x + w / 2, tip)]))
+            p.setPen(Qt.NoPen); p.setBrush(QColor(k.LOGO)); p.drawEllipse(QPointF(x + w / 2, y + h * .5), 7, 7)
+        p.end()
+
+
+def badge(k, status):
+    """The honest colour for an address: green when published or confirmed, amber when not confirmed or guessed, red when it bounced."""
+    words = {"published": ("Published", k.GOOD, "#E3F4EA"), "confirmed": ("Confirmed", k.GOOD, "#E3F4EA"),
+             "unconfirmed": ("Not confirmed", k.AMBER, "#FFF2DA"), "guess": ("Best guess", k.AMBER, "#FFF2DA"),
+             "bounced": ("Bounced", k.RED, "#FBE4E1")}.get(status, ("Address needed", k.AMBER, "#FFF2DA"))
+    return pill(words[0], words[1], words[2])
+
+
 def initials(text):
     words = [w for w in re.split(r"[\s&/]+", text or "") if w[:1].isalnum()]
     return "".join(w[0] for w in words[:2]).upper() or "?"
@@ -366,6 +653,8 @@ class OutreachWindow(QDialog):
                                ("Arvox reads the post, looks up the company, finds who is hiring and their work email, and writes to them from your resume.", 14, 400, k.SOFT)):
             lab = k.label(line, px, w, c, True); lab.setAlignment(Qt.AlignCenter); self.rlay.addWidget(lab)
         self.rlay.addWidget(Buddy(k, "discover", 110, text=False), 0, Qt.AlignHCenter)
+        extra = QHBoxLayout(); extra.addStretch()
+        extra.addWidget(k.button("Job in a PDF or screenshot?", "link", self.job_from_file)); extra.addStretch(); self.rlay.addLayout(extra)
         tips = k.label("Free: it uses your own AI provider. Your profile and history stay on this PC.", 12, 600, BLUE, True)
         tips.setAlignment(Qt.AlignCenter); self.rlay.addWidget(tips)
         self.rlay.addStretch()
@@ -373,6 +662,9 @@ class OutreachWindow(QDialog):
     def live_view(self):
         """The browser card (the page being read now) and the list of pages and searches below it."""
         k = self.k; self.clear_right()
+        self.mascot = MascotBar(k); self.rlay.addWidget(self.mascot)
+        self.mascot.say("Chalo, detective mode ON! Pehle job post padhta hoon\u2026", "search")
+        self.board = None
         self.browser = card(18, "white"); self.browser.setMinimumHeight(300)
         b = QVBoxLayout(self.browser); b.setContentsMargins(0, 0, 0, 18); b.setSpacing(0)
         bar = QFrame(); bar.setObjectName("bar"); bar.setStyleSheet("#bar { background: #F6F7F9; border-top-left-radius: 18px; border-top-right-radius: 18px; }")
@@ -395,8 +687,9 @@ class OutreachWindow(QDialog):
         inner.addWidget(self.page_title)
         self.page_lines = QVBoxLayout(); self.page_lines.setSpacing(9); inner.addLayout(self.page_lines)
         b.addLayout(inner); b.addStretch()
-        self.buddy = Buddy(k, 0, 46); b.addWidget(self.buddy, 0, Qt.AlignHCenter)
+        self.buddy = None
         self.rlay.addWidget(self.browser); appear(self.browser)
+        self.beam = ScanBeam(self.browser, k)
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sc.setStyleSheet("QScrollArea { background: transparent; } QScrollBar:vertical { width: 6px; background: transparent; margin: 0; }"
                          "QScrollBar::handle:vertical { background: #C9D4E5; border-radius: 3px; min-height: 30px; }"
@@ -495,6 +788,17 @@ class OutreachWindow(QDialog):
             self.link.setText(txt.strip()[:12000])
             self.start()
 
+    def job_from_file(self):
+        """A job description saved as a PDF, or a screenshot or image someone forwarded: its text is read on this PC, then used."""
+        path, _ = QFileDialog.getOpenFileName(self, "Job description file", "", "Job description (*.pdf *.png *.jpg *.jpeg *.bmp *.txt)")
+        if not path: return
+        self.say("Reading the file on this PC\u2026", None)
+        def done(text):
+            if isinstance(text, Exception) or len((text or "").strip()) < 60:
+                self.say("Could not read enough text in that file. Try a clearer screenshot, or paste the text.", False); return
+            self.link.setText(text.strip()[:12000]); self.start()
+        self.bridge_run(lambda: outreach.file_text(path), done)
+
     def open_discover(self):
         role, ok = QInputDialog.getText(self, "Discover hiring startups", "Role or skill (e.g. Full Stack, Python, React):", text="Full Stack Developer")
         if not ok: return
@@ -574,14 +878,24 @@ class OutreachWindow(QDialog):
             if st == "working" and getattr(self, "buddy", None) is not None:
                 try: self.buddy.set_key(i)
                 except RuntimeError: pass
+            if st == "working":
+                self.speak(["Job post padh raha hoon\u2026", f"{(getattr(self, 'job', {}) or {}).get('company') or 'Company'} ka asli ghar dhoondh raha hoon\u2026",
+                            "Ab dekhte hain hiring kaun karta hai\u2026", "Inbox dhoondh raha hoon. Kuch bheja nahi ja raha.",
+                            "Aapke resume se email likh raha hoon\u2026"][i], "think" if i == 4 else "search")
+            if st == "done" and i == 1 and not ((getattr(self, "comp", {}) or {}).get("domain")):
+                self.speak("Inki website kahin nahi mili. Koi baat nahi, aur raaste hain.", "oops")
             if st == "working" and i == 3: self.show_address()
             if st == "working" and i == 4: self.show_writing()
         elif kind == "job":
             self.job = ev; self.show_asks(ev)
+            if ev.get("expired"): self.speak("Lagta hai ye job band ho chuki hai. Phir bhi email bana deta hoon.", "oops")
+            else: self.speak(("Must-haves mil gaye: " + ", ".join(ev.get("must_have", [])[:2])) if ev.get("must_have") else "Post padh li!", "happy")
             self.title.setText(ev.get("title") or "The job")
             if ev.get("company"): self.labels[1].setText(f"Looking up {ev['company']}")
         elif kind == "page":
+            if not self.alive("browser") or not self.browser.isVisible(): pass
             self.show_page(ev)
+            if ev.get("step") == 0 and ev["state"] in ("reading", "read") and self.alive("beam"): self.beam.sweep(2 if ev["state"] == "reading" else 1)
             right = {"reading": "reading\u2026", "read": ev.get("label", ""), "failed": "could not read"}[ev["state"]]
             self.feed_row("p:" + ev["url"], ev["url"], right, ev["state"])
         elif kind == "search":
@@ -596,8 +910,21 @@ class OutreachWindow(QDialog):
             if ev.get("domain"):
                 self.chip(1, ev["domain"] + (" \u00b7 " + ev["how"] if ev.get("how") else ""))
             if ev.get("what"): self.show_quote(ev["what"])
+        elif kind == "clue":
+            if not self.alive("board"):
+                self.board = DetectiveBoard(k, (getattr(self, "job", {}) or {}).get("company") or "the company"); self.stage(self.board)
+            self.board.clue(ev)
+            if ev["state"] == "found":
+                self.stage_until = time.time() + 1.8                     # long enough to see the circle drawn
+                self.speak(f"Mil gaya! {ev.get('detail', '')}: inki apni site.", "happy")
+            elif ev["state"] == "rejected": self.speak(f"{ev.get('detail', 'Ye')}: inka nahi lagta, aage dekhte hain.", "think")
+        elif kind == "routes":
+            self.routes_now = ev.get("routes") or []
         elif kind == "people":
             self.show_who(ev["people"])
+            named = [p for p in ev["people"] if p.get("name")]
+            if named: self.speak(f"{named[0]['name']}: ek public source me mile.", "happy")
+            elif ev["people"]: self.speak(f"Naam public nahi hai, toh {ev['people'][0].get('role', 'hiring team')} ko likhenge.", "think")
             self.clear_people()
             for n, p in enumerate(ev["people"]):
                 chip = self.person_chip(p); self.people_box.addWidget(chip); appear(chip, 120 * n)
@@ -608,10 +935,15 @@ class OutreachWindow(QDialog):
             self.reveal_shape(ev)
         elif kind == "emails":
             self.candidates = ev["emails"]; self.reveal_email(ev["emails"])
+            best = (ev["emails"] or [{}])[0]
+            self.speak({"published": "Published address mila! Ye pakka wala hai.", "confirmed": "Unke mail server ne ye inbox confirm kiya!",
+                        "unconfirmed": "Ek address mila, par confirm nahi. Dhyan se.", "guess": "Ye best guess hai, confirm nahi ho paaya."}
+                       .get(best.get("status"), "Public email nahi mila, par aur raaste hain."), "happy" if best.get("status") in ("published", "confirmed") else "think")
         elif kind == "draft":
             self.show_draft(ev)
         elif kind == "done":
             self.finish_button(); self.calm(); self.say("Done. Read it, change anything, then Open in Gmail and press Send there.", True)
+            self.speak("Draft taiyaar! Ek baar padho aur Send aap dabao.", "happy")
             self.draft_at = outreach.history()[0]["at"] if outreach.history() else None
         elif kind in ("error", "stopped"):
             self.gen = getattr(self, "gen", 0) + 1; self.stage_until = 0
@@ -619,7 +951,7 @@ class OutreachWindow(QDialog):
             for d in self.dots:
                 if d.state == "working": d.set("failed")
             if kind == "error":
-                self.say(ev["message"], False); self.show_error(ev["message"])
+                self.say(ev["message"], False); self.show_error(ev["message"]); self.speak("Oops, yahan atak gaya. Neeche dekho kya kar sakte hain.", "oops")
                 if self.title.text().startswith("Reading"): self.title.setText("Could not read the job")
             else: self.say("Stopped.", None)
 
@@ -661,6 +993,16 @@ class OutreachWindow(QDialog):
         except RuntimeError: self.wtab_timer.stop()
 
     # ------------------------------------------------------------ the stages of a run, shown big on the right
+    def alive(self, name):
+        w = getattr(self, name, None)
+        if w is None: return False
+        try: w.isVisible(); return True
+        except RuntimeError: return False
+
+    def speak(self, text, mood="search"):
+        """The detective says what is really happening now."""
+        if self.alive("mascot"): self.mascot.say(text, mood)
+
     def later(self, name, *args):
         """True when the stage now showing needs a little more time on screen: then `name` runs once it has had it."""
         left = getattr(self, "stage_until", 0) - time.time()
@@ -675,7 +1017,7 @@ class OutreachWindow(QDialog):
             if old is not None:
                 try: old.hide()
                 except RuntimeError: pass
-        self.stage_w = w; self.rlay.insertWidget(0, w); appear(w)
+        self.stage_w = w; self.rlay.insertWidget(1 if self.alive("mascot") else 0, w); appear(w)
         self.stage_until = time.time() + hold
 
     def show_asks(self, job):
@@ -733,6 +1075,7 @@ class OutreachWindow(QDialog):
             best = self.who_cards[0]
             best.setStyleSheet(f"#who {{ background: #FFF4EC; border: 2px solid {self.k.CORAL}; border-radius: 14px; }}")
             best.tag.show(); appear(best.tag)
+            self.who_doodle = Doodle(best, self.k.LOGO)
         except (RuntimeError, IndexError, AttributeError): pass
 
     def show_address(self):
@@ -748,6 +1091,7 @@ class OutreachWindow(QDialog):
         col.addWidget(k.label(who or "Their hiring team", 17, 800))
         col.addWidget(k.label("at " + ((getattr(self, "comp", {}) or {}).get("name") or ""), 12, 400, k.SOFT)); top.addLayout(col); top.addStretch()
         bl.addLayout(top)
+        self.envelope = Envelope(k); bl.addWidget(self.envelope, 0, Qt.AlignHCenter)
         self.addr_text = QLabel(""); self.addr_text.setAlignment(Qt.AlignCenter); self.addr_text.setMinimumHeight(46)
         self.addr_text.setStyleSheet(f"background: #F6F7F9; border-radius: 12px; font-family: Consolas, 'Courier New', monospace; font-size: 19px; color: {k.INK}; padding: 8px;")
         bl.addWidget(self.addr_text)
@@ -796,10 +1140,14 @@ class OutreachWindow(QDialog):
         if getattr(self, "addr_text", None) is None: self.waiting_reveals = getattr(self, "waiting_reveals", []) + [("reveal_email", emails)]; return
         best = emails[0] if emails else {}
         try:
+            if self.alive("envelope"): self.envelope.open()
             if best.get("email"):
                 self.type_into(self.addr_text, best["email"], 34)
-                sure = best.get("confidence", 0)
-                self.tick(2, "done" if sure >= 70 else "unsure", f"{sure}% sure")
+                if best.get("status") in ("published", "confirmed"):
+                    QTimer.singleShot(1300, lambda e=best["email"]: self.alive("addr_text") and
+                                      Doodle(self.addr_text, self.k.GOOD, self.addr_text.fontMetrics().horizontalAdvance(e) + 70))
+                word = {"published": "published", "confirmed": "confirmed", "unconfirmed": "not confirmed", "guess": "best guess"}.get(best.get("status"), "")
+                self.tick(2, "done" if best.get("status") in ("published", "confirmed") else "unsure", word)
                 self.addr_note.setText(best.get("how", ""))
             else:
                 self.tick(2, "failed", "not found")
@@ -839,6 +1187,9 @@ class OutreachWindow(QDialog):
         if self.later("show_draft", d): return
         k = self.k; self.clear_right(); self.draft = d; self.stage_w = None; self.drafted = True
         job, comp = getattr(self, "job", {}) or {}, getattr(self, "comp", {}) or {}
+        self.mascot = MascotBar(k); self.rlay.addWidget(self.mascot)
+        self.mascot.say("Draft likh diya! Padh lo, kuch badalna ho to badlo." if d.get("to") else
+                        "Public email nahi mila, par neeche aur raaste hain. Email taiyaar hai.", "happy" if d.get("to") else "think")
         if job.get("title"):
             strip = card(16, "white"); sl = QHBoxLayout(strip); sl.setContentsMargins(16, 10, 16, 10); sl.setSpacing(12)
             sl.addWidget(favicon(k, comp.get("domain") or job.get("company", "?"), 34))
@@ -848,11 +1199,16 @@ class OutreachWindow(QDialog):
                 roles = [p.get("role") for p in ((self.run.result.get("people") if getattr(self, "run", None) else None) or []) if p.get("is_role")]
                 sl.addWidget(pill(("Email the " if d["to_name"] in roles else "Email ") + d["to_name"], "white", k.CORAL))
             self.rlay.addWidget(strip); appear(strip)
-        head = QHBoxLayout(); head.addWidget(k.label("Your email", 20, 800)); head.addStretch()
-        sure = d.get("confidence", 0)
-        chip = QLabel(f"{sure}% sure of the address" if d.get("to") else "Address needed"); chip.setStyleSheet(
-            f"color: {k.GOOD if sure >= 80 else k.AMBER}; border: 1px solid {k.GOOD if sure >= 80 else k.AMBER}; border-radius: 10px; padding: 2px 10px; font-weight: 700;")
-        if not d.get("to"): chip.setToolTip(d.get("how", ""))
+        head = QHBoxLayout(); head.addWidget(k.label("Your email", 20, 800))
+        best = next((c for c in getattr(self, "candidates", []) if c.get("email") == d.get("to")), {})
+        plain = {"published": "The company put this address out itself: safe to send.",
+                 "confirmed": "Their mail server said this inbox exists (nothing was sent).",
+                 "unconfirmed": "Real, but could not be checked. See where it came from.",
+                 "guess": "Worked out from their address pattern: it may bounce."}
+        if d.get("to") and plain.get(best.get("status")):
+            meaning = k.label(plain[best["status"]], 12, 500, k.GOOD if best.get("status") in ("published", "confirmed") else k.AMBER)
+            head.addSpacing(10); head.addWidget(meaning); head.addStretch()
+        chip = badge(k, best.get("status") if d.get("to") else "none"); chip.setToolTip(d.get("how", ""))
         head.addWidget(chip); self.rlay.addLayout(head)
         if not d.get("to"): self.no_address_help(job, comp)
         box = card(18, "white"); bl = QVBoxLayout(box); bl.setContentsMargins(20, 16, 20, 16); bl.setSpacing(8)
@@ -862,12 +1218,26 @@ class OutreachWindow(QDialog):
         to.addWidget(self.to, 1)
         if d.get("to_name"): to.addWidget(k.label(d["to_name"], 12, 600, k.SOFT))
         bl.addLayout(to)
-        bl.addWidget(k.label(d.get("how", ""), 11, 400, k.SOFT, True))
-        others = [c for c in getattr(self, "candidates", []) if c["email"] != d["to"]]
+        how = QHBoxLayout(); how.setSpacing(6)
+        how.addWidget(k.label(d.get("how", ""), 11, 400, k.SOFT, True), 1)
+        if best.get("source", "").startswith("http"):
+            how.addWidget(k.button("Where it was found", "link", lambda u=best["source"]: webbrowser.open(u), 11))
+        bl.addLayout(how)
+        others = [c for c in getattr(self, "candidates", []) if c.get("email") and c["email"] != d["to"]]
+        ways = [r for r in getattr(self, "routes_now", []) if r.get("kind") != "email"]
+        alt = QHBoxLayout(); alt.setSpacing(4)
         if others:
-            alt = QHBoxLayout(); alt.addWidget(k.label("Or:", 11, 600, k.SOFT))
+            alt.addWidget(k.label("Or:", 11, 600, k.SOFT))
             for c in others[:3]:
-                alt.addWidget(k.button(f"{c['email']} ({c['confidence']}%)", "link", lambda e=c["email"]: self.to.setText(e), 11))
+                dot = "\u25CF "; col = k.GOOD if c.get("status") in ("published", "confirmed") else k.AMBER
+                b = k.button(f"{c['email']}", "link", lambda e=c["email"]: self.to.setText(e), 11); b.setToolTip(c.get("how", ""))
+                mark = QLabel(dot); mark.setStyleSheet(f"color: {col}; font-size: 10px;"); alt.addWidget(mark); alt.addWidget(b)
+        if ways and d.get("to"):
+            wl = alt; wl.addSpacing(8); wl.addWidget(k.label("Other ways:", 11, 600, k.SOFT))
+            for r in ways[:3]:
+                b = k.button({"form": "Their contact form", "apply": "Their Apply page", "linkedin": "LinkedIn"}.get(r["kind"], r["label"]), "link",
+                             lambda u=r["value"]: webbrowser.open(u), 11); b.setToolTip(r.get("label", "")); wl.addWidget(b)
+        if others or (ways and d.get("to")):
             alt.addStretch(); bl.addLayout(alt)
         sub = QHBoxLayout(); sub.addWidget(k.label("Subject", 12, 700, k.SOFT))
         self.subject = QLineEdit(d["subject"]); self.subject.setStyleSheet(f"border: none; border-bottom: 1px solid {k.LINE}; font-size: 15px; font-weight: 700; padding: 4px; color: {k.INK};")
@@ -885,21 +1255,28 @@ class OutreachWindow(QDialog):
         acts.addWidget(k.label(f"{outreach.opened_today()} of {outreach.DAILY_LIMIT} today", 12, 400, k.SOFT))
         self.rlay.addLayout(acts)
         self.typed, self.full = 0, d["body"]; self.gmail.setEnabled(False); self.timer.start()
-        appear(box, 0, 360); QTimer.singleShot(120, lambda: Confetti(self.right))
+        appear(box, 0, 360)
+        if d.get("to"): QTimer.singleShot(120, lambda: Confetti(self.right))           # a party only when there is someone to write to
 
     def no_address_help(self, job, comp):
         """No public address: a friendly card with what Arvox tried and two quick ways to still reach them."""
         k = self.k; name = job.get("company") or "them"
         box = QFrame(); box.setObjectName("help"); box.setStyleSheet(f"#help {{ background: #FFF6E5; border: 1px solid #F3D9A4; border-radius: 16px; }}")
         bl = QHBoxLayout(box); bl.setContentsMargins(16, 12, 16, 12); bl.setSpacing(14)
-        bl.addWidget(Buddy(k, "noaddr", 46, text=False))
+        face = Mascot(k, 46); face.set("think", 0); bl.addWidget(face)
         col = QVBoxLayout(); col.setSpacing(4)
         col.addWidget(k.label(f"{name} has no public email Arvox could find", 14, 800))
         tried = "Checked " + (comp.get("domain") + " and the usual hiring inboxes" if comp.get("domain") else "for their website, but none was clearly theirs")
         col.addWidget(k.label(tried + ". Your email is ready: send it as a LinkedIn message, or paste their address above.", 12, 400, k.SOFT, True))
         acts = QHBoxLayout(); acts.setSpacing(8)
-        acts.addWidget(k.button("Copy for a LinkedIn message", "soft", self.copy_dm))
-        acts.addWidget(k.button(f"Open {name} on LinkedIn", "link", lambda: webbrowser.open(self.company_link(job))))
+        ways = [r for r in getattr(self, "routes_now", []) if r.get("kind") != "email"]
+        for r in ways[:2]:
+            acts.addWidget(k.button({"form": "Open their contact form", "apply": "Open their Apply page", "linkedin": "Open LinkedIn"}.get(r["kind"], r["label"]),
+                                    "soft" if r is ways[0] else "link", lambda u=r["value"]: webbrowser.open(u)))
+        acts.addWidget(k.button("Copy LinkedIn note", "soft" if not ways else "link", self.copy_note))
+        acts.addWidget(k.button("Copy full message", "link", self.copy_dm))
+        if not any(r.get("kind") == "linkedin" for r in ways):
+            acts.addWidget(k.button(f"Find {name} on LinkedIn", "link", lambda: webbrowser.open(self.company_link(job))))
         acts.addStretch(); col.addLayout(acts)
         bl.addLayout(col, 1)
         self.rlay.addWidget(box); appear(box, 200)
@@ -914,6 +1291,12 @@ class OutreachWindow(QDialog):
         text = self.body.toPlainText().strip()
         QGuiApplication.clipboard().setText(text[:1900])
         self.say("Copied. Open their LinkedIn, press Message, and paste.", True)
+
+    def copy_note(self):
+        """A short connection note (under 300 characters) to paste when sending a LinkedIn invite."""
+        note = outreach.linkedin_note(self.body.toPlainText(), outreach.profile().get("name", ""))
+        QGuiApplication.clipboard().setText(note)
+        self.say(f"Copied a {len(note)}-character LinkedIn note. On their profile: Connect, Add a note, paste.", True)
 
     def make_followup(self):
         if not getattr(self, "draft", None): return
@@ -960,6 +1343,7 @@ class OutreachWindow(QDialog):
         btns = QHBoxLayout(); btns.setSpacing(8)
         btns.addWidget(k.button("Read open tab", "soft", self.use_open_tab_now))
         btns.addWidget(k.button("Paste job text", "soft", self.paste_job_text))
+        btns.addWidget(k.button("Add PDF or screenshot", "soft", self.job_from_file))
         btns.addWidget(k.button("Try again", "link", self.start))
         btns.addStretch()
         bl.addLayout(btns)
@@ -972,13 +1356,56 @@ class OutreachWindow(QDialog):
     def show_history(self):
         rows = outreach.history()
         if not rows: QMessageBox.information(self, "History", "No emails yet."); return
-        lines = [f"{time.strftime('%d %b %H:%M', time.localtime(r['at']))}  \u00b7  {r.get('title', '')} at {r.get('company', '')}  \u2192  "
-                 f"{r.get('to', '')}  ({r.get('status', '')})" for r in rows[:25]]
-        QMessageBox.information(self, "History", "\n".join(lines))
+        HistoryDialog(self, self.k, rows).exec()
 
     def closeEvent(self, e):
         if self.run: self.run.stop.set()
         super().closeEvent(e)
+
+
+class HistoryDialog(QDialog):
+    """Past emails, with a way to see whether one bounced: Arvox opens the search in the person's own Gmail (it reads nothing there).
+    When it did bounce, the address turns red and the next best way to reach them is offered."""
+    def __init__(self, parent, k, rows):
+        super().__init__(parent); self.k = k
+        self.setWindowTitle("Job Outreach history"); self.resize(760, 520)
+        self.setStyleSheet(f"QDialog {{ background: {k.CREAM}; }}")
+        lay = QVBoxLayout(self); lay.setContentsMargins(20, 18, 20, 18); lay.setSpacing(10)
+        lay.addWidget(k.label("Your emails", 20, 800))
+        lay.addWidget(k.label("Sent one a while ago? \u201cCheck bounce\u201d opens a search in your Gmail for a could-not-deliver notice. "
+                              "If one is there, press \u201cIt bounced\u201d.", 12, 400, k.SOFT, True))
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+        sc.setStyleSheet("QScrollArea { background: transparent; }"); sc.viewport().setStyleSheet("background: transparent;")
+        holder = QWidget(); holder.setStyleSheet("background: transparent;"); col = QVBoxLayout(holder); col.setSpacing(8); col.setContentsMargins(0, 0, 6, 0)
+        for r in rows[:40]:
+            col.addWidget(self.row(r))
+        col.addStretch(); sc.setWidget(holder); lay.addWidget(sc, 1)
+        close = k.button("Close", "soft", self.accept); lay.addWidget(close, 0, Qt.AlignRight)
+
+    def row(self, r):
+        k = self.k; box = card(14, "white"); l = QHBoxLayout(box); l.setContentsMargins(14, 10, 14, 10); l.setSpacing(10)
+        col = QVBoxLayout(); col.setSpacing(2)
+        col.addWidget(k.label(f"{r.get('title', '')} at {r.get('company', '')}", 14, 700))
+        col.addWidget(k.label(f"{time.strftime('%d %b %H:%M', time.localtime(r['at']))} \u00b7 {r.get('to') or 'no address'}", 12, 400, k.SOFT))
+        l.addLayout(col, 1)
+        st = r.get("status", "")
+        l.addWidget(badge(k, "bounced") if st == "bounced" else pill(st or "drafted", k.SOFT, "#F1EEE9"))
+        if r.get("to") and st != "bounced":
+            l.addWidget(k.button("Check bounce", "link", lambda t=r["to"]: webbrowser.open(outreach.bounce_search(t)), 12))
+            l.addWidget(k.button("It bounced", "link", lambda at=r["at"], b=box: self.bounced(at, b), 12))
+        return box
+
+    def bounced(self, at, box):
+        nxt = outreach.mark_bounced(at)
+        if nxt:
+            what = nxt.get("value", "")
+            if nxt.get("kind") == "email": QGuiApplication.clipboard().setText(what)
+            QMessageBox.information(self, "Next best way", f"Marked as bounced.\n\nNext best: {nxt.get('label', what)}\n({nxt.get('how', '')})"
+                                    + ("\n\nThe address is copied." if nxt.get("kind") == "email" else ""))
+            if nxt.get("kind") != "email" and what.startswith("http"): webbrowser.open(what)
+        else:
+            QMessageBox.information(self, "Marked as bounced", "Marked as bounced. No other way was found for this one; try their LinkedIn.")
+        box.hide()
 
 
 class ProfileDialog(QDialog):

@@ -38,7 +38,11 @@ FREE_MAIL = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "live.com",
              "rediffmail.com", "aol.com", "yahoo.co.in", "zoho.com", "gmx.com"}
 NOT_COMPANY = ("linkedin.", "glassdoor.", "indeed.", "naukri.", "wellfound.", "crunchbase.", "wikipedia.", "facebook.", "twitter.",
                "x.com", "instagram.", "youtube.", "ambitionbox.", "foundit.", "internshala.", "zaubacorp", "tofler", "justdial",
-               "greenhouse.io", "lever.co", "ashbyhq.com", "workable.com", "bing.com", "google.", "duckduckgo.", "apna.co", "unstop.")
+               "greenhouse.io", "lever.co", "ashbyhq.com", "workable.com", "bing.com", "google.", "duckduckgo.", "apna.co", "unstop.",
+               "forms.gle", "typeform.com", "tally.so", "jotform.", "cutshort.", "instahyre.", "hirist.", "iimjobs.", "shine.com",
+               "monsterindia.", "timesjobs.", "smartrecruiters.com", "myworkdayjobs.com", "keka.com", "zohorecruit.", "freshteam.com",
+               "darwinbox.", "breezy.hr", "recruitee.com", "bamboohr.com", "jobvite.com", "icims.com", "teamtailor.com", "notion.site",
+               "github.io", "medium.com", "play.google.", "apps.apple.", "bit.ly", "lnkd.in", "t.me", "wa.me", "whatsapp.")
 DAILY_LIMIT = 10                                  # emails opened in Gmail per day, so the person's account is never seen as spam
 
 
@@ -51,11 +55,36 @@ class Problem(Exception):
 
 
 # ------------------------------------------------------------------ the web, as a browser would see it
-def fetch(url, timeout=15, limit=900_000, accept="text/html,application/json"):
+def public_url(url):
+    """True for an http(s) address on the public internet. Never the PC itself, a router or a private network (a page could point there)."""
+    import ipaddress
+    try: parts = urllib.parse.urlsplit(url)
+    except ValueError: return False
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host or host in ("localhost",) or host.endswith((".local", ".localhost", ".internal", ".lan")): return False
+    try: addrs = {ipaddress.ip_address(host)}
+    except ValueError:
+        try: addrs = {ipaddress.ip_address(a[4][0].split("%")[0]) for a in socket.getaddrinfo(host, None)[:6]}
+        except (OSError, ValueError): return True                        # not resolved here: the request itself will fail
+    return not any(a.is_private or a.is_loopback or a.is_link_local or a.is_reserved or a.is_multicast or a.is_unspecified for a in addrs)
+
+
+class _Public(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another public address."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not public_url(newurl): raise urllib.error.URLError("it redirected to a private address")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(_Public)
+
+
+def fetch(url, timeout=15, limit=900_000, accept="text/html,application/json", headers=None):
     """(final address, text) of a public page. Raises Problem with the real reason."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Accept-Language": "en-IN,en;q=0.9"})
+    if not public_url(url): raise Problem(f"{urllib.parse.urlsplit(url).netloc or url[:40]} is not a public web address")
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Accept-Language": "en-IN,en;q=0.9", **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with OPENER.open(req, timeout=timeout) as r:
             raw = r.read(limit)
             enc = r.headers.get_content_charset() or "utf-8"
             return r.geturl(), raw.decode(enc, "replace")
@@ -155,7 +184,7 @@ def search(query, limit=8):
 def mx_hosts(domain):
     """The domain's mail servers, by priority, from Google's public DNS-over-HTTPS (works where plain DNS tools do not)."""
     try:
-        _, body = fetch(f"https://dns.google/resolve?name={urllib.parse.quote(domain)}&type=MX", timeout=10, accept="application/json")
+        _, body = fetch(f"https://dns.google/resolve?name={urllib.parse.quote(domain)}&type=MX", timeout=6, accept="application/json")
         ans = json.loads(body).get("Answer") or []
         rows = sorted((int(a["data"].split()[0]), a["data"].split()[1].rstrip(".")) for a in ans if a.get("type") == 15 and " " in a.get("data", ""))
         return [h for _, h in rows]
@@ -229,9 +258,170 @@ def job_source(url):
     if m: return "lever", f"https://api.lever.co/v0/postings/{m.group(1)}/{m.group(2)}", u
     m = re.search(r"jobs\.ashbyhq\.com/([^/?#]+)/([0-9a-f-]{36})", u)
     if m: return "ashby", f"https://api.ashbyhq.com/posting-api/job-board/{m.group(1)}?includeCompensation=true", u
+    m = re.search(r"https?://([a-z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?([^/?#]+)/job/([^?#]+)", u)
+    if m: return "workday", f"https://{m.group(1)}.{m.group(2)}.myworkdayjobs.com/wday/cxs/{m.group(1)}/{m.group(3)}/job/{m.group(4)}", u
+    m = re.search(r"jobs\.smartrecruiters\.com/([^/?#]+)/(\d+)", u)
+    if m: return "smartrecruiters", f"https://api.smartrecruiters.com/v1/companies/{m.group(1)}/postings/{m.group(2)}", u
+    m = re.search(r"apply\.workable\.com/([^/?#]+)/j/([A-Za-z0-9]+)", u)
+    if m: return "workable", f"https://apply.workable.com/api/v2/accounts/{m.group(1)}/jobs/{m.group(2)}", u
+    m = re.search(r"naukri\.com/job-listings-[^?#]*?-(\d{9,})", u)
+    if m: return "naukri", f"https://www.naukri.com/jobapi/v4/job/{m.group(1)}", u
     if "internshala.com/" in u.lower():
         return "internshala", u, u
     return "page", u, u
+
+
+# Job boards a company's "Apply" button can lead to: the part of the address that names the company.
+ATS = [("Greenhouse", r"(?:boards|job-boards)\.greenhouse\.io/(?:embed/job_app\?for=)?([a-z0-9_-]+)"), ("Lever", r"jobs\.lever\.co/([a-z0-9_-]+)"),
+       ("Ashby", r"jobs\.ashbyhq\.com/([a-z0-9_.-]+)"), ("Workable", r"apply\.workable\.com/([a-z0-9_-]+)"),
+       ("SmartRecruiters", r"jobs\.smartrecruiters\.com/([a-z0-9_-]+)"), ("Workday", r"([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com"),
+       ("Keka", r"([a-z0-9-]+)\.keka\.com"), ("Zoho Recruit", r"([a-z0-9-]+)\.zohorecruit\.(?:in|com)"), ("Freshteam", r"([a-z0-9-]+)\.freshteam\.com"),
+       ("Darwinbox", r"([a-z0-9-]+)\.darwinbox\.in"), ("Breezy", r"([a-z0-9-]+)\.breezy\.hr"), ("Recruitee", r"([a-z0-9-]+)\.recruitee\.com"),
+       ("BambooHR", r"([a-z0-9-]+)\.bamboohr\.com"), ("Jobvite", r"jobs\.jobvite\.com/([a-z0-9_-]+)"), ("iCIMS", r"careers-([a-z0-9-]+)\.icims\.com"),
+       ("Teamtailor", r"([a-z0-9-]+)\.teamtailor\.com"), ("Notion", r"([a-z0-9-]+)\.notion\.site")]
+
+
+def apply_target(url):
+    """Where an Apply button leads: {"url", "domain" (the company's own site, when it is not a job board), "ats", "slug"}."""
+    out = {"url": url or "", "domain": "", "ats": "", "slug": ""}
+    if not url or not url.startswith("http"): return out
+    for _ in range(2):                                                    # wrappers such as linkedin.com/redir/redirect?url=...
+        inner = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("url", [""])[0]
+        if ("redir" in url or "externalApply" in url or "linkedin.com" in url) and inner.startswith("http"): url = inner
+        else: break
+    out["url"] = url; low = url.lower()
+    for name, pat in ATS:
+        m = re.search(pat, url, re.I)
+        if m:
+            out["ats"], out["slug"] = name, m.group(1)
+            return out
+    d = domain_of(url)
+    if d and not any(b in low for b in NOT_COMPANY): out["domain"] = d
+    return out
+
+
+def structured(markup):
+    """What a page states in machine-readable form: schema.org JobPosting (JSON-LD), OpenGraph, and Next.js page data.
+    Returns {"title", "company", "website", "location", "text", "posted", "valid", "employment"}, empty fields left out."""
+    out = {}
+    for block in re.findall(r"<script[^>]+application/ld\+json[^>]*>(.*?)</script>", markup, re.S | re.I):
+        data = None
+        for raw in (block.strip(), html.unescape(block.strip())):
+            try: data = json.loads(raw); break
+            except ValueError: continue
+        items, todo = [], [data]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, list): todo += x
+            elif isinstance(x, dict):
+                if "@graph" in x: todo.append(x["@graph"])
+                kind = x.get("@type"); kinds = kind if isinstance(kind, list) else [kind]
+                if "JobPosting" in kinds: items.append(x)
+        for item in items[:1]:
+            org = item.get("hiringOrganization") or {}
+            if isinstance(org, list): org = org[0] if org else {}
+            if isinstance(org, str): org = {"name": org}
+            same = org.get("sameAs") or org.get("url") or ""
+            if isinstance(same, list): same = next((x for x in same if isinstance(x, str) and x.startswith("http") and not any(b in x for b in NOT_COMPANY)), "")
+            place = item.get("jobLocation") or {}
+            if isinstance(place, list): place = place[0] if place else {}
+            addr = (place.get("address") or {}) if isinstance(place, dict) else {}
+            if isinstance(addr, str): addr = {"addressLocality": addr}
+            emp = item.get("employmentType") or ""
+            out.update({k: v for k, v in {
+                "title": item.get("title") or item.get("name") or "", "company": org.get("name") or "",
+                "website": same if isinstance(same, str) and not any(b in same for b in NOT_COMPANY) else "",
+                "location": ", ".join(x for x in (addr.get("addressLocality"), addr.get("addressRegion")) if isinstance(x, str) and x),
+                "text": page_text(html.unescape(str(item.get("description") or "")))[1][:12000],
+                "posted": str(item.get("datePosted") or "")[:10], "valid": str(item.get("validThrough") or "")[:10],
+                "employment": ", ".join(emp) if isinstance(emp, list) else str(emp)}.items() if v})
+    meta = lambda prop: (re.search(r'<meta[^>]+(?:property|name)=["\']' + prop + r'["\'][^>]+content=["\']([^"\']*)', markup, re.I) or
+                         re.search(r'<meta[^>]+content=["\']([^"\']*)["\'][^>]+(?:property|name)=["\']' + prop + r'["\']', markup, re.I))
+    for key, prop in (("title", "og:title"), ("og_text", "og:description"), ("site_name", "og:site_name")):
+        m = meta(prop)
+        if m and not out.get(key): out[key] = html.unescape(m.group(1)).strip()
+    if len(out.get("text", "")) < 200:                                   # pages built with Next.js keep their content in a JSON block
+        m = re.search(r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', markup, re.S)
+        if m:
+            longest = []
+            def walk(x):
+                if isinstance(x, dict): [walk(v) for v in x.values()]
+                elif isinstance(x, list): [walk(v) for v in x]
+                elif isinstance(x, str) and len(x) > 300 and re.search(r"(?i)responsib|requirement|experience|skills|you will|we are", x): longest.append(x)
+            try: walk(json.loads(m.group(1)))
+            except ValueError: pass
+            if longest: out["text"] = page_text(html.unescape(max(longest, key=len)))[1][:12000]
+    return out
+
+
+def gone(markup, valid=""):
+    """True when the post says it is closed, or its own end date has passed."""
+    if re.search(r"(?i)no longer accepting applications|this job (?:is no longer available|has expired)|job (?:post )?(?:closed|expired)", markup or ""): return True
+    if re.fullmatch(r"\d{4}-\d\d-\d\d", valid or ""):
+        return valid < time.strftime("%Y-%m-%d")
+    return False
+
+
+def edge_path():
+    """Microsoft Edge, which every Windows 10 and 11 PC has. "" when it is not there."""
+    if os.name != "nt": return ""
+    for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
+        p = os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe")
+        if base and os.path.isfile(p): return p
+    return ""
+
+
+RENDERING = threading.Semaphore(1)                 # one browser at a time: an 8 GB laptop stays responsive
+
+
+def render(url, timeout=30, limit=6_000_000):
+    """A public page as a browser shows it after its scripts run, for pages built by JavaScript. It uses the Edge already on the PC,
+    in its own fresh, empty profile (none of the person's sign-ins or history), which is deleted afterwards. Raises Problem."""
+    if not public_url(url): raise Problem("not a public web address")
+    exe = edge_path()
+    if not exe: raise Problem("no Edge on this PC to open script-built pages")
+    import glob, shutil, subprocess, tempfile
+    for old in glob.glob(os.path.join(tempfile.gettempdir(), "arvox-page-*")):        # left behind by a crash: cleaned now
+        try:
+            if time.time() - os.path.getmtime(old) > 3600: shutil.rmtree(old, ignore_errors=True)
+        except OSError: pass
+    with RENDERING:
+        folder = tempfile.mkdtemp(prefix="arvox-page-")
+        proc = None
+        try:
+            proc = subprocess.Popen([exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+                                     "--disable-sync", "--mute-audio", "--disable-background-networking", f"--user-data-dir={folder}",
+                                     "--virtual-time-budget=9000", f"--user-agent={UA}", "--dump-dom", "--", url],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=0x08000000)
+            try: out, _ = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired: raise Problem("the page took too long in the browser")
+            markup = out[:limit].decode("utf-8", "replace")
+            if proc.returncode not in (0, None) and len(markup) < 500: raise Problem(f"the browser could not open it ({proc.returncode})")
+            if len(markup) < 200 or re.search(r"chrome-error://|id=\"main-frame-error\"|neterror", markup[:20000]): raise Problem("the browser showed an error page")
+            return url, markup
+        except OSError as e: raise Problem(f"could not start Edge ({e})")
+        finally:
+            if proc and proc.poll() is None:                               # Edge starts helper processes: end them all
+                try: subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=10, creationflags=0x08000000)
+                except (OSError, subprocess.SubprocessError): proc.kill()
+            for _ in range(10):
+                shutil.rmtree(folder, ignore_errors=True)
+                if not os.path.exists(folder): break
+                time.sleep(.3)
+
+
+def file_text(path):
+    """The text of a job description saved as a PDF or a picture (a screenshot, a forwarded image), read on this PC."""
+    low = path.lower()
+    if low.endswith(".pdf"): return resume_text(path)
+    if low.endswith((".png", ".jpg", ".jpeg", ".bmp", ".webp")):
+        try:
+            import vision
+            return "\n".join(line for line, _, _ in vision.parse(vision.reader.read(os.path.abspath(path)) or []))
+        except Exception: return ""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f: return f.read(60000)
+    except OSError: return ""
 
 
 def internshala_fields(markup, url=""):
@@ -324,7 +514,18 @@ def linkedin_fields(markup):
             "location": grab(r'topcard__flavor--bullet[^>]*>(.*?)</span>'),
             "text": page_text(grab(r'(<div[^>]*show-more-less-html__markup.*?</div>)') or markup)[1][:12000],
             "poster": {"name": poster, "title": poster_title} if poster else None,
-            "company_page": html.unescape(company_link.group(1)).split("?")[0] if company_link else ""}
+            "company_page": html.unescape(company_link.group(1)).split("?")[0] if company_link else "",
+            "apply_url": linkedin_apply(markup), "expired": gone(markup)}
+
+
+def linkedin_apply(markup):
+    """The address behind LinkedIn's "Apply" button when it leads off LinkedIn (to the company's own site or job board)."""
+    m = re.search(r'<code[^>]*id="applyUrl"[^>]*>\s*<!--\s*"?(.*?)"?\s*-->', markup, re.S)
+    if not m: return ""
+    url = html.unescape(m.group(1)).strip()
+    if "url=" in url:
+        url = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("url", [url])[0]
+    return url if url.startswith("http") and "linkedin.com" not in url else ""
 
 
 def name_keys(company):
@@ -371,7 +572,7 @@ class Run:
     """One outreach, from a job link to a draft. `ask(messages, limit) -> text` is Arvox's AI; `emit(kind, data)` shows
     progress. Network helpers are attributes so they can be swapped in tests."""
 
-    fetch, search, mx_hosts, smtp_says = staticmethod(fetch), staticmethod(search), staticmethod(mx_hosts), staticmethod(smtp_says)
+    fetch, search, mx_hosts, smtp_says, render = staticmethod(fetch), staticmethod(search), staticmethod(mx_hosts), staticmethod(smtp_says), staticmethod(render)
 
     def __init__(self, url, profile, ask, emit, hunter_key="", read_open_tab=None):
         self.url, self.profile, self.ask, self.emit, self.hunter_key = url.strip(), profile or {}, ask, emit, hunter_key
@@ -412,6 +613,26 @@ class Run:
             self.sources[final] = text
             self.emit("page", {"url": final, "label": label, "state": "read", "title": title, "lines": text[:400], "step": step})
             return title, text, links, emails
+        except Problem as e:
+            self.emit("page", {"url": url, "label": label, "state": "failed", "error": str(e), "step": step})
+            return None
+
+    def read_page(self, url, label, step=1, quiet=False):
+        """Like read(), for the company's pages: (text, emails, markup) or None. quiet: a page that may not exist fails silently."""
+        self.check()
+        if quiet:
+            try: final, markup = self.fetch(url)
+            except Problem: return None
+            title, text, links, emails = page_text(markup, final); self.sources[final] = text
+            self.emit("page", {"url": final, "label": label, "state": "read", "title": title, "lines": text[:400], "step": step})
+            return text, emails, markup
+        self.emit("page", {"url": url, "label": label, "state": "reading", "step": step})
+        try:
+            final, markup = self.fetch(url)
+            title, text, links, emails = page_text(markup, final)
+            self.sources[final] = text
+            self.emit("page", {"url": final, "label": label, "state": "read", "title": title, "lines": text[:400], "step": step})
+            return text, emails, markup
         except Problem as e:
             self.emit("page", {"url": url, "label": label, "state": "failed", "error": str(e), "step": step})
             return None
@@ -476,6 +697,8 @@ class Run:
         return None
 
     def job(self):
+        """Reads the post, surest way first: the job board's own data, the page's machine-readable JobPosting, the page as a browser
+        shows it after its scripts run, the person's open tab, and a public search for this very job. Every try is shown."""
         self.step(0, "working")
         if not re.match(r"https?://|www\.", self.url) and len(self.url) > 60:          # the job's own text, pasted (for posts behind a sign-in)
             facts = {"kind": "text", "text": self.url[:12000]}
@@ -483,46 +706,85 @@ class Run:
             return self.understand(facts)
         kind, address, shown = job_source(self.url)
         self.emit("page", {"url": shown, "label": "The job post", "state": "reading", "step": 0})
+        facts, body, final, why = {"kind": kind}, "", shown, ""
+        headers = {"appid": "121", "systemid": "Naukri"} if kind == "naukri" else None          # what Naukri's own job page sends for its public data
         try:
-            final, body = self.fetch(address, accept="application/json,text/html")
-        except Problem as e:
-            self.emit("page", {"url": shown, "label": "The job post", "state": "failed", "error": str(e), "step": 0})
-            fb = self._fallback_job_text(shown, str(e))
-            if fb:
-                self.sources[shown] = fb.get("text", "")
-                return self.understand(fb)
-            raise Problem(
-                f"Could not read the job post: {e}. "
-                "Keep the job open in your browser and click 'Read open tab', or paste the job's text."
-            )
-        facts = {"kind": kind}
-        if kind == "linkedin": facts.update(linkedin_fields(body))
-        elif kind == "greenhouse":
-            d = json.loads(body); facts.update(title=d.get("title", ""), company=d.get("company_name", ""), location=(d.get("location") or {}).get("name", ""),
-                                               text=page_text(html.unescape(d.get("content", "")))[1][:12000])
-        elif kind == "lever":
-            d = json.loads(body); facts.update(title=d.get("text", ""), location=(d.get("categories") or {}).get("location", ""),
-                                               company=self.url.split("lever.co/")[1].split("/")[0], text=(d.get("descriptionPlain") or "")[:12000],
-                                               company_page=d.get("hostedUrl", ""))
-        elif kind == "ashby":
-            d = json.loads(body)
-            jid = self.url.rstrip("/").split("/")[-1].split("?")[0]
-            item = next((j for j in (d.get("jobs") or []) if str(j.get("id", "")).lower() == jid.lower()), {})
-            if not item and d.get("jobs"):
-                item = d["jobs"][0]
-            facts.update(
-                title=item.get("title", ""),
-                company=self.url.split("ashbyhq.com/")[1].split("/")[0].replace("-", " ").title(),
-                location=item.get("location", ""),
-                text=page_text(html.unescape(item.get("descriptionHtml") or item.get("descriptionPlain") or ""))[1][:12000],
-            )
-        elif kind == "internshala":
-            facts.update(internshala_fields(body, final))
-        else:
-            title, text, links, emails = page_text(body, final); facts.update(title=title, text=text[:12000], emails=emails)
+            final, body = self.fetch(address, accept="application/json,text/html", headers=headers) if headers else self.fetch(address, accept="application/json,text/html")
+            facts.update(self.board_fields(kind, body, final))
+        except (Problem, ValueError, KeyError, TypeError, AttributeError) as e:
+            why = str(e) or "the page could not be read"
+            self.emit("page", {"url": shown, "label": "The job post", "state": "failed", "error": why, "step": 0})
+        if len(facts.get("text", "")) < 250 and self.url.startswith("http"):           # built by scripts, blocked or empty: open it as a browser would
+            self.emit("check", {"what": "Opening the page as a browser would", "state": "checking"})
+            try:
+                final, body = self.render(self.url)
+                seen = structured(body); title, text, links, emails = page_text(body, final)
+                if kind == "linkedin": seen.update({k: v for k, v in linkedin_fields(body).items() if v})
+                facts.update({k: v for k, v in {"title": seen.get("title") or title, "company": seen.get("company", ""), "website": seen.get("website", ""),
+                              "location": seen.get("location", ""), "text": seen.get("text") if len(seen.get("text", "")) > len(text) // 3 else text[:12000],
+                              "emails": emails, "apply_url": seen.get("apply_url", ""), "company_page": seen.get("company_page", ""),
+                              "poster": seen.get("poster"), "expired": seen.get("expired") or gone(body, seen.get("valid", ""))}.items() if v})
+                self.emit("check", {"what": "Opening the page as a browser would", "state": "done" if len(facts.get("text", "")) >= 250 else "unsure",
+                                    "detail": "read after its scripts ran" if len(facts.get("text", "")) >= 250 else "still very little text"})
+            except Problem as e:
+                self.emit("check", {"what": "Opening the page as a browser would", "state": "failed", "detail": str(e)})
+        if len(facts.get("text", "")) < 120:
+            fb = self._fallback_job_text(shown, why)
+            if fb: facts.update(fb)
+        if len(facts.get("text", "")) < 60 and not facts.get("title"):
+            raise Problem(f"Could not read the job post{': ' + why if why else ''}. "
+                          "Keep the job open in your browser and click 'Read open tab', paste the job's text, or add its PDF or screenshot.")
         self.sources[shown] = facts.get("text", "")
         self.emit("page", {"url": shown, "label": "The job post", "state": "read", "title": facts.get("title", ""), "lines": facts.get("text", "")[:400], "step": 0})
         return self.understand(facts)
+
+    def board_fields(self, kind, body, final):
+        """The fields of one job, from the board's own public data or the page itself."""
+        if kind == "linkedin": return linkedin_fields(body)
+        if kind == "greenhouse":
+            d = json.loads(body)
+            return {"title": d.get("title", ""), "company": d.get("company_name", ""), "location": (d.get("location") or {}).get("name", ""),
+                    "text": page_text(html.unescape(d.get("content", "")))[1][:12000], "apply_url": d.get("absolute_url", "")}
+        if kind == "lever":
+            d = json.loads(body)
+            return {"title": d.get("text", ""), "location": (d.get("categories") or {}).get("location", ""),
+                    "company": self.url.split("lever.co/")[1].split("/")[0], "text": (d.get("descriptionPlain") or "")[:12000],
+                    "company_page": d.get("hostedUrl", ""), "apply_url": d.get("applyUrl", "")}
+        if kind == "ashby":
+            d = json.loads(body)
+            jid = self.url.rstrip("/").split("/")[-1].split("?")[0]
+            item = next((j for j in (d.get("jobs") or []) if str(j.get("id", "")).lower() == jid.lower()), {})
+            if not item and d.get("jobs"): item = d["jobs"][0]
+            return {"title": item.get("title", ""), "company": self.url.split("ashbyhq.com/")[1].split("/")[0].replace("-", " ").title(),
+                    "location": item.get("location", ""), "apply_url": item.get("applyUrl", ""),
+                    "text": page_text(html.unescape(item.get("descriptionHtml") or item.get("descriptionPlain") or ""))[1][:12000]}
+        if kind == "workday":
+            d = json.loads(body); info, org = d.get("jobPostingInfo") or {}, d.get("hiringOrganization") or {}
+            return {"title": info.get("title", ""), "company": org.get("name", ""), "website": org.get("url", ""), "location": info.get("location", ""),
+                    "text": page_text(html.unescape(info.get("jobDescription", "")))[1][:12000], "posted": info.get("startDate", ""),
+                    "expired": bool(info.get("canApply") is False)}
+        if kind == "smartrecruiters":
+            d = json.loads(body); sec = (d.get("jobAd") or {}).get("sections") or {}
+            text = "\n".join(page_text(html.unescape((sec.get(k) or {}).get("text", "")))[1] for k in ("companyDescription", "jobDescription", "qualifications", "additionalInformation"))
+            return {"title": d.get("name", ""), "company": (d.get("company") or {}).get("name", ""), "location": (d.get("location") or {}).get("city", ""),
+                    "text": text[:12000], "apply_url": d.get("applyUrl", "")}
+        if kind == "workable":
+            d = json.loads(body); slug = self.url.split("workable.com/")[1].split("/")[0]
+            text = "\n".join(page_text(html.unescape(d.get(k) or ""))[1] for k in ("description", "requirements", "benefits"))
+            return {"title": d.get("title", ""), "company": slug.replace("-", " ").title(), "location": (d.get("location") or {}).get("city", ""), "text": text[:12000]}
+        if kind == "naukri":
+            d = (json.loads(body) or {}).get("jobDetails") or {}; comp = d.get("companyDetail") or {}
+            skills = [x.get("label", "") for grp in ((d.get("keySkills") or {}).values()) if isinstance(grp, list) for x in grp if isinstance(x, dict)]
+            return {"title": d.get("title", ""), "company": comp.get("name", ""), "website": comp.get("websiteUrl", ""),
+                    "location": ", ".join(x.get("label", "") for x in (d.get("locations") or []) if isinstance(x, dict)),
+                    "text": (page_text(html.unescape(d.get("description") or ""))[1] + ("\nSkills: " + ", ".join(skills) if skills else ""))[:12000]}
+        if kind == "internshala":
+            out = internshala_fields(body, final); seen = structured(body)
+            return {**{k: v for k, v in seen.items() if v}, **{k: v for k, v in out.items() if v}}
+        seen = structured(body); title, text, links, emails = page_text(body, final)
+        return {"title": seen.get("title") or title, "company": seen.get("company") or seen.get("site_name", ""), "website": seen.get("website", ""),
+                "location": seen.get("location", ""), "text": seen.get("text") if len(seen.get("text", "")) > 200 else text[:12000],
+                "emails": emails, "posted": seen.get("posted", ""), "expired": gone(body, seen.get("valid", ""))}
 
     def understand(self, facts):
         got = self.ai_json("You read job posts. Return {\"title\", \"company\", \"location\", \"company_website\" (only if the post states it, else \"\"), "
@@ -531,7 +793,8 @@ class Run:
         job = {"title": got.get("title") or facts.get("title", ""), "company": got.get("company") or facts.get("company", ""),
                "location": got.get("location") or facts.get("location", ""), "must_have": [str(x) for x in (got.get("must_have") or [])][:5],
                "team": got.get("team", ""), "summary": got.get("summary", ""), "website": got.get("company_website", ""),
-               "poster": facts.get("poster"), "company_page": facts.get("company_page", ""),
+               "poster": facts.get("poster"), "company_page": facts.get("company_page", ""), "apply_url": facts.get("apply_url", ""),
+               "website_stated": facts.get("website", ""), "expired": bool(facts.get("expired")), "posted": facts.get("posted", ""),
                "emails": sorted(set(facts.get("emails") or []) | set(e.lower().rstrip(".") for e in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", facts.get("text") or "")))}
         if not job["company"]: raise Problem("Could not tell which company posted this job.")
         self.result["job"] = job
@@ -547,7 +810,8 @@ class Run:
         if not site:
             # Never hard-stop the outreach pipeline just because search returned 0 results!
             comp = {"name": job["company"], "site": "", "domain": "", "emails": list(job.get("emails") or []),
-                    "what": job.get("summary", ""), "hire": "", "signal": "", "pages": [], "people_text": ""}
+                    "what": job.get("summary", ""), "hire": "", "signal": "", "pages": [], "people_text": "",
+                    "where": {e: ["the job post", self.url] for e in job.get("emails") or []}, "form": ""}
             self.result["company"] = comp
             comp["how"] = how; self.emit("company", comp)
             self.step(1, "done", "No website of theirs found")
@@ -555,16 +819,29 @@ class Run:
 
         domain = domain_of(site); root = f"https://{urllib.parse.urlsplit(site if '//' in site else 'https://' + site).netloc}"
         pages, emails, people_text = {}, set(job.get("emails") or []), []
+        where = {e: ("the job post", self.url) for e in job.get("emails") or []}          # each address and the page it was published on
+        form = ""
         home = self.read(root, "What they do", 1)
         if home:
             pages["home"] = home[1][:3000]; emails |= set(home[3])
+            for e in home[3]: where.setdefault(e, ("their homepage", root))
             wanted = {"about": ("about", "who-we-are", "company", "our-story"), "careers": ("career", "jobs", "join", "work-with-us", "hiring"),
-                      "team": ("team", "leadership", "people")}
+                      "team": ("team", "leadership", "people"), "contact": ("contact", "reach-us", "get-in-touch", "support"), "privacy": ("privacy",)}
+            labels = {"about": "Who they are", "careers": "How they hire", "team": "Who works there", "contact": "How to reach them", "privacy": "Their privacy page"}
             for key, words in wanted.items():
                 link = next((h for h, t in home[2] if domain_of(h) == domain and any(w in (h.lower() + " " + t.lower()) for w in words)), "")
+                guessed = False
+                if not link and key in ("contact", "careers"):                       # not linked from the homepage: the usual address
+                    link, guessed = root + ("/contact" if key == "contact" else "/careers"), True
                 if not link: continue
-                got = self.read(link, {"about": "Who they are", "careers": "How they hire", "team": "Who works there"}[key], 1)
-                if got: pages[key] = got[1][:3000]; emails |= set(got[3]); people_text.append(got[1][:3000])
+                got = self.read_page(link, labels[key], quiet=guessed)
+                if not got: continue
+                text, mails, markup = got
+                pages[key] = text[:3000]; emails |= set(mails); people_text.append(text[:3000]) if key in ("about", "team", "careers") else None
+                for e in mails: where.setdefault(e, (labels[key].replace("How to reach them", "their contact page").replace("How they hire", "their careers page")
+                                                    .replace("Who they are", "their about page").replace("Who works there", "their team page")
+                                                    .replace("Their privacy page", "their privacy page"), link))
+                if key == "contact" and not form and re.search(r"<form\b", markup, re.I) and re.search(r'type=["\']?email|<textarea', markup, re.I): form = link
         # Public funding / growth signal lookup (never invented; empty if nothing found)
         sig_rows = self.look(f'"{job["company"]}" raised OR funding OR launched 2025 OR 2026', 1, f"Growth signals: {job['company']}", name_keys(job["company"]))
         sig_text = "\n".join(f"{t}: {s}" for t, _, s in sig_rows[:4])[:1800]
@@ -576,19 +853,51 @@ class Run:
         ) if (pages or sig_text) else {}
         comp = {"name": job["company"], "site": root, "domain": domain, "emails": mine, "what": summary.get("what_they_do", ""),
                 "hire": summary.get("how_they_hire", ""), "signal": summary.get("signal", ""),
-                "pages": list(pages), "people_text": "\n".join(people_text)[:6000]}
+                "pages": list(pages), "people_text": "\n".join(people_text)[:6000],
+                "where": {e: list(v) for e, v in where.items()}, "form": form}
         self.result["company"] = comp
         comp["how"] = how; self.emit("company", comp)
         self.step(1, "done", domain)
         return comp
 
+    def smtp(self, email, hosts):
+        """The mail server's answer, but once port 25 is found blocked it is not tried again in this run (it only wastes time)."""
+        if getattr(self, "port25", "") == "blocked": return "blocked"
+        said = self.smtp_says(email, hosts, 4)
+        if said == "blocked": self.port25 = "blocked"
+        return said
+
+    def clue(self, source, state, detail=""):
+        """One line on the detective board: where Arvox looked for the company's website, and what it found there."""
+        self.emit("clue", {"source": source, "state": state, "detail": detail})
+
     def find_site(self, job):
-        """The company's own website, from the surest source first. A site is used only when it is clearly this company's:
-        LinkedIn's own company page says so, or the domain or the homepage carries the company's name."""
+        """The company's own website, surest source first. A site is used only when it is clearly this company's: LinkedIn's or the
+        Play Store's own company page says so, the job's Apply button goes there, or its domain or homepage carries the company's name."""
         keys = name_keys(job["company"])
-        # 1. LinkedIn's public company page lists the website
+        # 1. the job's own Apply button: the company's site, or the job board that names it
+        ap = apply_target(job.get("apply_url", ""))
+        self.result["apply"] = ap
+        if ap["url"]:
+            self.clue("Apply button", "checking", domain_of(ap["url"]))
+            if ap["domain"] and (domain_fits(ap["domain"], keys) or self.homepage_is("https://" + ap["domain"], keys, show=False)):
+                self.clue("Apply button", "found", ap["domain"]); return "https://" + ap["domain"], "their job's Apply button goes to their own site"
+            if ap["slug"]:
+                key = re.sub(r"[^a-z0-9]", "", ap["slug"].lower())
+                if len(key) >= 3 and key not in keys: keys = keys + [key]
+                self.clue("Apply button", "lead", f"{ap['ats']}: {ap['slug']}")
+            else: self.clue("Apply button", "none", "goes to a page that is not theirs")
+        # 2. what the post or its page states (machine-readable JobPosting, Naukri, Workday)
+        for site, how in ((job.get("website_stated", ""), "stated on the job's own page"), (job.get("website", ""), "written in the job post")):
+            if site and not any(b in site for b in NOT_COMPANY):
+                self.clue("The job post", "checking", domain_of(site))
+                if domain_fits(domain_of(site), keys) or self.homepage_is(site, keys):
+                    self.clue("The job post", "found", domain_of(site)); return site, how
+                self.clue("The job post", "rejected", f"{domain_of(site)} does not say {job['company']}")
+        # 3. LinkedIn's public company page lists the website
         page = job.get("company_page") or ""
         if "linkedin.com/company/" in page:
+            self.clue("LinkedIn page", "checking")
             got = None
             self.check(); self.emit("page", {"url": page, "label": "Their LinkedIn page", "state": "reading", "step": 1})
             try:
@@ -598,41 +907,174 @@ class Run:
                                    "lines": ("Website: " + got) if got else "No website listed here", "step": 1})
             except Problem as e:
                 self.emit("page", {"url": page, "label": "Their LinkedIn page", "state": "failed", "error": str(e), "step": 1})
-            if got and not any(b in got for b in NOT_COMPANY): return got, "listed on their LinkedIn page"
-        # 2. the post itself names it
-        site = job.get("website") or (page if page.startswith("http") and "linkedin.com" not in page else "")
-        if site and not any(b in site for b in NOT_COMPANY) and (domain_fits(domain_of(site), keys) or self.homepage_is(site, keys)):
-            return site, "written in the job post"
-        # 3. a free company directory
+            if got and not any(b in got for b in NOT_COMPANY):
+                self.clue("LinkedIn page", "found", domain_of(got)); return got, "listed on their LinkedIn page"
+            self.clue("LinkedIn page", "none", "no website listed" if got is not None else "could not open it")
+        elif page.startswith("http") and not any(b in page for b in NOT_COMPANY):            # Internshala and others link the company's site
+            self.clue("Job board page", "checking", domain_of(page))
+            if domain_fits(domain_of(page), keys) or self.homepage_is(page, keys):
+                self.clue("Job board page", "found", domain_of(page)); return page, "linked from the job board"
+            self.clue("Job board page", "rejected", domain_of(page))
+        # 4. their Android app's Play Store page: developer website, and the app's own name (com.company.app)
+        play = self.play_store(job["company"], keys)
+        if play.get("website") and not any(b in play["website"] for b in NOT_COMPANY):
+            self.clue("Play Store", "found", domain_of(play["website"])); return play["website"], "listed by their Android app's developer page"
+        if play.get("package_domain"):
+            d = play["package_domain"]
+            if self.mx_hosts(d) and (domain_fits(d, keys) or self.homepage_is("https://" + d, keys, show=False)):
+                self.clue("Play Store", "found", d); return "https://" + d, f"their Android app's name ({play['package']}) points to it"
+        gh = self.github_org(job["company"], keys, "")
+        if gh.get("blog") and not any(b in gh["blog"] for b in NOT_COMPANY):
+            b = gh["blog"] if "//" in gh["blog"] else "https://" + gh["blog"]
+            if domain_fits(domain_of(b), keys) or self.homepage_is(b, keys, show=False):
+                self.clue("GitHub", "found", domain_of(b)); return b, "listed on their official GitHub"
+        # 5. a free company directory
+        self.clue("Company directory", "checking")
         site = self.directory(job["company"])
-        if site: return site, "from a company directory"
-        # 4. the name as a domain, with a mail server and the name on its homepage
-        for k in keys[:2]:
-            for tld in (".com", ".in", ".io", ".ai", ".co", ".app", ".tech"):
-                cand = k + tld; self.check()
-                self.emit("check", {"what": cand, "state": "checking"})
-                if not self.mx_hosts(cand):
-                    self.emit("check", {"what": cand, "state": "failed", "detail": "no mail server"}); continue
-                if self.homepage_is("https://" + cand, keys, show=False):
-                    self.emit("check", {"what": cand, "state": "done", "detail": f"takes email and says {job['company']}"})
-                    return "https://" + cand, "their name as a web address, checked"
-                self.emit("check", {"what": cand, "state": "unsure", "detail": f"takes email, but its homepage does not say {job['company']}"})
-        # 5. web search, keeping only results whose address carries the name
+        if site: self.clue("Company directory", "found", domain_of(site)); return site, "from a company directory"
+        self.clue("Company directory", "none")
+        # 6. the name as a web address: a mail server and the name on its homepage, many tried at once
+        found = self.name_domains(job["company"], keys)
+        if found: return "https://" + found, "their name as a web address, checked"
+        # 7. certificate logs: every website gets one, so a young company's domain shows up there
+        found = self.cert_domains(job["company"], keys)
+        if found: return "https://" + found, "found in public certificate logs, checked"
+        # 8. web search, keeping only results whose address carries the name
+        self.clue("Web search", "checking")
         for q in (f"{job['company']} official website", f"{job['company']} company"):
             for t, u, _ in self.look(q, 1, f"Searching: {q}", keys):
                 if any(b in u for b in NOT_COMPANY): continue
                 if domain_fits(domain_of(u), keys) or (about(t, keys) and self.homepage_is(u, keys, show=False)):
-                    return u, "found by web search, its address carries the name"
+                    self.clue("Web search", "found", domain_of(u)); return u, "found by web search, its address carries the name"
+        self.clue("Web search", "none", "nothing clearly theirs")
         return "", ""
 
-    def homepage_is(self, url, keys, show=True):
+    PREFIXES = ("", "get", "use", "try", "join", "go")
+    SUFFIXES = ("", "hq", "app", "tech", "labs", "ai")
+    TLDS = (".com", ".in", ".co.in", ".io", ".ai", ".co", ".app", ".tech")
+
+    def name_domains(self, company, keys):
+        """coinslive.com, coinslive.in, getcoinslive.com, coinslivehq.com ...: asked for mail servers together; the first whose homepage
+        names the company wins."""
+        cands = []
+        for k in keys[:2]:
+            for tld in self.TLDS: cands.append(k + tld)
+            for pre in self.PREFIXES[1:]:
+                for tld in (".com", ".in"): cands.append(pre + k + tld)
+            for suf in self.SUFFIXES[1:]:
+                for tld in (".com", ".in"): cands.append(k + suf + tld)
+        cands = list(dict.fromkeys(cands))[:40]
+        self.clue("Their name as a web address", "checking", f"{len(cands)} addresses")
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as pool: mail = dict(zip(cands, pool.map(lambda d: bool(self.mx_hosts(d)), cands)))
+        live = [d for d in cands if mail.get(d)]
+        for d in live[:6]:
+            self.check(); self.emit("check", {"what": d, "state": "checking"})
+            if self.homepage_is("https://" + d, keys, show=False, strict=True):
+                self.emit("check", {"what": d, "state": "done", "detail": f"takes email and says {company}"})
+                self.clue("Their name as a web address", "found", d); return d
+            self.emit("check", {"what": d, "state": "unsure", "detail": f"takes email, but its homepage does not say {company}"})
+        self.clue("Their name as a web address", "none", f"{len(live)} take email, none says {company}" if live else "none of them take email")
+        return ""
+
+    def cert_domains(self, company, keys):
+        """Public certificate logs (crt.sh) list every domain that got an HTTPS certificate; ones carrying the name are checked."""
+        key = max(keys, key=len) if keys else ""
+        if len(key) < 4: return ""
+        self.clue("Certificate logs", "checking", key)
+        try:
+            _, body = self.fetch(f"https://crt.sh/?q=%25{urllib.parse.quote(key)}%25&output=json", timeout=16, limit=4_000_000, accept="application/json")
+            rows = json.loads(body) or []
+        except (Problem, ValueError):
+            self.clue("Certificate logs", "none", "the logs did not answer"); return ""
+        seen = {}
+        for r in rows[:4000]:
+            for name in str(r.get("name_value", "")).split("\n"):
+                d = domain_of(name.strip().lstrip("*."))
+                if d and domain_fits(d, keys) and not any(b in d for b in NOT_COMPANY): seen[d] = seen.get(d, 0) + 1
+        for d, _ in sorted(seen.items(), key=lambda x: -x[1])[:5]:
+            if self.mx_hosts(d) and self.homepage_is("https://" + d, keys, show=False, strict=True):
+                self.clue("Certificate logs", "found", d); return d
+        self.clue("Certificate logs", "none", f"{len(seen)} similar names, none clearly theirs" if seen else "no domain with this name")
+        return ""
+
+    def github_org(self, company, keys, domain):
+        """The company's organisation on GitHub, when one is clearly theirs: {"login", "email", "blog", "url"}. Remembered."""
+        if getattr(self, "gh", None) is not None and (self.gh or not domain): return self.gh
+        self.gh = {}
+        if not keys: return self.gh
+        self.clue("GitHub", "checking")
+        try:
+            _, body = self.fetch("https://api.github.com/search/users?" + urllib.parse.urlencode({"q": f"{keys[0]} type:org", "per_page": 3}),
+                                 timeout=10, accept="application/vnd.github+json")
+            items = json.loads(body).get("items") or []
+        except (Problem, ValueError):
+            self.clue("GitHub", "none", "could not ask GitHub"); return self.gh
+        for it in items[:3]:
+            login = str(it.get("login", ""))
+            if not about(login, keys): continue
+            try:
+                _, b = self.fetch("https://api.github.com/orgs/" + urllib.parse.quote(login), timeout=10, accept="application/vnd.github+json")
+                org = json.loads(b) or {}
+            except (Problem, ValueError): continue
+            blog, mail = str(org.get("blog") or ""), str(org.get("email") or "").lower()
+            theirs = (domain and (domain_of(blog) == domain or mail.endswith("@" + domain))) or (not domain and about(str(org.get("name") or login), keys)
+                                                                                          and (not blog or domain_fits(domain_of(blog), keys)))
+            if not theirs: continue
+            self.gh = {"login": login, "email": mail, "blog": blog, "url": org.get("html_url") or f"https://github.com/{login}"}
+            self.emit("page", {"url": self.gh["url"], "label": "Their GitHub", "state": "read", "title": f"{org.get('name') or login} on GitHub",
+                               "lines": " \u00b7 ".join(x for x in (blog and f"Website: {blog}", mail and f"Email: {mail}") if x) or "No contact listed", "step": 1})
+            return self.gh
+        self.clue("GitHub", "none", "no organisation clearly theirs")
+        return self.gh
+
+    def play_store(self, company, keys):
+        """The company's Android app on the Play Store, when one is clearly theirs (the developer or app is named for them):
+        {"package", "package_domain", "developer", "website", "email", "url"}. Remembered for the email step."""
+        if getattr(self, "play", None) is not None: return self.play
+        self.play = {}
+        self.clue("Play Store", "checking")
+        try:
+            _, markup = self.fetch("https://play.google.com/store/search?" + urllib.parse.urlencode({"q": company, "c": "apps", "hl": "en_IN", "gl": "IN"}), timeout=12)
+        except Problem:
+            self.clue("Play Store", "none", "could not open it"); return self.play
+        for pkg in list(dict.fromkeys(re.findall(r"/store/apps/details\?id=([A-Za-z0-9_.]+)", markup)))[:4]:
+            url = f"https://play.google.com/store/apps/details?id={pkg}&hl=en_IN&gl=IN"
+            try: _, page = self.fetch(url, timeout=12)
+            except Problem: continue
+            title, text, links, emails = page_text(page, url)
+            dev = re.search(r'/store/apps/dev(?:eloper)?\?id=[^"]+"[^>]*>(?:<[^>]+>)*([^<]{2,80})<', page)
+            dev = html.unescape(dev.group(1)).strip() if dev else ""
+            parts = pkg.lower().split(".")
+            pkg_dom = f"{parts[1]}.{parts[0]}" if len(parts) >= 2 and parts[0] in ("com", "in", "io", "ai", "co", "app", "org", "net", "tech") else ""
+            if not (about(dev, keys) or about(title, keys) or (pkg_dom and domain_fits(pkg_dom, keys))): continue
+            site = next((h for h, t in links if h.startswith("http") and not any(b in h for b in NOT_COMPANY) and
+                         ("website" in t.lower() or domain_fits(domain_of(h), keys))), "")
+            mail = [e for e in emails if not e.endswith(("google.com", "gmail.goog", "android.com"))]
+            self.play = {"package": pkg, "package_domain": pkg_dom if pkg_dom and domain_fits(pkg_dom, keys) else "", "developer": dev, "website": site,
+                         "email": mail[0] if mail else "", "url": url}
+            self.emit("page", {"url": url, "label": "Their Android app", "state": "read", "title": title or pkg,
+                               "lines": " \u00b7 ".join(x for x in (dev and f"Developer: {dev}", site and f"Website: {site}", mail and f"Contact: {mail[0]}") if x), "step": 1})
+            return self.play
+        self.clue("Play Store", "none", "no app clearly theirs")
+        return self.play
+
+    def homepage_is(self, url, keys, show=True, strict=False):
         """True when the site's homepage names the company (its title or the start of its text)."""
         root = f"https://{urllib.parse.urlsplit(url if '//' in url else 'https://' + url).netloc}"
         try:
             final, markup = self.fetch(root, timeout=10)
         except Problem: return False
         title, text, _, _ = page_text(markup, final)
-        return about(title, keys) or about(text[:1500], keys)
+        if not strict: return about(title, keys) or about(text[:1500], keys)
+        # a domain guessed from the name needs two signs: the site calls itself by the name (title, og:site_name or app name),
+        # and the name appears again (in the page, its description, or both name tags agree). Script-built sites often say "Loading..." in the title.
+        meta = lambda prop: (re.search(r'<meta[^>]+(?:property|name)=["\']' + prop + r'["\'][^>]+content=["\']([^"\']*)', markup, re.I) or
+                             re.search(r'<meta[^>]+content=["\']([^"\']*)["\'][^>]+(?:property|name)=["\']' + prop + r'["\']', markup, re.I))
+        names = [m.group(1) for m in (meta("og:site_name"), meta("application-name")) if m]
+        desc = " ".join(m.group(1) for m in (meta("description"), meta("og:description"), meta("og:title")) if m)
+        ident = [x for x in [title] + names if about(x, keys)]
+        return bool(ident) and (about(text[:5000], keys) or about(desc, keys) or len(ident) >= 2)
 
     def directory(self, company):
         """The company's own domain from Clearbit's free company directory (no key), when its name matches."""
@@ -707,97 +1149,144 @@ class Run:
         return out
 
     # -------------------------------------------------- 4. their email
+    ORDER = {"published": 0, "confirmed": 1, "unconfirmed": 2, "guess": 3}
+    HIRING = r"(?:careers?|jobs?|hr|hiring|recruit\w*|talent|people|join(?:us)?|work(?:withus)?)@"
+    SUPPORT = r"(?:support|help|care|customercare|customer\.?care|service|feedback|complaints?|grievances?)@"
+    NOT_FOR_JOBS = r"(?:no-?reply|donotreply|privacy|legal|abuse|security|billing|accounts?|invoices?|press|media|dpo|grievance|compliance|webmaster|postmaster)@"
+
     def email(self, comp, people):
+        """Every real way to reach them, each with where it came from and how sure it is:
+        published (on their post, site, app page or GitHub) and confirmed by their mail server are green; anything inferred stays amber,
+        and is never put above a published address. Nothing is invented: with no address at all, the other routes are given."""
         self.step(3, "working")
-        domain = comp.get("domain") or ""
-        in_post = [e for e in ((self.result.get("job") or {}).get("emails") or []) if "@" in e and not e.split("@")[-1].endswith(("example.com", "linkedin.com"))]
-        own_post = [e for e in in_post if domain and e.split("@")[-1].endswith(domain)]
-        if own_post:                                                           # the post says where to write, at the company's own domain
-            best = {"email": own_post[0], "person": "", "confidence": 92, "how": "written in the job post, at the company's own domain"}
-            self.result["emails"] = [best]; self.emit("emails", {"emails": [best]})
-            self.step(3, "done", f"{best['email']} \u00b7 in the post")
-            return best
-        other_post = [{"email": e, "person": "", "confidence": 55, "how": "written in the job post, but not at the company's own domain: check it is really theirs"}
-                      for e in in_post if e not in own_post][:2]
-        published = [e for e in comp.get("emails", []) if "@" in e and (not domain or e.split("@")[-1].endswith(domain)) and e.split("@")[-1] not in FREE_MAIL]
-        if not domain and other_post:
-            self.result["emails"] = other_post; self.emit("emails", {"emails": other_post})
-            self.step(3, "done", f"{other_post[0]['email']} \u00b7 in the post, not confirmed")
-            return other_post[0]
+        domain, job, where = comp.get("domain") or "", self.result.get("job") or {}, comp.get("where") or {}
+        keys = name_keys(comp["name"]) + ([re.sub(r"[^a-z0-9]", "", (self.result.get("apply") or {}).get("slug", "").lower())] if (self.result.get("apply") or {}).get("slug") else [])
+        found = []
+
+        def add(e, conf, status, how, source="", person=""):
+            e = e.lower().strip(" .")
+            if "@" not in e or any(c["email"] == e for c in found): return
+            found.append({"email": e, "person": person, "confidence": conf, "status": status, "how": how, "source": source})
+        own = lambda e: bool(domain) and e.split("@")[-1].endswith(domain)
+        names = [p["name"] for p in people if p.get("name")]
+        # 1. the post's own addresses at their domain, and 2. addresses published on their pages
+        for e in job.get("emails") or []:
+            if own(e): add(e, 96, "published", "written in the job post, at the company's own domain", self.url)
+        for e in sorted(comp.get("emails", []), key=lambda x: (not re.match(self.HIRING, x), x)):
+            if not own(e): continue
+            page, url = (where.get(e) or ["their site", comp.get("site", "")])[:2]
+            person = next((n for n in names + re.findall(r"[A-Z][a-z]+ [A-Z][a-z]+", comp.get("people_text", "")) if pattern_of(e, [n])), "")
+            if re.match(self.HIRING, e): add(e, 95, "published", f"their hiring inbox, published on {page}", url)
+            elif person: add(e, 94, "published", f"{person}'s own address, published on {page}", url, person)
+            elif re.match(self.NOT_FOR_JOBS, e): continue                  # privacy@, noreply@, legal@ ...: never for a job email
+            elif re.match(self.SUPPORT, e): add(e, 70, "published", f"their customer support inbox, published on {page}", url)
+            else: add(e, 82, "published", f"published on {page}", url)
+        # 3. their Android app's developer contact, and 4. their GitHub organisation
+        play = self.play_store(comp["name"], keys) if keys else {}
+        if play.get("email"):
+            if own(play["email"]): add(play["email"], 70 if re.match(self.SUPPORT, play["email"]) else 88, "published", "their Android app's developer contact on the Play Store", play.get("url", ""))
+            elif not domain: add(play["email"], 62, "unconfirmed", "their Android app's developer contact on the Play Store (not a company domain address)", play.get("url", ""))
+        gh = self.github_org(comp["name"], keys, domain) if keys else {}
+        if gh.get("email"):
+            if own(gh["email"]): add(gh["email"], 86, "published", "listed on their official GitHub", gh.get("url", ""))
+            elif not domain: add(gh["email"], 60, "unconfirmed", "listed on their GitHub (not a company domain address)", gh.get("url", ""))
+        # 5. with no website of theirs: addresses in the post at other domains, offered with a warning
         if not domain:
-            if published:
-                best = {"email": published[0], "person": "", "confidence": 85, "how": "found directly in the job post"}
-                self.result["emails"] = [best]; self.emit("emails", {"emails": [best]})
-                self.step(3, "done", f"{best['email']} · {best['confidence']}% sure")
-                return best
-            best = {"email": "", "person": people[0]["name"] if people else "", "confidence": 0,
-                    "how": "No public work email found — paste the recruiter's email or send this draft on LinkedIn/Internshala."}
-            self.result["emails"] = [best]; self.emit("emails", {"emails": [best]})
-            self.step(3, "done", "Draft ready (add email or DM on LinkedIn)")
-            return best
-        self.emit("check", {"what": f"Mail servers of {domain}", "state": "checking"})
-        hosts = self.mx_hosts(domain)
-        self.emit("check", {"what": f"Mail servers of {domain}", "state": "done" if hosts else "failed",
-                            "detail": ", ".join(hosts[:2]) if hosts else "this domain takes no email"})
-        names = [p["name"] for p in people]
-        known = names + re.findall(r"[A-Z][a-z]+ [A-Z][a-z]+", comp.get("people_text", ""))       # names seen on the company's pages
-        shape = next((sh for sh in (pattern_of(e, known) for e in published) if sh), "")      # e.g. first.last, from a published address
-        candidates = []
-        for person in people[:2]:
-            mine = [e for e in published if pattern_of(e, [person["name"]])]
-            if mine:
-                candidates.append({"email": mine[0], "person": person["name"], "confidence": 95, "how": "published on the company's own site"}); continue
-            if self.hunter_key:
-                found = self.hunter(person["name"], domain)
-                if found: candidates.append({**found, "person": person["name"]}); continue
-            if not hosts: continue
-            catch_all = self.smtp_says("".join(random.choices(string.ascii_lowercase, k=14)) + "@" + domain, hosts) == "yes"
-            for g in guesses(person["name"], domain, shape)[:4]:
-                self.check(); self.emit("check", {"what": g, "state": "checking"})
-                said = "catch-all" if catch_all else self.smtp_says(g, hosts)
-                if said == "yes":
-                    self.emit("check", {"what": g, "state": "done", "detail": "the mail server knows this inbox"})
-                    candidates.append({"email": g, "person": person["name"], "confidence": 90, "how": "the mail server confirmed this inbox"}); break
-                if said == "no":
-                    self.emit("check", {"what": g, "state": "failed", "detail": "no such inbox"}); continue
-                why = {"catch-all": "this company's server accepts every address, so it cannot be checked",
-                       "blocked": "your internet provider blocks mail-server checks"}.get(said, "the server did not say")
-                self.emit("check", {"what": g, "state": "unsure", "detail": why})
-                conf = 70 if shape else 45                          # the company's own pattern, or only the most common one
-                candidates.append({"email": g, "person": person["name"], "confidence": conf,
-                                   "how": ("follows the company's address pattern; " if shape else "most common pattern; ") + "not confirmed: " + why})
-                break
-        hiring_inbox = next((e for e in published if re.match(r"(careers|jobs|hr|hiring|recruit\w*|talent|people)@", e)), "")
-        if hiring_inbox: candidates.append({"email": hiring_inbox, "person": "", "confidence": 85, "how": "the company's published hiring inbox"})
-        if not hiring_inbox and hosts and not any(c.get("person") for c in candidates):   # no inbox published: ask the server about the usual ones
-            candidates += self.inboxes(domain, hosts)
-        self.result["shape"] = {"domain": domain, "pattern": shape or "{f}",
-                                "text": (shape or "{f}").replace("{f}", "firstname").replace("{l}", "lastname").replace("{fi}", "f").replace("{li}", "l") + "@" + domain,
-                                "how": "learned from an address the company publishes" if shape else "the most common shape; not confirmed"}
-        self.emit("shape", self.result["shape"])
-        candidates.sort(key=lambda c: -c["confidence"])
-        if not candidates:
-            # Never hard-stop before writing the email! Always produce a ready-to-send draft.
-            candidates = [{"email": "", "person": people[0]["name"] if people else "", "confidence": 0,
-                           "how": f"No verified email found for {comp['name']} — add the recruiter's email or send via LinkedIn/Internshala."}]
-        self.result["emails"] = candidates
-        self.emit("emails", {"emails": candidates})
-        best = candidates[0]
-        self.step(3, "done", f"{best['email']} \u00b7 {best['confidence']}% sure" if best["email"] else "Draft ready (add email or DM)")
+            for e in job.get("emails") or []:
+                if not e.split("@")[-1].endswith(("example.com", "linkedin.com")):
+                    add(e, 55, "unconfirmed", "written in the job post, but not at a company domain: check it is really theirs", self.url)
+        # 6. their mail server: named people's addresses and the usual hiring inboxes, only when nothing published is a hiring inbox
+        if domain:
+            self.emit("check", {"what": f"Mail servers of {domain}", "state": "checking"})
+            hosts = self.mx_hosts(domain)
+            self.emit("check", {"what": f"Mail servers of {domain}", "state": "done" if hosts else "failed",
+                                "detail": ", ".join(hosts[:2]) if hosts else "this domain takes no email"})
+            published = [c["email"] for c in found if c["status"] == "published" and own(c["email"])]
+            known = names + re.findall(r"[A-Z][a-z]+ [A-Z][a-z]+", comp.get("people_text", ""))
+            shape = next((sh for sh in (pattern_of(e, known) for e in published) if sh), "")
+            enough = any(c["status"] == "published" and c["person"] in names and c["person"] for c in found)      # the hiring person's own address is published
+            if hosts and not enough:
+                catch_all = None
+                for person in [p for p in people if p.get("name")][:2]:
+                    if any(c["person"] == person["name"] for c in found): continue
+                    if self.hunter_key:
+                        got = self.hunter(person["name"], domain)
+                        if got: add(got["email"], got["confidence"], "unconfirmed", got["how"], "hunter.io", person["name"]); continue
+                    if catch_all is None: catch_all = self.smtp("".join(random.choices(string.ascii_lowercase, k=14)) + "@" + domain, hosts) == "yes"
+                    for g in guesses(person["name"], domain, shape)[:4]:
+                        self.check(); self.emit("check", {"what": g, "state": "checking"})
+                        said = "catch-all" if catch_all else self.smtp(g, hosts)
+                        if said == "yes":
+                            self.emit("check", {"what": g, "state": "done", "detail": "the mail server knows this inbox"})
+                            add(g, 90, "confirmed", "their mail server confirmed this inbox (nothing was sent)", domain, person["name"]); break
+                        if said == "no":
+                            self.emit("check", {"what": g, "state": "failed", "detail": "no such inbox"}); continue
+                        why = {"catch-all": "this company's server accepts every address, so it cannot be checked",
+                               "blocked": "your internet provider blocks mail-server checks"}.get(said, "the server did not say")
+                        self.emit("check", {"what": g, "state": "unsure", "detail": why})
+                        add(g, 70 if shape else 45, "guess", ("follows the company's own address pattern; " if shape else "the most common address shape; ") +
+                            "not confirmed: " + why, domain, person["name"]); break
+                if not any(re.match(self.HIRING, c["email"]) for c in found):
+                    for c in self.inboxes(domain, hosts):
+                        add(c["email"], c["confidence"], "confirmed" if c["confidence"] >= 75 else "guess", c["how"], domain)
+            self.result["shape"] = {"domain": domain, "pattern": shape or "{f}",
+                                    "text": (shape or "{f}").replace("{f}", "firstname").replace("{l}", "lastname").replace("{fi}", "f").replace("{li}", "l") + "@" + domain,
+                                    "how": "learned from an address the company publishes" if shape else "the most common shape; not confirmed"}
+            self.emit("shape", self.result["shape"])
+        found.sort(key=lambda c: (self.rank(c, names), -c["confidence"]))
+        routes = self.routes(found, comp, people, job)
+        if not found:
+            found = [{"email": "", "person": people[0].get("name", "") if people else "", "confidence": 0, "status": "none", "source": "",
+                      "how": f"No public email found for {comp['name']}. " + (f"Best way now: {routes[0]['label'].lower()}." if routes else "Add their address if you find it.")}]
+        self.result["emails"], self.result["routes"] = found, routes
+        self.emit("emails", {"emails": found}); self.emit("routes", {"routes": routes})
+        best = found[0]
+        word = {"published": "published", "confirmed": "confirmed", "unconfirmed": "not confirmed", "guess": "best guess"}.get(best.get("status"), "")
+        self.step(3, "done", f"{best['email']} \u00b7 {word}" if best["email"] else (routes[0]["label"] if routes else "Draft ready (add their address)"))
         return best
+
+    def rank(self, c, names):
+        """Best first: the hiring person's own published or confirmed address, then a published hiring inbox, other published addresses,
+        an inbox the mail server confirmed, and last anything not confirmed or guessed."""
+        if c["person"] and c["person"] in names and c["status"] in ("published", "confirmed"): return 0
+        if c["status"] == "published" and re.match(self.HIRING, c["email"]): return 1
+        if c["status"] == "published" and c["confidence"] >= 80: return 2
+        if c["status"] == "confirmed": return 3
+        if c["status"] == "published": return 4
+        return 5 + self.ORDER.get(c["status"], 4)
+
+    def routes(self, found, comp, people, job):
+        """All the real ways to reach them, best first: the addresses, their contact form, their own Apply page, and LinkedIn."""
+        out = [{"kind": "email", "value": c["email"], "label": f"Email {c['email']}", "status": c["status"], "how": c["how"], "source": c.get("source", "")}
+               for c in found[:5]]
+        if comp.get("form"):
+            out.append({"kind": "form", "value": comp["form"], "label": "Write to them through their contact form", "status": "published",
+                        "how": "the form on their own contact page", "source": comp["form"]})
+        ap = (self.result.get("apply") or {}).get("url", "")
+        if ap:
+            out.append({"kind": "apply", "value": ap, "label": "Apply on their own job page", "status": "published",
+                        "how": "where the job's Apply button leads", "source": ap})
+        person = next((p for p in people if "linkedin.com/in/" in str(p.get("source") or "")), None)
+        if person:
+            out.append({"kind": "linkedin", "value": person["source"], "label": f"Message {person['name']} on LinkedIn", "status": "published",
+                        "how": "their public LinkedIn profile", "source": person["source"]})
+        elif "linkedin.com/company/" in (job.get("company_page") or ""):
+            out.append({"kind": "linkedin", "value": job["company_page"], "label": f"Find their team on {comp['name']}'s LinkedIn page", "status": "published",
+                        "how": "their LinkedIn company page", "source": job["company_page"]})
+        return out
 
     def inboxes(self, domain, hosts):
         """careers@, hr@, jobs@ ... asked of the company's mail server (nothing is sent). A checked one is offered;
         when the server cannot be asked, careers@ is offered as not confirmed."""
         rnd = "".join(random.choices(string.ascii_lowercase, k=14)) + "@" + domain
-        first = self.smtp_says(rnd, hosts)
+        first = self.smtp(rnd, hosts)
         if first == "yes":
             return [{"email": "careers@" + domain, "person": "", "confidence": 40, "how": "a usual hiring inbox; this server accepts every address, so it cannot be checked"}]
         if first in ("blocked", "no-mail-server"):
             return [{"email": "careers@" + domain, "person": "", "confidence": 35, "how": "a usual hiring inbox; not confirmed (your internet provider blocks mail-server checks)"}]
         for box in ("careers", "hr", "jobs", "hiring", "talent", "recruitment", "hello", "contact"):
             e = box + "@" + domain; self.check(); self.emit("check", {"what": e, "state": "checking"})
-            said = self.smtp_says(e, hosts)
+            said = self.smtp(e, hosts)
             if said == "yes":
                 self.emit("check", {"what": e, "state": "done", "detail": "the mail server knows this inbox"})
                 return [{"email": e, "person": "", "confidence": 75, "how": "the company's mail server confirmed this inbox"}]
@@ -888,8 +1377,28 @@ def save_run(result):
     d, job = result.get("draft") or {}, result.get("job") or {}
     rows.insert(0, {"at": time.time(), "url": result.get("url", ""), "title": job.get("title", ""), "company": job.get("company", ""),
                     "to": d.get("to", ""), "to_name": d.get("to_name", ""), "confidence": d.get("confidence", 0), "subject": d.get("subject", ""),
-                    "body": d.get("body", ""), "status": "drafted"})
+                    "body": d.get("body", ""), "status": "drafted",
+                    "routes": [r for r in result.get("routes") or [] if r.get("value") != d.get("to")][:6]})
     store(HISTORY, rows[:300])
+
+
+def bounce_search(to):
+    """A Gmail search that shows a "could not be delivered" notice for this address, if one came. Opened in the person's own Gmail:
+    Arvox reads nothing from their mailbox."""
+    q = f'from:(mailer-daemon OR postmaster) "{to}" newer_than:14d'
+    return "https://mail.google.com/mail/u/0/#search/" + urllib.parse.quote(q)
+
+
+def mark_bounced(at):
+    """The person saw that the email bounced: the address is marked dead, and the next best way to reach them is returned (or None)."""
+    rows = history(); nxt = None
+    for r in rows:
+        if abs(r.get("at", 0) - at) < 0.001:
+            r["status"] = "bounced"; r["bounced_at"] = time.time()
+            dead = r.get("to", "").lower()
+            nxt = next((x for x in r.get("routes") or [] if x.get("value", "").lower() != dead), None)
+    store(HISTORY, rows)
+    return nxt
 
 
 def write_followup(ask, original_draft, profile_data=None):
@@ -935,6 +1444,24 @@ def mark_opened(at):
 def opened_today():
     start = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
     return sum(1 for r in history() if r.get("opened_at", 0) >= start)
+
+
+def linkedin_note(body, name=""):
+    """A LinkedIn connection note from the email: its first sentences, under LinkedIn's 300-character limit."""
+    lines = [l.strip() for l in body.splitlines() if l.strip()]
+    lines = [l for l in lines if not re.match(r"(?i)(hi|hello|dear|hey)\b.{0,40}[,!]?$", l)]          # the greeting line goes
+    body_lines = []
+    for l in lines:
+        if re.match(r"(?i)(thanks|thank you|regards|best|cheers|sincerely|warm regards)\b", l): break                # the sign-off and links go
+        body_lines.append(l)
+    text = " ".join(body_lines[:3])
+    out = ""
+    for sent in re.split(r"(?<=[.!?])\s+", text):
+        if len(out) + len(sent) + 1 > 250: break
+        out = (out + " " + sent).strip()
+    out = out or text[:240]
+    sign = f" \u2014 {name}" if name else ""
+    return (("Hi, " if not out.lower().startswith(("hi", "hello")) else "") + out + sign)[:300]
 
 
 def gmail_link(to, subject, body):
