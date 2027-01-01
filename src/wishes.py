@@ -173,6 +173,12 @@ def care_wish(t, raw):
         return [("care", ("calendar_link", ""), 0)]
     if re.fullmatch(r"(?:arvox (?:ka )?)?(?:chrome |edge |browser )?(?:extension|extention|exten?sion)(?: ko)? (?:jodo|jod do|lagao|laga do|install karo|install|setup karo|set up karo|connect karo|add karo)|(?:install|add|connect|set up) (?:the )?(?:arvox )?(?:browser |chrome |edge )?extension|(?:arvox )?(?:browser|chrome|edge) (?:extension )?(?:jodo|connect karo)", words):
         return [("care", ("extension", ""), 0)]                                 # Arvox's own extension, loaded once from the install folder
+    if re.fullmatch(r"(?:arvox )?browser pack(?: ko)? (?:download karo|download kar do|install karo|lagao|laga do|chahiye)|(?:download|install|get) (?:the )?(?:arvox )?browser pack", words):
+        return [("care", ("browser_pack", ""), 0)]                              # asks first, with the size; downloads only after Yes (browserpack.py)
+    if re.fullmatch(r"arvox (?:ka )?browser (?:dikhao|kholo|show karo|samne lao)|show (?:the )?arvox browser", words):
+        return [("care", ("browser_show", ""), 0)]
+    if re.fullmatch(r"arvox (?:ka )?browser (?:chhupao|chupao|chhupa do|hide karo|peeche karo)|hide (?:the )?arvox browser", words):
+        return [("care", ("browser_show", "off"), 0)]
     if re.fullmatch(r"(?:arvox )?(?:extension|browser extension)(?: ka)? (?:status|chal raha hai\??|connected hai\??|juda hai\??)|is (?:the )?extension connected\??", words):
         return [("care", ("extension_status", ""), 0)]
     m = re.fullmatch(r"(?:(?:agents?|agent ka|agents ka) ?)?(?P<p>chat|agents?|providers?|apps|jobs|data sources?|logs?|engine|briefing|research)(?: (?:page|wala page|section))? (?:kholo|khol do|dikhao|open|show|open karo)|(?:open|show) (?:the )?(?:agents? )?(?P<q>chat|agents?|providers?|apps|data sources?|logs?|engine)(?: page)?|agents? (?:kholo|khol do|open|dikhao|open karo)", words)

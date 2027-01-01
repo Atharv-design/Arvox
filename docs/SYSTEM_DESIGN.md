@@ -571,3 +571,74 @@ key is in the Windows Credential Manager. Text from web pages goes to the AI mar
 - Asking: the router's new task `see` (`ai.pick`) chooses models that can look at pictures (Gemini flash, Llama 4 on Groq or NVIDIA, GPT-4o mini). The picture is sent as a JPEG of at most 1400 pixels, with the words read from it on the PC by Windows' offline reader (`vision.reader`) as a hint. When no provider can see pictures, only those words go to a normal chat model. Follow-up questions keep the conversation.
 - What leaves the PC: only the circled part, only when a question is asked, to the person's own providers. The card says which provider got what. The reader's temporary file is deleted at once; the picture lives in memory while the card is open.
 - Esc (also through the keyboard hook, when the overlay has no focus), the close button or a right-click ends it.
+
+## Working like Claude (0.47.0)
+While a job runs, `arvox.Frame` draws a still orange glow round the window Arvox works in (the window of its latest step, followed
+every 250 ms, hidden when minimised), and `arvox.Tab` shows "Arvox is working here" with Stop at the middle of its top edge
+("Arvox is waiting for you" while it asks). The glow lets every click through and never takes focus; the tab can be clicked but never
+takes focus. The ghost pointer stays on the screen between steps with a short word beside it ("Clicking", "Pressing key", "Thinking").
+Safety: before Arvox takes a picture of the window, the pointer and the tab are hidden (the glow is still, so it is the same in the
+before and after pictures); words and shapes read from a picture inside Arvox's own tab or pointer word are dropped (`vision.not_ours`);
+a control under the tab makes the tab move to the bottom edge before the press. Setting `working_frame` (default on).
+
+## Web work in the background (N2, NVIDIA NOCA's browser controller)
+`nocaweb.py` lets a web job work in a background tab, like Claude in Chrome: no real mouse or keyboard, and the person keeps using
+another window. The hands are NVIDIA NOCA's browser controller (`src/noca/browser_controller`, unchanged, Apache-2.0; browser-use
+0.9.1, NOCA's Windows pin): click by index, type, dropdown options and select, scroll and scroll to text, clean page text, current
+state, screenshots, tabs (new, switch, close), downloads with status, copy element text and paste. No HTTPS server, no terminal, no VM.
+- The browser is the person's installed Chrome (else Edge) with Arvox's own profile `%LOCALAPPDATA%\Arvox\browser\profile` (Chrome
+  136+ refuses remote debugging on the default profile; the person logs in there once: "Arvox browser dikhao" / "chhupao"). It starts
+  off the screen without the focus (SW_SHOWNOACTIVATE), DevTools on 127.0.0.1 with a port Chrome chooses (`--remote-debugging-port=0`,
+  read from DevToolsActivePort), no `--remote-allow-origins`, no security switches. Nothing is downloaded for the browser itself.
+- `nocaweb_worker.py` runs NOCA in a hidden process (CREATE_NO_WINDOW) with its own sys.path, because NOCA imports top-level
+  `core`, `services`, `api`, `models`, `utils`; Arvox's own folder is removed from that path. Arvox and the worker talk over its
+  stdin/stdout (JSON lines), never a port. A call that does not answer in time ends the worker and its Chrome; Arvox never hangs.
+  NOCA is configured only through its documented environment variables and its loaded config object (security and CSP switches off,
+  no extra launch flags); its "Linux shared-CDP mode" is turned off in the worker so every system takes NOCA's Windows path.
+- Telemetry: `ANONYMIZED_TELEMETRY=false` and `BROWSER_USE_CLOUD_SYNC=false` are set before browser-use is imported; posthog is not
+  in the pack at all; browser-use's about:blank animation, which loads a logo from cf.browser-use.com, is turned off in the worker.
+- Arvox stays the guard. A reading gives rows (`look.Thing` with `.noca`) that go through the same job, firewall (pay/buy never,
+  send/delete ask), typing rules (no password box, no card number) and deny list (bank, payment, password sites) as any page. Before
+  every action `nocaweb.perform` checks the firewall again, then the worker reads the tab afresh ("prepare") and finds the element again
+  by its identity (tag, kind, name, id, name attribute, href, type); Arvox checks the address (webuia.plain), the fresh label and the
+  firewall on it; only then the worker acts ("commit") on that very reading, once, within 6 seconds. Renamed, moved, twin or stale means
+  nothing is done and the job looks again or asks. The worker never sends a password box's text and never types into one.
+- The ghost pointer points at the element only when the Arvox window is the window in front; otherwise the pointer rests with the
+  action's words (`nocaweb.Away` boxes). Page text is data for the AI, never instructions.
+- Browser Pack: the ~11 MB of libraries (build/browserpack-req.txt, installed with --no-deps; no playwright, posthog, LLM SDKs, mcp,
+  reportlab or pypdf) are not in the installer. `build/mkbrowserpack.py` builds `arvox-browser-pack-<VERSION>.zip` and `.zip.sig`
+  (signed like update.json); `browserpack.py` downloads them from the GitHub release only after the person presses Yes on "Download
+  Browser Pack, about 11 MB?" ("browser pack download karo"), checks the signature with signing.py's key and the SHA-256 before
+  unpacking to `%LOCALAPPDATA%\Arvox\browserpack\<version>`. No or bad signature: refused.
+- Setting `background_browser` (default on; used only when the pack and a browser are there). Off or missing: the extension and
+  Windows' own reading, exactly as before. Tests: `tests_new/noca_browser1.py` (real Chrome), `private/tests/noca_live_browser.py`.
+
+## NVIDIA NOCA as the hands of jobs (computer controller)
+`src/noca` is NVIDIA's NOCA (Apache-2.0), vendored unchanged. `nocabridge.Runtime` builds its computer controller inside Arvox's
+process exactly as `computer_controller/core/lifespan.py` does (scheduler, root registry, semantic and visual state stores, strict
+reconciler, action coordinator, idempotent mutation service, `Phase1HttpApplicationService`), but with no FastAPI, no HTTP, no port and
+no terminal. Its UI Automation reader runs in NOCA's supervised worker process (spawned hidden with `runtime\pythonw.exe`, with a
+stand-in `__main__` so `arvox.py` never runs twice); a hung COM call hits its deadline, the worker is replaced (generation + 1) and
+Arvox does not freeze. Packaging: wheels in `build/req.txt` (pydantic, pydantic_core, annotated-types, typing-inspection, rfc8785,
+google-re2, comtypes, Pillow without its font/AVIF/WebP/CMS parts), `src/noca` copied without tests/docs/scripts/legacy/macos.
+
+Flow of one job step: the AI proposes; `Worker._act` runs the firewall, typing rules, contract and ghost pointer as before; `perform()`
+re-finds the control and runs its checks; only then `nocabridge.perform()` takes a fresh NOCA reading of that window (a `state_id`
+that expires), matches Arvox's control to one node (same name, fitting role, same place, else Arvox's own way) and submits one action
+with an idempotency key. press/switch/select/expand use UIA Invoke/Toggle/SelectionItem/ExpandCollapse, `type` uses ValuePattern
+set_text (desktop apps; browser pages keep real keys), the new AI step `set` puts a slider at the number the user said (RangeValue),
+`scroll` scrolls the largest scrollable list through the Scroll pattern, and keys, hotkeys, right/double click and drag go through
+NOCA's SendInput executor and held-input ledger (released on cancel, error, deadline, `Worker.stop` and exit). Long documents are read
+in 4096-character TextPattern pieces up to 20000 characters (`guide.read_page`). Password boxes are protected by NOCA (IsPassword, or
+unreadable = protected) and by Arvox before it. `Worker.gate_quick` asks NOCA's session check before every action: on the lock screen
+or a UAC prompt (input desktop is not "Default") the job stops with nothing typed. Coordinates are physical pixels: Arvox.exe is
+per-monitor-v2 by manifest and NOCA's worker sets it for itself. Results: `Unsupported` (nothing was sent) = Arvox's own way;
+`Refused` (stale after one fresh reading, protected, ambiguous, locked, uncertain after dispatch) = never retried another way.
+Setting `noca_engine` (default on; off = the old way exactly).
+
+### On the screen, step by step (setting browser_visible, default on)
+The Arvox browser window is not kept off-screen: when a job opens a site it comes up once, maximised, and the frame, the "Arvox is
+working here" tab and the ghost pointer follow that window (`ghost.owner`). The pointer flies to an element only when the screen point
+really shows the Arvox browser (`nocaweb.shows_at`); if the person put another window over it, the job goes on in the tab and the pointer
+rests with the action's words. Clicks and typing still go through NOCA over CDP, never through the person's mouse or keyboard.
+browser_visible off gives the earlier off-screen background mode.

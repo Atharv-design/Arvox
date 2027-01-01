@@ -1,5 +1,29 @@
 # What's new in Arvox
 
+## 0.48.0
+- Uses NVIDIA NOCA's controllers (Apache-2.0), unchanged
+- Fills, ticks and picks options without moving the mouse
+- Sliders set exactly: "volume 40 karo"
+- Keys are never left stuck when a job stops or fails
+- A job stops on the lock screen or a UAC prompt
+- An action on an old screen reading is refused
+- A step that may have happened is never done twice
+- Long documents are read further, safely limited
+- Websites on the screen, step by step, like Claude
+- Browser Pack: about 11 MB, asked first, signed
+- Say "Arvox browser dikhao" to log in to sites once
+- Enter never submits a pay or order form
+- Arvox browser closes when idle or when Arvox quits
+- Telemetry of browser-use is always off
+
+## 0.47.0
+- Works like Claude: an orange glow round the window
+- "Arvox is working here" with a Stop button on top
+- Says "Arvox is waiting for you" when it asks you
+- Its pointer stays on screen for the whole task
+- A word beside it: Clicking, Typing, Pressing key
+- The tab moves aside so it never covers a button
+
 ## 0.46.0
 - Wake Arvox with just "Arvox"; "Hey Arvox" still works
 - An oddly spelled name no longer drops your order

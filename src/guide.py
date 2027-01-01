@@ -65,6 +65,10 @@ def pointed(things):
 def read_page(wait=2.0, fresh=False):
     """Reads the front window. Browsers build their description only when somebody asks, so a page that looks empty is read again.
     When the window reported no change since the last reading, that reading is used again (changes.py)."""
+    try:                                                                          # a job working in Arvox's background browser tab reads that tab, not the window in front
+        import nocaweb
+        if nocaweb.live(): return nocaweb.page()
+    except ImportError: pass
     if not screen.WIN: raise Problem("This works on Windows only", "bad")
     window = screen.current()
     if not window: raise Problem("No window is open", "bad")
@@ -97,6 +101,11 @@ def read_page(wait=2.0, fresh=False):
         for t in sorted((t for t in things if t.kind in ("document", "text box") and not t.secret and not t.off), key=lambda t: -(t.box[2] - t.box[0]) * (t.box[3] - t.box[1]))[:2]:
             if program in screen.BROWSERS and enough: break                     # its words are already in the list
             words = eyes.writing(t.press)
+            if len(words) >= 5900:                                              # a long document: NOCA's bounded TextPattern reading, up to 20000 characters
+                try:
+                    import nocabridge
+                    words = (nocabridge.on and nocabridge.long_text(window, t)) or words
+                except Exception: pass
             if len(words) > len(t.value) + 20: t.value = words
         under = pointed(things)
         for t in things: t.press = None
@@ -116,7 +125,7 @@ def copied(page):
     """A copy of a reading, so that what one step changes in it never changes the kept one."""
     import copy
     out = Page(page.title, page.program, [copy.copy(t) for t in page.rows], page.pointer)
-    for k in ("url", "web", "canvas", "dialog", "more", "closed_frames", "docs"):
+    for k in ("url", "web", "canvas", "dialog", "more", "closed_frames", "docs", "noca", "tabs"):
         if hasattr(page, k): setattr(out, k, getattr(page, k))
     return out
 

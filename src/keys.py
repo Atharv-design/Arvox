@@ -114,14 +114,14 @@ def steps(keys):
     return out
 
 
-def press(keys, guard=lambda group: None):
+def press(keys, guard=lambda group: None, hit=None):
     """Presses a shortcut: each group held together, groups one after another. guard(group) runs right before every group, after the
     pause, so a stop, another app coming to the front or a password box getting the focus is noticed between ribbon keys too."""
     for i, group in enumerate(steps(keys)):
         if i: time.sleep(.18)                                    # ribbon keys need the menu to open between presses
         guard(group)
         *mods, key = group
-        screen.press(key, *mods)
+        (hit or screen.press)(key, *mods)                       # hit: NOCA's held-input ledger (nocabridge.presser), when on
 
 
 def find(name, program, title=""):

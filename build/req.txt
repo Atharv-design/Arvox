@@ -20,3 +20,12 @@ typing-extensions
 cffi==2.1.1
 pycparser==3.12
 pypdf==7.4.2
+# NVIDIA NOCA computer controller (src/noca, nocabridge.py)
+pydantic==2.11.10
+pydantic_core==2.33.2
+annotated-types==0.9.0
+typing-inspection==0.4.5
+rfc8785==0.1.4
+google-re2==1.1.20251105
+comtypes==1.4.16
+Pillow==13.0.0

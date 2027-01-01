@@ -17,7 +17,7 @@ from collections import deque
 
 import keyring
 from pynput import keyboard
-from PySide6.QtCore import (Property, QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRectF, Qt, QTimer)
+from PySide6.QtCore import (Property, QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer)
 from PySide6.QtGui import QColor, QCursor, QFont, QFontDatabase, QIcon, QPainter, QFontMetrics, QLinearGradient, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
@@ -66,8 +66,8 @@ STOP_ALL_KEY = (True, False, True, 0x1B)                                    # Ct
 CIRCLE_KEY = (True, False, True, 0x20)                    # Ctrl + Alt + Space opens Circle to Ask
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
-            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True, "engine_keep": False, "apps_signed": [], "agent_provider": "", "agent_models": {}, "talk_back": False, "call_me": "", "talk_manner": "Friendly", "talk_own": "", "smart_names": True, "wake_gates": True, "long_tasks": True}
-DEFAULTS.update(action_contract=True, settle_proof=True)          # Phase 3: every action has a contract (contract.py); Phase 4: act when ready, prove the change (settle.py)
+            "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True, "engine_keep": False, "apps_signed": [], "agent_provider": "", "agent_models": {}, "talk_back": False, "call_me": "", "talk_manner": "Friendly", "talk_own": "", "smart_names": True, "wake_gates": True, "long_tasks": True, "working_frame": True}
+DEFAULTS.update(action_contract=True, settle_proof=True, background_browser=True, browser_visible=True, noca_engine=True)          # N2: web jobs in a background tab with NOCA's browser controller (nocaweb.py), when the Browser Pack is installed          # Phase 3: every action has a contract (contract.py); Phase 4: act when ready, prove the change (settle.py)          # NOCA computer controller (nocabridge.py)
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -1554,6 +1554,7 @@ class Ghost(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.box, self.text, self.zero, self.ratio, self.born, self.start, self.end = None, "", QPointF(), 1.0, 0.0, QPointF(), QPointF()
+        self.verb, self.resting, self.chip = "", False, None
         self.timer = QTimer(self); self.timer.setInterval(16); self.timer.timeout.connect(self.beat)
 
     def home_for(self, x, y):
@@ -1567,8 +1568,10 @@ class Ghost(QWidget):
             if g.x() <= x < g.x() + g.width() * k and g.y() <= y < g.y() + g.height() * k: home = s
         return home, QPointF(home.geometry().x(), home.geometry().y())
 
-    def go(self, box, text):
-        self.text, self.born = text, time.time()
+    def go(self, box, text, verb=""):
+        self.text, self.born, self.verb, self.resting = text, time.time(), verb, False
+        if not box and ghost.busy and self.isVisible() and not self.end.isNull():          # a key, a scroll: the pointer stays where it is, its word changes
+            self.box = None; self.start = self.end; self.timer.start(); self.update(); return
         if box:
             x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2; home, phys = self.home_for(x, y)
         else:
@@ -1585,10 +1588,25 @@ class Ghost(QWidget):
         if not self.isVisible(): self.show(); self.raise_()
         self.timer.start(); self.update()
 
-    def clear(self): self.timer.stop(); self.box = None; self.text = ""; self.hide()
+    def clear(self): self.timer.stop(); self.box = None; self.text = ""; self.chip = None; self.hide()
+
+    def rest(self, words):
+        """Between steps of a job: the pointer stays at its last place with a short word beside it ("Thinking"). No glide, no ring."""
+        if self.end.isNull(): return
+        self.box, self.text, self.verb, self.resting, self.start = None, "", words, True, self.end
+        if not self.isVisible(): self.show(); self.raise_()
+        self.timer.stop(); self.update()
+
+    def label_rect(self):
+        """The word beside the pointer, in Windows' real pixels, so Arvox never reads it as part of the window."""
+        if not self.isVisible() or self.chip is None: return None
+        r = self.chip
+        return (int(self.zero.x() + r.left() * self.ratio), int(self.zero.y() + r.top() * self.ratio), int(self.zero.x() + r.right() * self.ratio), int(self.zero.y() + r.bottom() * self.ratio))
 
     def beat(self):
-        if time.time() - self.born > 1.6: self.clear(); return        # gone well before Arvox looks at the screen again
+        if time.time() - self.born > 1.6:
+            if ghost.busy and not self.end.isNull(): self.rest(self.verb or "Working"); return          # a job goes on: the pointer stays, as Claude's does
+            self.clear(); return        # gone well before Arvox looks at the screen again
         self.update()
 
     def tip(self):
@@ -1597,10 +1615,11 @@ class Ghost(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
-        fade = max(0.0, min(1.0, (1.6 - (time.time() - self.born)) / .3))
-        if self.box:
-            at, t = self.tip()
-            if t > .55:                                              # the ring, round the control, its middle left clear
+        fade = 1.0 if self.resting else max(0.0, min(1.0, (1.6 - (time.time() - self.born)) / .3))
+        self.chip = None
+        if (self.box or ((self.resting or ghost.busy) and self.verb)) and not self.end.isNull():
+            at, t = self.tip() if self.box else (self.end, 1.0)
+            if self.box and t > .55:                                 # the ring, round the control, its middle left clear
                 r = self.box.adjusted(-6, -5, 6, 5); line = QPainterPath(); line.addRoundedRect(r, 9, 9)
                 p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor(255, 255, 255, int(200 * fade)), 6)); p.drawPath(line)
                 c = QColor(LOGO); c.setAlpha(int(255 * fade)); p.setPen(QPen(c, 2.6)); p.drawPath(line)
@@ -1610,7 +1629,15 @@ class Ghost(QWidget):
             arrow.closeSubpath()
             p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, int(60 * fade))); p.drawPath(arrow.translated(1.5, 2))      # a soft shadow
             p.setPen(QPen(QColor(255, 255, 255, int(255 * fade)), 2)); c = QColor(LOGO); c.setAlpha(int(255 * fade)); p.setBrush(c); p.drawPath(arrow)
-        if self.text:
+            if self.verb and ghost.busy:                              # the word beside the pointer: "Clicking", "Pressing key", "Thinking"
+                f = font(11, 700); fm = QFontMetrics(f); w = fm.horizontalAdvance(self.verb) + 20
+                chip = QRectF(at.x() + 22, at.y() + 24, w, 22)
+                if chip.right() > self.width() - 6: chip.moveRight(at.x() - 6)
+                if chip.bottom() > self.height() - 6: chip.moveBottom(at.y() - 4)
+                bg = QColor(LOGO); bg.setAlpha(int(235 * fade)); p.setPen(Qt.NoPen); p.setBrush(bg); p.drawRoundedRect(chip, 11, 11)
+                fg = QColor("#FFFFFF"); fg.setAlpha(int(255 * fade)); p.setPen(fg); p.setFont(f); p.drawText(chip, Qt.AlignCenter, self.verb)
+                self.chip = chip
+        if self.text and not self.resting:
             f = font(12, 700); fm = QFontMetrics(f); w = min(fm.horizontalAdvance(self.text) + 44, self.width() - 20); h = 30
             if self.box:
                 x = max(10, min(self.box.center().x() - w / 2, self.width() - w - 10)); y = max(self.box.bottom() + 16, self.end.y() + 40)       # below the pointer
@@ -1620,6 +1647,118 @@ class Ghost(QWidget):
             p.setPen(Qt.NoPen); p.setBrush(bg); p.drawRoundedRect(pill, 15, 15)
             fg = QColor("#FFFFFF"); fg.setAlpha(int(255 * fade)); p.setPen(fg); p.setFont(f)
             p.drawText(pill.adjusted(16, 0, -12, 0), Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(self.text, Qt.ElideRight, int(w - 28)))
+
+
+class Frame(QWidget):
+    """An orange glow round the window Arvox is working in, like Claude's while it works in a browser (0.47.0). Drawn on a clear
+    sheet that every click goes through and that never takes focus. It follows the window when it moves, and hides when the window
+    is minimised or gone. The glow never changes while a job runs, so the pixel check of a step never sees it as a change."""
+    def __init__(self, stop):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.tab = Tab(stop); self.hwnd, self.waiting, self.phys, self.at_bottom, self.hushed = 0, False, None, False, False
+        self.rect_fn = window_rect                                          # tests put their own here
+        self.timer = QTimer(self); self.timer.setInterval(250); self.timer.timeout.connect(self.follow)
+
+    def start(self, hwnd, waiting=False):
+        if hwnd and hwnd != self.hwnd: self.at_bottom = False
+        self.hwnd, self.waiting = hwnd or self.hwnd, waiting
+        if waiting: self.hushed = False                                     # it asks the person: the tab says so at once
+        self.tab.say(waiting); self.follow(); self.timer.start()
+
+    def stop(self):
+        self.timer.stop(); self.hwnd, self.phys, self.at_bottom, self.hushed = 0, None, False, False; self.hide(); self.tab.hide()
+
+    def quiet(self, on):
+        """The tab is taken away while Arvox takes a picture of the window, and comes back with the pointer."""
+        self.hushed = bool(on)
+        if on: self.tab.hide()
+        elif self.phys is not None and self.timer.isActive(): self.tab.show(); self.tab.raise_()
+
+    def flip(self):
+        """The tab moves to the other edge, so it never covers a control Arvox is about to press."""
+        self.at_bottom = not self.at_bottom; self.place_tab()
+
+    def follow(self):
+        r = None
+        try: r = self.rect_fn(self.hwnd) if self.hwnd else None
+        except Exception: r = None
+        if not r or r[2] - r[0] < 60 or r[3] - r[1] < 60: self.hide(); self.tab.hide(); self.phys = None; return
+        if r != self.phys:
+            self.phys = r; cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+            home, zero, k = QApplication.primaryScreen(), None, 1.0
+            for s, left, top, right, bottom in monitors():
+                if left <= cx < right and top <= cy < bottom: home, zero = s, (left, top)
+            if zero is None: zero = (home.geometry().x(), home.geometry().y())
+            k = home.devicePixelRatio() or 1.0; g = home.geometry()
+            x, y = g.x() + (r[0] - zero[0]) / k, g.y() + (r[1] - zero[1]) / k
+            self.zero, self.k = zero, k
+            self.setGeometry(QRect(int(x), int(y), max(1, int((r[2] - r[0]) / k)), max(1, int((r[3] - r[1]) / k))))
+            self.place_tab()
+        if not self.isVisible(): self.show()
+        if not self.tab.isVisible() and not self.hushed: self.tab.show()
+        self.raise_()
+        if not self.hushed: self.tab.raise_()
+
+    def place_tab(self):
+        g = self.geometry(); self.tab.adjustSize(); w, h = self.tab.width(), self.tab.height()
+        self.tab.move(int(g.x() + (g.width() - w) / 2), int(g.y() + (g.height() - h - 6 if self.at_bottom else 0)))
+        self.tab.bottom = self.at_bottom; self.tab.update()
+
+    def tab_rect(self):
+        """The tab, in Windows' real pixels; None when it is not shown."""
+        if not self.tab.isVisible() or self.phys is None: return None
+        g, f = self.tab.geometry(), self.geometry(); k = getattr(self, "k", 1.0)
+        x = self.phys[0] + (g.x() - f.x()) * k; y = self.phys[1] + (g.y() - f.y()) * k
+        return (int(x), int(y), int(x + g.width() * k), int(y + g.height() * k))
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); r = QRectF(self.rect())
+        for i, a in enumerate((70, 44, 26, 14, 6)):                      # a soft glow inside the edge
+            c = QColor(LOGO); c.setAlpha(a); p.setPen(QPen(c, 2)); p.setBrush(Qt.NoBrush); p.drawRect(r.adjusted(3 + i * 2, 3 + i * 2, -3 - i * 2, -3 - i * 2))
+        c = QColor(LOGO); p.setPen(QPen(c, 3)); p.drawRect(r.adjusted(1.5, 1.5, -1.5, -1.5))
+
+
+class Tab(QWidget):
+    """"Arvox is working here" with Stop, at the middle of the top edge of the window Arvox works in ("Arvox is waiting for you"
+    while it asks something). It can be clicked, but never takes focus away from the window."""
+    def __init__(self, stop):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.stop_fn, self.bottom, self.words = stop, False, "Arvox is working here"
+        row = QHBoxLayout(self); row.setContentsMargins(14, 5, 8, 7); row.setSpacing(10)
+        self.text = label(self.words, 12, 700, "#FFFFFF"); row.addWidget(self.text)
+        self.stop = QPushButton("Stop"); self.stop.setFont(font(11, 700)); self.stop.setCursor(Qt.PointingHandCursor); self.stop.setFocusPolicy(Qt.NoFocus)
+        self.stop.setStyleSheet("QPushButton{background:#FFFFFF;color:%s;border:none;border-radius:10px;padding:3px 12px}QPushButton:hover{background:%s}" % (CORAL, TINT))
+        self.stop.clicked.connect(lambda: self.stop_fn and self.stop_fn()); row.addWidget(self.stop)
+
+    def say(self, waiting):
+        self.words = "Arvox is waiting for you" if waiting else "Arvox is working here"; self.text.setText(self.words); self.adjustSize()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); r = QRectF(self.rect()); path = QPainterPath()
+        if self.bottom: path.addRoundedRect(r, 12, 12)
+        else:
+            path.moveTo(r.left(), r.top()); path.lineTo(r.right(), r.top()); path.lineTo(r.right(), r.bottom() - 12); path.quadTo(r.right(), r.bottom(), r.right() - 12, r.bottom())
+            path.lineTo(r.left() + 12, r.bottom()); path.quadTo(r.left(), r.bottom(), r.left(), r.bottom() - 12); path.closeSubpath()
+        p.setPen(Qt.NoPen); p.setBrush(QColor(LOGO)); p.drawPath(path)
+
+
+def window_rect(hwnd):
+    """The window's rectangle as seen on the screen (without Windows 10/11's invisible resize border), in real pixels.
+    None when it is minimised, hidden or gone."""
+    if not screen.WIN or not hwnd: return None
+    try:
+        import ctypes
+        from ctypes import wintypes as w
+        u = ctypes.windll.user32
+        if not u.IsWindow(w.HWND(hwnd)) or not u.IsWindowVisible(w.HWND(hwnd)) or u.IsIconic(w.HWND(hwnd)): return None
+        r = w.RECT()
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(w.HWND(hwnd), 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:          # DWMWA_EXTENDED_FRAME_BOUNDS
+            if not u.GetWindowRect(w.HWND(hwnd), ctypes.byref(r)): return None
+        return (r.left, r.top, r.right, r.bottom)
+    except Exception:
+        return None
 
 
 class Talk(QWidget):
@@ -1874,6 +2013,8 @@ class Arvox:
         self.keys_out = keyboard.Controller()
         self.pill = Pill(self); self.pill.show(); self.badges, self.picker, self.stage, self.talk = Badges(), Picker(self), Stage(), Talk(self)
         self.ghost = Ghost(); ghost.widget = self.ghost; ghost.post = lambda fn: self.on_main(fn)          # Arvox's own pointer shows what it is doing (ghost.py)
+        self.frame = Frame(lambda: self.job is not None and self.end_job("Stopped"))
+        if self.cfg.get("working_frame", True): ghost.frame = self.frame          # an orange glow and "Arvox is working here" round the window it works in (0.47.0)
         self.follower, self.lesson, self.count, self.thinking, self.due, self.why, self.showing = None, None, 0, False, 0, "", False
         self.brief = False; self.typing, self.past = Typing(self), None                          # the typing box, and the job that has just ended
         self.job = None                                                     # something that Arvox does on its own, step by step
@@ -1893,6 +2034,13 @@ class Arvox:
         try:
             import contract, settle
             contract.on, settle.on = bool(self.cfg.get("action_contract", True)), bool(self.cfg.get("settle_proof", True))          # off = the old behaviour exactly
+        except Exception: log_error(sys.exc_info())
+        try:
+            import nocaweb
+            nocaweb.on = bool(self.cfg.get("background_browser", True)); nocaweb.visible = bool(self.cfg.get("browser_visible", True))          # on the screen step by step (False: off-screen)                       # off = the extension / Windows' reading, exactly as before
+            import nocabridge                                                 # NVIDIA NOCA's computer controller as the hands of jobs; off = the old way exactly
+            nocabridge.on = bool(self.cfg.get("noca_engine", True))
+            if nocabridge.on and WIN: nocabridge.warm()
         except Exception: log_error(sys.exc_info())
         self.keys = shortcut.Shortcut(self.cfg["hotkey"], self.on_key)
         self.keys.extra = {CIRCLE_KEY: "circle", STOP_ALL_KEY: "stopall"}    # Circle to Ask: Ctrl + Alt + Space; stop every task: Ctrl + Alt + Esc
@@ -2094,6 +2242,10 @@ class Arvox:
             health.stopped_cleanly()
         except Exception: pass
         self.keys.stop()
+        try:
+            import nocabridge
+            nocabridge.shutdown()                                             # held keys and buttons let go, NOCA's worker ended
+        except Exception: pass
         try: self.tasks.close()
         except Exception: pass
         try: agents.engine.stop("Arvox is closing")
@@ -2579,6 +2731,21 @@ class Arvox:
         self.show("label", "Going on: " + data["said"][:50], 1.6)
         self.track_job(self.job, task); self.job.start()
 
+    def browser_pack(self):
+        """Background web work (nocaweb.py) needs the Browser Pack. Nothing is downloaded before the person presses Yes on a clear question;
+        the pack is used only when Arvox's signature checks out (browserpack.py)."""
+        import browserpack
+        if browserpack.ready(): self.talk.answer("Browser Pack", "Installed. Arvox works on websites in a background tab of its own Chrome profile."); return
+        ask = QMessageBox.question(None, APP, browserpack.question(browserpack.APPROX), QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if ask != QMessageBox.Yes: self.show("label", "Not downloaded", 2); return
+        def run():
+            try:
+                browserpack.download(lambda _q: True)                  # the person already said yes above
+                self.events.put(("call", lambda: self.talk.answer("Browser Pack", "Installed and checked. Say 'Arvox browser dikhao' to log in to your sites once.")))
+            except browserpack.PackError as e: self.events.put(("call", lambda: self.show("error", str(e)[:80], 4)))
+            except Exception: log_error(sys.exc_info()); self.events.put(("call", lambda: self.show("error", "Browser Pack download failed", 4)))
+        self.show("label", "Downloading Browser Pack", 3); threading.Thread(target=run, daemon=True).start()
+
     def setup_extension(self):
         """Arvox's own browser extension: Chrome shows its extensions page and Explorer shows the folder; the person turns on Developer mode
         and presses Load unpacked once. Nothing is installed without them, and nothing is downloaded."""
@@ -2723,6 +2890,14 @@ class Arvox:
             self.circle(str(data or ""))
         elif act in ("gmail", "gmail_off", "calendar_link"): self.connect_service(act)
         elif act == "extension": self.setup_extension()
+        elif act == "browser_pack": self.browser_pack()
+        elif act == "browser_show":                                   # the Arvox browser on the screen, to log in to a site once (or back to the background)
+            try:
+                import nocaweb
+                if not nocaweb.available(): self.talk.answer("Arvox browser", "Say 'browser pack download karo' first."); return
+                threading.Thread(target=lambda: nocaweb.show(bool(data != "off")), daemon=True).start()
+                self.talk.answer("Arvox browser", "Log in to your sites here once. Arvox then works in this browser in the background. Say 'Arvox browser chhupao' when done." if data != "off" else "The Arvox browser is back in the background.")
+            except Exception: log_error(sys.exc_info())
         elif act == "extension_status":
             import browser
             on = browser.bridge.connected
@@ -2851,6 +3026,10 @@ class Arvox:
         threading.Thread(target=work, daemon=True).start()
 
     def job_news(self, kind, words):
+        try:                                                                               # the frame and tab round the window it works in (0.47.0)
+            if kind in ("done", "bad", "broke", "gone", "unsure", "report"): ghost.working(False)
+            elif self.job is not None and self.job.on: ghost.working(True, waiting=kind in ("pause", "ask", "form", "card"))
+        except Exception: pass
         task = self.job_task
         if task and kind == "step" and words and not re.match(r"(?:Going on|Got it)\b", words): task.step(words)
         if task and kind in ("pause", "ask", "form", "card") and task.state == "running": task.set("asking" if kind in ("ask", "form") else task.state)
@@ -2882,6 +3061,7 @@ class Arvox:
 
     def end_job(self, note=""):
         job, self.job = self.job, None
+        ghost.working(False)
         working = bool(job and job.on)
         if job: job.stop()
         task, self.job_task = self.job_task, None

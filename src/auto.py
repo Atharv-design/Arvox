@@ -28,6 +28,7 @@ WORK = """You operate a Windows PC for its user, one small step at a time. You g
 Reply with one JSON object only: {"do": "...", "n": number, "text": "...", "say": "..."}.
 do is one of:
 "press": click the control n. "switch": turn the switch or checkbox n on or off, text = "on" or "off"; use this, not "press", for anything that is on or off. "right": right click it. "double": double click it.
+"set": put the slider n at the number in text, like "40" for "volume 40". Only a number the user said.
 "type": write text into the text box n. Only words, names and numbers that are in the goal. "enter": the same, and then Enter, only for a search box or an address.
 "scroll": text = "up" or "down". Use it when what is needed is probably further down.
 "upload": in the PC's Open window, choose the user's file. text = which file, in the user's own words, like "my resume". Press the page's upload button first, so that this window opens.
@@ -203,11 +204,16 @@ class Worker:
             elif kind in ("bad", "unsure") and self.memory_used and not self.memory_missed: learn.failed(place, goal)
         except Exception: pass
 
-    def start(self): self.began = time.time(); threading.Thread(target=self.run, daemon=True).start(); return self
+    def start(self):
+        self.began = time.time(); t = threading.Thread(target=self.run, daemon=True); t.arvox_job = self; t.start(); return self          # arvox_job: nocaweb.live()
 
     # -- what the user can do at any moment
     def stop(self):
         was = self.on; self.on = False                                          # first: no step note can come after this
+        try:
+            import nocabridge
+            nocabridge.cancel_all()                                           # a NOCA action in flight stops; its held keys are let go
+        except Exception: pass
         if was and self.steps: keep(self, "stopped")                           # "jahan ruka tha wahan se karo" can go on from here
         try:
             import contract
@@ -258,7 +264,7 @@ class Worker:
     # -- between two steps
     def gate(self):
         """Comes back only when the job may go on. This is where every stop, pause and take-over is noticed."""
-        if self.on and not self.paused() and screen.WIN:
+        if self.on and not self.paused() and screen.WIN and not getattr(self, "background", False):          # background browser: the person may use the mouse
             now = place()
             if self.mouse and abs(now[0] - self.mouse[0]) + abs(now[1] - self.mouse[1]) > 14: self.hold("user", "You took over. Say continue")
             elif not self.mouse: self.mouse = now
@@ -296,7 +302,7 @@ class Worker:
         def run():
             try: out["got"] = work()
             except Exception as e: out["bad"] = e
-        known = len(self.news); t = threading.Thread(target=run, daemon=True); t.start(); held = 0
+        known = len(self.news); t = threading.Thread(target=run, daemon=True); t.arvox_job = self; t.start(); held = 0
         while t.is_alive():
             t.join(.03); before = self.paused(); self.gate(); held += before
             if len(self.news) != known: return None, True                             # the user said more, so the answer would be out of date
@@ -808,7 +814,8 @@ class Worker:
 
         def check(row):
             do = str(row.get("do") or ""); n = row.get("n"); n = int(n) if isinstance(n, (int, float)) or str(n).isdigit() else 0
-            if do not in ("press", "switch", "upload", "download", "note", "right", "double", "type", "enter", "scroll", "key", "keys", "hover", "drag", "open", "site", "wait", "done", "ask", "stuck"): raise ValueError
+            if do not in ("press", "switch", "set", "upload", "download", "note", "right", "double", "type", "enter", "scroll", "key", "keys", "hover", "drag", "open", "site", "wait", "done", "ask", "stuck"): raise ValueError
+            if do == "set" and not re.fullmatch(r"-?\d+(?:\.\d+)?", str(row.get("text") or "").strip()): raise ValueError
             if do == "keys":
                 import keys
                 if not keys.find(str(row.get("text") or ""), page.program, page.title): raise ValueError                 # only a shortcut from the list, never keys the AI made up
@@ -932,7 +939,7 @@ class Worker:
                 self.question = True; self.hold("question", f"I see {many} \u201c{name[:24]}\u201d here. Which one?"); return ""
         self.show("step", say[:40] or do.capitalize())
         asked_about = (keys_name(words, getattr(self, "program", ""), self.here) or words) if do == "keys" else ((rows[int(words)].name or rows[int(words)].hint)[:60] if do == "drag" and words.isdigit() and int(words) in rows else name)          # the yes is bound to this name
-        note = {"upload": f"chose the file for \"{words}\"", "download": f"downloaded with {name}", "note": f"noted: {words}", "switch": f"switched {name} {words}", "press": f"pressed {name}", "right": f"right clicked {name}", "double": f"double clicked {name}", "type": f"typed \"{words}\" into {name}", "enter": f"searched \"{words}\" in {name}", "scroll": f"scrolled {words}", "key": f"pressed the {words} key", "keys": f"pressed the shortcut {words}", "hover": f"moved the mouse over {name}", "drag": f"dragged {name} onto {(rows[int(words)].name or rows[int(words)].hint)[:40] if words.isdigit() and int(words) in rows else words}", "open": f"opened the app {words}", "site": f"opened {words}", "wait": "waited"}[do]
+        note = {"upload": f"chose the file for \"{words}\"", "download": f"downloaded with {name}", "note": f"noted: {words}", "switch": f"switched {name} {words}", "set": f"set {name} to {words}", "press": f"pressed {name}", "right": f"right clicked {name}", "double": f"double clicked {name}", "type": f"typed \"{words}\" into {name}", "enter": f"searched \"{words}\" in {name}", "scroll": f"scrolled {words}", "key": f"pressed the {words} key", "keys": f"pressed the shortcut {words}", "hover": f"moved the mouse over {name}", "drag": f"dragged {name} onto {(rows[int(words)].name or rows[int(words)].hint)[:40] if words.isdigit() and int(words) in rows else words}", "open": f"opened the app {words}", "site": f"opened {words}", "wait": "waited"}[do]
         before = self.public
         try:
             import ghost; ghost.clear(.03)                                           # the picture never holds its own pointer from the step before
@@ -980,7 +987,7 @@ class Worker:
     def act(self, do, thing, words, rows):
         import contract
         self.contract_now = None
-        if contract.on and thing is not None and do in contract.ACTS:                 # intent, target, app, page, expected change, risk, expiry
+        if contract.on and thing is not None and (do in contract.ACTS or do == "set"):                 # intent, target, app, page, expected change, risk, expiry
             self.contract_now = contract.make(do, thing, words, getattr(self, "page_info", None) or {}, getattr(self, "read_at", 0) or time.time())
         elif contract.on and do in ("open", "site", "keys"):
             self.contract_now = contract.make(do, None, words, getattr(self, "page_info", None) or {}, getattr(self, "read_at", 0) or time.time())
@@ -997,8 +1004,12 @@ class Worker:
 
     def _act(self, do, thing, words, rows):
         again = lambda text: Problem(text, "again")
-        if do in ("press", "switch", "right", "double", "type", "enter"):
+        if getattr(self, "background", False) and do in ("keys", "upload", "hover", "drag", "right", "double", "open", "set"):          # no real keyboard or mouse, no other app
+            raise again(f"{do} is not done in the background browser. Use press, type, scroll or site")
+        if do in ("press", "switch", "right", "double", "type", "enter", "set"):
             if not thing: raise again("that number is not in the list")
+            if do == "set" and (thing.kind != "slider" or not re.fullmatch(r"-?\d+(?:\.\d+)?", (words or "").strip()) or not number_said(words, self.said + " " + " ".join(self.answers))):
+                raise again("set is only for a slider, with a number the user said")
             if open_window(): raise again("in the Open window only Arvox chooses the file, the one the user named. Use upload")
             if thing.kind not in PRESSABLE: raise again("that is only text and cannot be pressed. Choose a line with a kind in brackets")
             box = next((n for n, r in rows.items() if r.kind in ("text box", "list") and re.search(SEEK, clean(f"{r.name} {r.help} {r.hint}")) and not browser_bar(r)), 0)
@@ -1077,7 +1088,7 @@ class Worker:
                 with look.Eyes() as eyes:
                     here = eyes.get(eyes.auto, 8)                                                   # the element with the keyboard focus
                     if here and eyes.number(here, 35): raise Problem("I never touch passwords, codes or card details", "bad")          # never keys into a password box
-            self.gate(); self.acting = True; keys.press(combo, guard); self.last_act = ("keys", name)
+            self.gate(); self.acting = True; keys.press(combo, guard, presser()); self.last_act = ("keys", name)
         elif do == "hover":
             if not thing: raise again("that number is not in the list")
             if thing.kind not in PRESSABLE or browser_bar(thing): raise again("that cannot be hovered. Choose a control")
@@ -1134,16 +1145,29 @@ class Worker:
             if why == "stuck": raise again("the download started but stopped growing. The site or the internet may be slow; try the download again later")
             if not got: raise again("no file arrived in Downloads. Perhaps another button is the download")
             self.found.append(f"Saved in {os.path.basename(os.path.dirname(got)) or 'Downloads'}: {os.path.basename(got)} ({size_words(os.path.getsize(got))}), checked on disk")
-        elif do == "scroll": self.gate(); self.gate_quick(); self.acting = True; screen.scroll(5 if words == "up" else -5)
+        elif do == "scroll" and getattr(self, "background", False):
+            import nocaweb
+            self.gate(); self.gate_quick(); self.acting = True; nocaweb.scroll("up" if words == "up" else "down")
+        elif do == "key" and getattr(self, "background", False):
+            import nocaweb
+            if do == "key" and words == "back":
+                if not self.pages: raise again("back would leave the page where the work started")
+                self.pages -= 1; self.gate(); self.gate_quick(); self.acting = True; nocaweb.back(); return
+            if do == "key" and words == "next tab": self.gate(); self.gate_quick(); self.acting = True; nocaweb.next_tab(); return
+            raise again("escape is not needed in the background browser; close the thing with its own button")
+        elif do == "scroll":
+            self.gate(); self.gate_quick(); self.acting = True
+            import nocabridge
+            if not (nocabridge.on and screen.WIN and nocabridge.scroll(screen.current(), words == "up")): screen.scroll(5 if words == "up" else -5)          # one list scrolled without the mouse (NOCA), else the wheel
         elif do == "key":
             if words not in ("escape", "back", "next tab"): raise again("only escape, back and next tab can be pressed")
             if words == "next tab":
                 if screen.program_of(screen.current()) not in screen.BROWSERS: raise again("next tab is only for a browser")
-                self.gate(); self.gate_quick(); self.acting = True; screen.press(0x09, screen.CTRL); return
+                self.gate(); self.gate_quick(); self.acting = True; presser()(0x09, screen.CTRL); return
             if words == "back" and screen.program_of(screen.current()) in screen.BROWSERS:
                 if not self.pages: raise again("back would leave the page where the work started")
                 self.pages -= 1
-            self.gate(); self.gate_quick(); self.acting = True; screen.press(*((0x1B,) if words == "escape" else (0x25, screen.ALT)))
+            self.gate(); self.gate_quick(); self.acting = True; presser()(*((0x1B,) if words == "escape" else (0x25, screen.ALT)))
         elif do in ("open", "site"):
             if not spoken(words, self.said) and not (do == "open" and words.lower() == "settings"): raise again("the goal does not name it, so it stays closed")
             if do == "site" and not re.fullmatch(r"(https?://)?([a-z0-9-]+\.)+[a-z]{2,}(/[\w./-]*)?", words.lower()): raise again("that is not a web address")
@@ -1153,7 +1177,10 @@ class Worker:
                 self.switched = ""; there = window_named(words)
                 if there and screen.bring(there): self.switched = words; return
                 commands.open_app(words)
-            else: commands.open_url("https://" + re.sub(r"^https?://", "", words.lower()))
+            else:
+                url = "https://" + re.sub(r"^https?://", "", words.lower())
+                if background_site(self, url): return
+                commands.open_url(url)
 
     def press(self, do, thing, words):
         """perform() with the action's contract: its identity is checked again inside the press call. On a mismatch nothing is pressed;
@@ -1269,6 +1296,7 @@ class Worker:
             import ghost; ghost.clear(.06)                                           # its own pointer is never taken for a change on the screen
             import vision
             part, _ = vision.changed(before, vision.snapshot(screen.current()))
+            ghost.rest("Thinking")                                                   # the pointer comes back, resting, while Arvox thinks of the next step
             return part > 0
         except Exception: return False
 
@@ -1327,6 +1355,9 @@ class Worker:
         """Inside one action only the stop counts."""
         if self.on and len(self.news) != self.known: raise Problem("the user said something new", "again")
         if not self.on or self.paused(): raise Ended if not self.on else Problem("the user paused it", "again")
+        if screen.WIN:
+            import nocabridge
+            if nocabridge.on: nocabridge.guard_desktop()                          # lock screen or UAC prompt: no input at all
 
 
 ONCE = {"send", "post", "delete", "follow", "connect", "like", "cart", "save"}          # presses that reach other people or cannot be taken back
@@ -1892,6 +1923,12 @@ def said_in(words, goal):
     return True
 
 
+def number_said(number, goal):
+    """True when this exact number stands on its own in what the user said: "40" in "volume 40", never "4" or "0" taken out of "40"."""
+    n = (number or "").strip()
+    return bool(n) and re.search(rf"(?<![\d.]){re.escape(n)}(?![\d]|\.\d)", goal or "") is not None
+
+
 def place():
     """Where the mouse is."""
     spot = look.w.POINT(); look.USER.GetCursorPos(ctypes.byref(spot)); return spot.x, spot.y
@@ -1915,8 +1952,49 @@ def same_app(a, b):
     except Exception: return True
 
 
+def background_site(job, url):
+    """Opens the site in Arvox's background browser tab (nocaweb.py) when that is set up; True when it did. The job then reads and acts
+    in that tab only, and the person keeps their mouse and keyboard. False: the old way (the person's browser in front)."""
+    try:
+        import nocaweb
+        if not nocaweb.available(): return False
+    except Exception: return False
+    try: nocaweb.open_site(url)
+    except Problem as p:
+        if p.kind == "bad": raise                                                                # a refusal (a bank page) is never tried another way
+        nocaweb.failed(); return False                                                           # NOCA could not start: the old way, and not again for a while
+    if nocaweb.visible:
+        try: nocaweb.client.call("show", {"on": True, "max": True})                             # on the screen, maximised, once: every step is seen, like Claude
+        except Problem: pass
+    nocaweb.bind(job); job.background = True
+    return True
+
+
+def clear_spot(t, eyes):
+    """(x, y) where a pointer action lands on this control, checked with Windows the way look.click checks it (aim, then nothing of another
+    app covers the spot). None when it cannot be told: then Arvox's own pointer path decides, as before."""
+    try:
+        got = look.aim(t, eyes)
+        if got is None: return None
+        x, y, _ = got
+        under = look.USER.GetAncestor(look.USER.WindowFromPoint(look.w.POINT(x, y)), 2)
+        pid = lambda h: (look.USER.GetWindowThreadProcessId(h, ctypes.byref(out := look.w.DWORD())), out.value)[1]
+        if not under or (under != t.window and pid(under) != pid(t.window)): return None
+        return int(x), int(y)
+    except Exception: return None
+
+
+def presser():
+    """screen.press, through NOCA's SendInput executor and held-input ledger when the setting is on and NOCA runs."""
+    import nocabridge
+    return nocabridge.presser(screen.press) if nocabridge.on else screen.press
+
+
 def perform(do, thing, words, check):
     """Finds the control again, because some time has passed, and then uses it. Raises "again" when it is no longer there."""
+    if getattr(thing, "noca", None):                                                             # read from Arvox's background browser tab (nocaweb.py): checked again there, no mouse
+        import nocaweb
+        return nocaweb.perform(do, thing, words, check)
     window = screen.current(); again = lambda text: Problem(text, "again"); label = lambda t: (t.name or t.hint)[:100]
     c = getattr(check, "contract", None)                                                         # the action's contract (contract.py), when the setting is on
     if c is not None:
@@ -1953,6 +2031,12 @@ def perform(do, thing, words, check):
         frame = look.w.RECT(); look.USER.GetWindowRect(window, ctypes.byref(frame))
         if clean(t.name) in ("close", "minimize", "minimise", "maximize", "maximise", "restore", "restore down") and t.box[1] - frame.top < 45 and frame.right - t.box[2] < 160: raise again("that closes or moves the window itself")
         check()
+        import nocabridge
+        if nocabridge.on and do in ("right", "double", "hover"):                                    # pointer actions: only at a spot Windows confirms is this control (like look.click)
+            spot = clear_spot(t, eyes)
+            if spot and nocabridge.perform(do, t, words, window, spot=spot): return
+        elif nocabridge.on and do != "drag" and not (web and do == "press" and t.kind != "option") and nocabridge.perform(do, t, words, window): return          # NOCA's hands (background where it can); False = the old way below. A web button keeps webuia's "nothing covers it" press
+        if do == "set": raise again("that slider cannot be set here")
         if do == "hover":
             try: look.hover(t, eyes)
             except Problem: raise again("something covers it")
@@ -1962,6 +2046,8 @@ def perform(do, thing, words, check):
             if not u: raise again("the place to drop it on was no longer there")
             if u.secret: raise Problem("I never touch passwords, codes or card details", "bad")
             check()
+            a, b = (clear_spot(t, eyes), clear_spot(u, eyes)) if nocabridge.on else (None, None)
+            if a and b and nocabridge.perform("drag", t, u, window, spot=(a, b)): return          # NOCA's ledger lets the button go, whatever happens
             try: look.drag(t, u, eyes, check=check)
             except Problem: raise again("something covers it")
             return

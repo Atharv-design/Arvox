@@ -31,6 +31,13 @@ def caption(do, name, step=0):
 
 
 last = None            # (do, name, step, box) of the latest point()
+frame = None           # the app's Frame: an orange glow round the window Arvox works in, and a "Arvox is working here" tab (0.47.0)
+target = 0             # the window Arvox is working in now (its handle), followed by the frame
+owner = 0              # the Arvox browser's window while a job works in it (nocaweb.py), else 0: the window in front
+busy = False           # a job is running: the pointer stays on the screen between steps, as Claude's does
+SHORT = {"press": "Clicking", "double": "Opening", "right": "Right-clicking", "switch": "Switching", "type": "Typing", "enter": "Typing",
+         "hover": "Pointing", "drag": "Dragging", "download": "Downloading", "upload": "Choosing a file", "keys": "Pressing keys",
+         "key": "Pressing key", "scroll": "Scrolling", "open": "Opening", "site": "Opening", "note": "Noting"}
 seq = 0                # each point() has its own number: a late one is never drawn over a newer action
 
 
@@ -41,11 +48,18 @@ def point(box, do, name="", step=0, most=.35):
     if not on or post is None: return False
     global last
     text = caption(do, name, step); last = (do, name, step, tuple(box) if box else None)
+    global target
+    try:
+        import screen
+        if screen.WIN: target = owner or screen.current() or target            # the frame goes round the window this step works in (the Arvox browser's, when it works there)
+    except Exception: pass
+    if box: dodge(box)
     with lock: seq += 1; mine = seq
     drawn = threading.Event(); asked = time.time()
     def show():
         try:
-            if widget is not None and mine == seq and time.time() - asked < most: widget.go(tuple(box) if box else None, text); widget.repaint()
+            if frame is not None and busy: frame.quiet(False)
+            if widget is not None and mine == seq and time.time() - asked < most: widget.go(tuple(box) if box else None, text, SHORT.get(do, "")); widget.repaint()
         finally: drawn.set()
     try:
         post(show)
@@ -67,6 +81,7 @@ def clear(wait=0.0):
     def hide():
         try:
             if widget is not None: widget.clear()
+            if frame is not None: frame.quiet(True)                         # the tab too: it is never in a picture Arvox compares
         finally: gone.set()
     try:
         post(hide)
@@ -86,3 +101,74 @@ def follow(box):
     old = last[3]
     if abs(old[0] - box[0]) + abs(old[1] - box[1]) <= 12 and abs(old[2] - box[2]) + abs(old[3] - box[3]) <= 12: return False
     return point(box, last[0], last[1], last[2])
+
+
+# ---------------------------------------------------------------- working like Claude: frame, tab, resting pointer (0.47.0)
+def dodge(box):
+    """The tab never covers what Arvox is about to press: if the control is under it, the tab moves to the window's bottom edge
+    first (and the press call's own check at that point then sees the control, never Arvox's tab)."""
+    f = frame
+    if f is None or post is None: return
+    try:
+        r = f.tab_rect()
+        if r and box[0] < r[2] and r[0] < box[2] and box[1] < r[3] and r[1] < box[3]:
+            done = threading.Event()
+            def move():
+                try: f.flip()
+                finally: done.set()
+            post(move); done.wait(.3)
+    except Exception: pass
+
+
+def mine():
+    """Rectangles on the screen (physical pixels) drawn by Arvox itself: its tab and its pointer's label. Words and shapes read
+    from a picture inside them are never taken for controls of the window (vision.py)."""
+    out = []
+    try:
+        if frame is not None:
+            r = frame.tab_rect()
+            if r: out.append(r)
+        if widget is not None:
+            r = widget.label_rect()
+            if r: out.append(r)
+    except Exception: pass
+    return out
+
+
+def working(on_=True, waiting=False):
+    """A job started, goes on, waits for the person, or ended: the frame and the tab follow. Never raises."""
+    global busy, target
+    busy = bool(on_) and on
+    if not busy: target = 0; owner_reset()                                 # the next job finds its own window
+    elif not target:
+        try:
+            import screen
+            if screen.WIN: target = screen.current() or 0
+        except Exception: pass
+    if post is None or frame is None: return
+    def set_():
+        try:
+            if busy: frame.start(target, waiting)
+            else:
+                frame.stop()
+                if widget is not None: widget.clear()
+        except Exception: pass
+    try: post(set_)
+    except Exception: pass
+
+
+def owner_reset():
+    global owner
+    owner = 0
+
+
+def rest(words="Thinking"):
+    """Between steps the pointer stays where it was, with a short word beside it ("Thinking"), instead of disappearing."""
+    if not on or not busy or post is None or widget is None: return
+    def show():
+        try:
+            if frame is not None: frame.quiet(False)
+            widget.rest(words)
+        except Exception: pass
+    try: post(show)
+    except Exception: pass

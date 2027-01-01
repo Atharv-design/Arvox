@@ -14,3 +14,7 @@ Hearing when someone speaks uses Silero VAD by the Silero Team (MIT licence, Sil
 run by the same ONNX Runtime.
 The built-in agent engine is under the Apache License 2.0 (Engine-Apache-2.0.txt); what Arvox changed in it is in Engine-changes.txt.
 Its own libraries keep their licences in engine\*.dist-info.
+Jobs use NVIDIA's NOCA computer controller (Apache License 2.0, app\noca, licence and notices in licenses\noca), unchanged, with
+pydantic, pydantic-core, annotated-types, typing-inspection, comtypes (MIT), Pillow (MIT-CMU), rfc8785 (Apache 2.0) and google-re2 (BSD).
+Web jobs in the background (optional Browser Pack) use NVIDIA's NOCA browser controller (Apache License 2.0, app\noca) with
+browser-use (MIT) and its libraries, which keep their licences in the pack's *.dist-info folders; browser-use's telemetry is always off.

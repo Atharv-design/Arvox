@@ -204,10 +204,19 @@ def read(window, box=None):
     path = os.path.join(tempfile.gettempdir(), f"arvox-see-{os.getpid()}-{int(time.time() * 1000) % 100000}.bmp")
     try:
         write_bmp(path, shot)
-        return parse(reader.read(path), (shot.x, shot.y))
+        return not_ours(parse(reader.read(path), (shot.x, shot.y)))
     finally:
         try: os.remove(path)
         except OSError: pass
+
+
+def not_ours(lines):
+    """Lines read from a picture, without any that stand on Arvox's own tab or pointer word (0.47.0)."""
+    try:
+        import ghost; ours = ghost.mine()
+    except Exception: ours = []
+    if not ours: return lines
+    return [x for x in lines if not any(x[1][0] < o[2] and o[0] < x[1][2] and x[1][1] < o[3] and o[1] < x[1][3] for o in ours)]
 
 
 def flat(text): return re.sub(r"[^a-z0-9 ]+", " ", text.lower()).split()
@@ -267,10 +276,15 @@ def clickables(window, most=60):
     box = rect_of(window); shot = capture(box)
     if not shot: return []
     lines = read(window, box)
+    try:
+        import ghost; ours = ghost.mine()                                        # Arvox's own tab and pointer word are never controls
+    except Exception: ours = []
+    inside = lambda b: any(b[0] < o[2] and o[0] < b[2] and b[1] < o[3] and o[1] < b[3] for o in ours)
+    lines = [x for x in lines if not inside(x[1])]
     out = [Seen(t, b, "seen text", window) for t, b, _ in lines if len(t.strip()) > 1][:most]
     taken = [s.box for s in out]
     for b in shapes(shot):
-        if any(b[0] < t[2] and t[0] < b[2] and b[1] < t[3] and t[1] < b[3] for t in taken): continue
+        if inside(b) or any(b[0] < t[2] and t[0] < b[2] and b[1] < t[3] and t[1] < b[3] for t in taken): continue
         out.append(Seen("", b, "seen shape", window)); taken.append(b)
         if len(out) >= most: break
     return sorted(out, key=lambda s: ((s.box[1] + s.box[3]) // 2 // 14, s.box[0]))
