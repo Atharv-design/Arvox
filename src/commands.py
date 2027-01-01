@@ -796,8 +796,9 @@ def match(name, names):
     want = plain(re.sub(r"(?i)\bvs ?code\b", "visual studio code", name))
     if len(want) < 2: return None
     all_ = {plain(n): n for n in sorted(names, key=len, reverse=True)}       # the shortest name wins a tie
-    if want in all_: return all_[want]
-    words = [p for p in all_ if set(want.split()) <= set(p.split())]
+    for w in (want, re.sub(r"^(?:windows|microsoft|ms) ", "", want), re.sub(r" (?:app|application)$", "", want)):          # "Windows Settings" is Settings
+        if w in all_: return all_[w]
+    words = [p for p in all_ if set(want.split()) <= set(p.split()) and len(set(p.split()) - set(want.split())) <= 2]          # never a name with many more words ("Windows Subsystem for Linux Settings")
     if words: return all_[min(words, key=len)]
     near = difflib.get_close_matches(want, list(all_), 1, .82)
     return all_[near[0]] if near else None
@@ -1516,6 +1517,7 @@ def open_app(target, n=0, fresh=False):
         if found and screen.bring(found[max(0, n - 1)]): return
     if not fresh and open_tab(name): return                                  # it is open in a browser tab: that tab, not a new one
     if name in ("chrome", "google chrome") and program("chrome.exe"): subprocess.Popen([program("chrome.exe")]); return
+    if re.fullmatch(r"(?:windows |pc |system )?settings?(?: app)?", name) and WIN: os.startfile("ms-settings:"); return          # Windows Settings itself, never another app's settings
     apps = start_menu(); found = match(target, apps)
     if found: os.startfile(apps[found]); return
     exe = {"notepad": "notepad.exe", "paint": "mspaint.exe", "file explorer": "explorer.exe", "explorer": "explorer.exe", "files": "explorer.exe",

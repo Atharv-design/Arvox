@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Arvox",
-  "version": "0.48.0",
+  "version": "0.48.1",
   "description": "Lets the Arvox voice assistant for Windows read the page in front and press what you ask. Acts only when you ask by voice.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApthGxLgq4GuIrN8jaalbFO67ldjopD/u1lPtBAVkxwfuSrnzJLy/BV3X8KlHHPwkk9EA1m0i/G5rE/9ZQqPRs9AXECTGMT+hoW6Rv98bHBU+Lnc47HkFHnjfw2GpljqEoJ7tA1IifDiyYaPYeIuQK49vWTXFdSR+FXWxvMIN9Ocntn2Ht6IA/QzR5dn9rQVvGTasL1Isy1Ui56tJIFiPRCtBCe9jz9hTEYeaDOhmD9DURBk1ydvhs+JljKtG69r7j1/yW6xcCSH8McZlJIk6F2bvSEgeh1buO+reXt3sMy523Uv41Bj3C7he21MaBCMGRA1g03c+cTgAmBwBIczhiQIDAQAB",
   "minimum_chrome_version": "110",

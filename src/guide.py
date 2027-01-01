@@ -101,7 +101,7 @@ def read_page(wait=2.0, fresh=False):
         for t in sorted((t for t in things if t.kind in ("document", "text box") and not t.secret and not t.off), key=lambda t: -(t.box[2] - t.box[0]) * (t.box[3] - t.box[1]))[:2]:
             if program in screen.BROWSERS and enough: break                     # its words are already in the list
             words = eyes.writing(t.press)
-            if len(words) >= 5900:                                              # a long document: NOCA's bounded TextPattern reading, up to 20000 characters
+            if len(words) >= 5900 and program not in screen.BROWSERS and not screen.class_of(window).startswith("Chrome_WidgetWin"):          # a long document in Notepad, Word ...: NOCA's bounded TextPattern reading, up to 20000 characters (never a browser or an Electron app: its page is huge and slow to read)
                 try:
                     import nocabridge
                     words = (nocabridge.on and nocabridge.long_text(window, t)) or words

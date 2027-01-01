@@ -397,10 +397,11 @@ def by_hand(t, raw, writing=False):
     for p in WORDS:
         m = re.fullmatch(p, t)
         if m and not re.fullmatch(r"(?:sab|saara|sara|poora|pura|all|ye|yeh|this|is|the|kuch|sab kuch|saari)", m.group("what")): return [("select", m.group("what"), 0)]
+    lvl = re.sub(r"^(?:(?:windows |pc |system )?settings? (?:mein|me|main|mai|se|par|pe|pr|open karke|khol ?ke|kholkar) |in (?:the )?settings? )|(?: in (?:the )?(?:windows )?settings?| settings? (?:mein|me|main|mai|se) (?:jaake|ja ke|jakar))$", "", t).strip()          # "Settings mein volume 40 karo" is the same order: done directly, no screen work
     for p in LEVEL:
-        m = re.fullmatch(p, t)
+        m = re.fullmatch(p, t) or re.fullmatch(p, lvl)
         if m and int(m.group("n")) <= 100: return [("set", ("brightness" if m.group("what") in ("brightness", "roshni") else "volume", int(m.group("n"))), 0)]
-    m = re.fullmatch(FULL, t)
+    m = re.fullmatch(FULL, t) or re.fullmatch(FULL, lvl)
     if m: how = m.group("how"); return [("set", ("brightness" if m.group("what") in ("brightness", "roshni") else "volume", 50 if how in ("aadha", "aadhi", "half") else 0 if how in ("minimum", "min") else 100), 0)]
     m = re.fullmatch(MORE, t)
     if m: return [("set", ("brightness", "+" if re.match(r"badha|zyada|incr|up|tez|raise", m.group("how") or m.group("how2")) else "-"), 0)]

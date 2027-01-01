@@ -135,7 +135,7 @@ def mine():
     return out
 
 
-def working(on_=True, waiting=False):
+def working(on_=True, waiting=False, paused=False):
     """A job started, goes on, waits for the person, or ended: the frame and the tab follow. Never raises."""
     global busy, target
     busy = bool(on_) and on
@@ -148,7 +148,7 @@ def working(on_=True, waiting=False):
     if post is None or frame is None: return
     def set_():
         try:
-            if busy: frame.start(target, waiting)
+            if busy: frame.start(target, waiting, paused)
             else:
                 frame.stop()
                 if widget is not None: widget.clear()

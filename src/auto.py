@@ -265,9 +265,12 @@ class Worker:
     def gate(self):
         """Comes back only when the job may go on. This is where every stop, pause and take-over is noticed."""
         if self.on and not self.paused() and screen.WIN and not getattr(self, "background", False):          # background browser: the person may use the mouse
-            now = place()
-            if self.mouse and abs(now[0] - self.mouse[0]) + abs(now[1] - self.mouse[1]) > 14: self.hold("user", "You took over. Say continue")
-            elif not self.mouse: self.mouse = now
+            if user_clicked(self):                                                                          # like Claude: only a click of the person's own takes over (or Esc, or Stop)
+                self.hold("user", "You took over. Say continue")
+            elif not CLICK_TO_TAKE_OVER:                                                                    # the old rule: any mouse movement
+                now = place()
+                if self.mouse and abs(now[0] - self.mouse[0]) + abs(now[1] - self.mouse[1]) > 14: self.hold("user", "You took over. Say continue")
+                elif not self.mouse: self.mouse = now
         while self.on and self.paused():
             if time.time() - self.held_at > PATIENCE: keep(self, "gone"); self.tell_report(); self.on = False; self.tell("gone", ""); break
             self.free.wait(.2)
@@ -321,8 +324,11 @@ class Worker:
                     if there and there != screen.front() and screen.bring(there): self.steps.append(f"brought {self.apps[-1].rsplit('.', 1)[0]} back to the front [the task stopped there]"); self.rest(.4)
                 except Exception: pass
             elif screen.WIN:
-                try: self.bring_named()
-                except (OSError, AttributeError, NameError, ValueError, TypeError): pass          # finding the window is a help, never a reason to stop
+                try: brought = self.bring_named()
+                except (OSError, AttributeError, NameError, ValueError, TypeError): brought = False          # finding the window is a help, never a reason to stop
+                if not brought:
+                    try: self.open_named()                                                   # "Settings mein ...", "Notepad mein ...": that app first, without asking the AI
+                    except Exception: pass
             import spine
             while True:
                 self.gate()
@@ -641,7 +647,28 @@ class Worker:
                 e = re.escape(n)
                 if re.search(rf"\b{e}\s+(?:me|mein|main|mai|pe|par|wale|wali|wala|ka|ki|ke|ko|app)\b|\b(?:open|kholo|khol)\s+{e}\b|\b{e}\s+(?:kholo|khol do|open)\b", said):
                     if x != front and screen.bring(x): self.steps.append(f"brought {n} to the front [it was open in the taskbar]"); self.rest(.4)
-                    return
+                    return True
+        return False
+
+    def open_named(self):
+        """The order names an app that is not open ("Settings mein volume ...", "Notepad mein likho ..."): Arvox opens it itself as the first
+        step, so the job never starts by working in whatever window happened to be in front (a chat app, a browser)."""
+        said = clean(self.said)
+        if not said or not screen.WIN: return False
+        import commands
+        def in_front():
+            front = screen.front(); return (screen.program_of(front) if front else ""), (screen.title(front) if front else "")
+        if re.search(r"\b(?:(?:windows|pc|system) )?settings?\s+(?:me|mein|main|mai|se)\b|\bin (?:the )?(?:windows )?settings\b|\b(?:open|kholo|khol)\s+settings\b|\bsettings\s+(?:kholo|khol\w*|open)\b", said):
+            prog, title = in_front()
+            if prog.lower() in ("systemsettings.exe",) or (prog.lower() == "applicationframehost.exe" and title.strip().lower().startswith("settings")): return False
+            commands.open_app("settings"); self.steps.append("opened Settings [the user named it]"); self.settle(1.5); return True
+        m = re.match(r"(?P<app>[a-z0-9][a-z0-9 .+-]{1,40}?)\s+(?:me|mein|main|mai)\s", said + " ")
+        if not m: return False
+        apps = commands.start_menu(); found = commands.match(m.group("app"), apps)             # only real installed programs (Start menu shortcuts), never a website
+        if not found: return False
+        prog, title = in_front()
+        if clean(found) in clean(title) or clean(found).split()[0] in prog.lower(): return False
+        commands.open_app(found); self.steps.append(f"opened {found} [the user named it]"); self.settle(1.5); return True
 
     def snapshot(self):
         """What the page shows before an important press, to see afterwards what is new."""
@@ -1927,6 +1954,25 @@ def number_said(number, goal):
     """True when this exact number stands on its own in what the user said: "40" in "volume 40", never "4" or "0" taken out of "40"."""
     n = (number or "").strip()
     return bool(n) and re.search(rf"(?<![\d.]){re.escape(n)}(?![\d]|\.\d)", goal or "") is not None
+
+
+CLICK_TO_TAKE_OVER = True          # setting click_to_take_over: moving the mouse no longer pauses a job, a click does (like Claude); False = old rule
+
+
+def user_clicked(job):
+    """True when the person is pressing a mouse button themselves (Arvox's own clicks and drags happen while job.acting is set)."""
+    if not CLICK_TO_TAKE_OVER: return False
+    try:
+        u = look.USER
+        if getattr(job, "acting", False): return False                                                 # Arvox's own press or drag
+        if not any(u.GetAsyncKeyState(k) & 0x8000 for k in (0x01, 0x02, 0x04)): return False
+        try:                                                                                           # a click on Arvox itself (its pill, task list, tab) is not a take-over
+            pt = look.w.POINT(); u.GetCursorPos(ctypes.byref(pt))
+            h = u.WindowFromPoint(pt); pid = look.w.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if pid.value == os.getpid(): return False
+        except Exception: pass
+        return True                        # a button held down right now (Arvox checks every 30 ms; a person's click lasts ~100 ms). Not the "pressed since" bit: Arvox's own SendInput clicks set it too
+    except Exception: return False
 
 
 def place():

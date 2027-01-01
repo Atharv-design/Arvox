@@ -1,5 +1,16 @@
 # What's new in Arvox
 
+## 0.48.1
+- Moving the mouse no longer stops a job; a click does
+- Paused? Press Continue on the tab, no need to speak
+- Clicks on Arvox itself never stop a job
+- The orange glow goes round the whole screen
+- A smaller pointer, about Windows' own size
+- "Settings mein volume 40" is done at once
+- A job that names an app opens that app first
+- "Windows Settings" never opens WSL Settings
+- No more freeze while reading a long chat window
+
 ## 0.48.0
 - Uses NVIDIA NOCA's controllers (Apache-2.0), unchanged
 - Fills, ticks and picks options without moving the mouse

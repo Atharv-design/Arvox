@@ -67,7 +67,7 @@ CIRCLE_KEY = (True, False, True, 0x20)                    # Ctrl + Alt + Space o
 DEFAULTS = {"provider": "Groq", "hotkey": shortcut.SUGGESTED[0], "language": "Hinglish", "style": "Clean",
             "words": "", "x": None, "y": None, "custom_url": "", "backup": True, "mic_ok": False, "a11y_contrast": None, "a11y_text": False, "a11y_voice": "", "a11y_rate": 0,
             "voice_model": {}, "text_model": {}, "version": "", "later": ["", 0], "notify": True, "hey": False, "files": True, "folders": [], "only_me": True, "live": False, "voice_asked": False, "index": False, "index_asked": False, "memory_mb": 500, "index_bookmarks": False, "index_history": False, "instant": True, "engine_keep": False, "apps_signed": [], "agent_provider": "", "agent_models": {}, "talk_back": False, "call_me": "", "talk_manner": "Friendly", "talk_own": "", "smart_names": True, "wake_gates": True, "long_tasks": True, "working_frame": True}
-DEFAULTS.update(action_contract=True, settle_proof=True, background_browser=True, browser_visible=True, noca_engine=True)          # N2: web jobs in a background tab with NOCA's browser controller (nocaweb.py), when the Browser Pack is installed          # Phase 3: every action has a contract (contract.py); Phase 4: act when ready, prove the change (settle.py)          # NOCA computer controller (nocabridge.py)
+DEFAULTS.update(action_contract=True, settle_proof=True, background_browser=True, browser_visible=True, noca_engine=True, click_to_take_over=True, frame_whole_screen=True)          # N2: web jobs in a background tab with NOCA's browser controller (nocaweb.py), when the Browser Pack is installed          # Phase 3: every action has a contract (contract.py); Phase 4: act when ready, prove the change (settle.py)          # NOCA computer controller (nocabridge.py)
 NAMES = {"Google": "Google AI"}
 FASTEST = ("Groq", "NVIDIA", "Google", "FreeLLMAPI", "OpenAI", "Custom")
 TABS = ["Set up", "Commands", "Preferences", "About"]
@@ -1623,18 +1623,18 @@ class Ghost(QWidget):
                 r = self.box.adjusted(-6, -5, 6, 5); line = QPainterPath(); line.addRoundedRect(r, 9, 9)
                 p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor(255, 255, 255, int(200 * fade)), 6)); p.drawPath(line)
                 c = QColor(LOGO); c.setAlpha(int(255 * fade)); p.setPen(QPen(c, 2.6)); p.drawPath(line)
-            arrow = QPainterPath(); x, y, k = at.x(), at.y(), 1.35        # a pointer, its tip at `at`
+            arrow = QPainterPath(); x, y, k = at.x(), at.y(), .82         # a pointer, its tip at `at`: about the size of Windows' own pointer
             for dx, dy in ((0, 0), (0, 21), (5.5, 16), (9.5, 25), (13, 23.5), (9, 14.5), (16, 14.5)):
                 (arrow.moveTo if not arrow.elementCount() else arrow.lineTo)(x + dx * k, y + dy * k)
             arrow.closeSubpath()
-            p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, int(60 * fade))); p.drawPath(arrow.translated(1.5, 2))      # a soft shadow
-            p.setPen(QPen(QColor(255, 255, 255, int(255 * fade)), 2)); c = QColor(LOGO); c.setAlpha(int(255 * fade)); p.setBrush(c); p.drawPath(arrow)
+            p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, int(60 * fade))); p.drawPath(arrow.translated(1, 1.5))      # a soft shadow
+            p.setPen(QPen(QColor(255, 255, 255, int(255 * fade)), 1.4)); c = QColor(LOGO); c.setAlpha(int(255 * fade)); p.setBrush(c); p.drawPath(arrow)
             if self.verb and ghost.busy:                              # the word beside the pointer: "Clicking", "Pressing key", "Thinking"
-                f = font(11, 700); fm = QFontMetrics(f); w = fm.horizontalAdvance(self.verb) + 20
-                chip = QRectF(at.x() + 22, at.y() + 24, w, 22)
+                f = font(9, 700); fm = QFontMetrics(f); w = fm.horizontalAdvance(self.verb) + 14
+                chip = QRectF(at.x() + 14, at.y() + 17, w, 17)
                 if chip.right() > self.width() - 6: chip.moveRight(at.x() - 6)
                 if chip.bottom() > self.height() - 6: chip.moveBottom(at.y() - 4)
-                bg = QColor(LOGO); bg.setAlpha(int(235 * fade)); p.setPen(Qt.NoPen); p.setBrush(bg); p.drawRoundedRect(chip, 11, 11)
+                bg = QColor(LOGO); bg.setAlpha(int(235 * fade)); p.setPen(Qt.NoPen); p.setBrush(bg); p.drawRoundedRect(chip, 8.5, 8.5)
                 fg = QColor("#FFFFFF"); fg.setAlpha(int(255 * fade)); p.setPen(fg); p.setFont(f); p.drawText(chip, Qt.AlignCenter, self.verb)
                 self.chip = chip
         if self.text and not self.resting:
@@ -1653,21 +1653,22 @@ class Frame(QWidget):
     """An orange glow round the window Arvox is working in, like Claude's while it works in a browser (0.47.0). Drawn on a clear
     sheet that every click goes through and that never takes focus. It follows the window when it moves, and hides when the window
     is minimised or gone. The glow never changes while a job runs, so the pixel check of a step never sees it as a change."""
-    def __init__(self, stop):
+    def __init__(self, stop, go=None):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.tab = Tab(stop); self.hwnd, self.waiting, self.phys, self.at_bottom, self.hushed = 0, False, None, False, False
+        self.tab = Tab(stop, go); self.hwnd, self.waiting, self.phys, self.at_bottom, self.hushed = 0, False, None, False, False
+        self.whole, self.screen_rect = True, None                           # setting frame_whole_screen: the glow goes round the whole screen, taskbar too (Arvox works on the whole PC)
         self.rect_fn = window_rect                                          # tests put their own here
         self.timer = QTimer(self); self.timer.setInterval(250); self.timer.timeout.connect(self.follow)
 
-    def start(self, hwnd, waiting=False):
+    def start(self, hwnd, waiting=False, paused=False):
         if hwnd and hwnd != self.hwnd: self.at_bottom = False
         self.hwnd, self.waiting = hwnd or self.hwnd, waiting
         if waiting: self.hushed = False                                     # it asks the person: the tab says so at once
-        self.tab.say(waiting); self.follow(); self.timer.start()
+        self.tab.say(waiting, paused); self.follow(); self.timer.start()
 
     def stop(self):
-        self.timer.stop(); self.hwnd, self.phys, self.at_bottom, self.hushed = 0, None, False, False; self.hide(); self.tab.hide()
+        self.timer.stop(); self.hwnd, self.phys, self.at_bottom, self.hushed, self.screen_rect = 0, None, False, False, None; self.hide(); self.tab.hide()
 
     def quiet(self, on):
         """The tab is taken away while Arvox takes a picture of the window, and comes back with the pointer."""
@@ -1683,6 +1684,13 @@ class Frame(QWidget):
         r = None
         try: r = self.rect_fn(self.hwnd) if self.hwnd else None
         except Exception: r = None
+        if self.whole:                                                      # the whole screen the window is on (its taskbar too); a minimised window keeps the last screen
+            if r:
+                cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+                got = [(left, top, right, bottom) for _, left, top, right, bottom in monitors() if left <= cx < right and top <= cy < bottom]
+                if got: self.screen_rect = got[0]
+                elif self.screen_rect is None: self.screen_rect = self.qt_screen_rect()
+            r = self.screen_rect or (self.qt_screen_rect() if self.timer.isActive() or self.hwnd else None)
         if not r or r[2] - r[0] < 60 or r[3] - r[1] < 60: self.hide(); self.tab.hide(); self.phys = None; return
         if r != self.phys:
             self.phys = r; cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
@@ -1699,6 +1707,11 @@ class Frame(QWidget):
         if not self.tab.isVisible() and not self.hushed: self.tab.show()
         self.raise_()
         if not self.hushed: self.tab.raise_()
+
+    def qt_screen_rect(self):
+        """The main screen in real pixels, when Windows' own list of monitors is not there (tests, other systems)."""
+        g = QApplication.primaryScreen().geometry(); k = QApplication.primaryScreen().devicePixelRatio() or 1.0
+        return (int(g.x() * k), int(g.y() * k), int((g.x() + g.width()) * k), int((g.y() + g.height()) * k))
 
     def place_tab(self):
         g = self.geometry(); self.tab.adjustSize(); w, h = self.tab.width(), self.tab.height()
@@ -1722,18 +1735,22 @@ class Frame(QWidget):
 class Tab(QWidget):
     """"Arvox is working here" with Stop, at the middle of the top edge of the window Arvox works in ("Arvox is waiting for you"
     while it asks something). It can be clicked, but never takes focus away from the window."""
-    def __init__(self, stop):
+    def __init__(self, stop, go=None):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.stop_fn, self.bottom, self.words = stop, False, "Arvox is working here"
+        self.stop_fn, self.go_fn, self.bottom, self.words = stop, go, False, "Arvox is working here"
         row = QHBoxLayout(self); row.setContentsMargins(14, 5, 8, 7); row.setSpacing(10)
         self.text = label(self.words, 12, 700, "#FFFFFF"); row.addWidget(self.text)
+        self.go = QPushButton("Continue"); self.go.setFont(font(11, 700)); self.go.setCursor(Qt.PointingHandCursor); self.go.setFocusPolicy(Qt.NoFocus)
+        self.go.setStyleSheet("QPushButton{background:#FFFFFF;color:%s;border:none;border-radius:10px;padding:3px 12px}QPushButton:hover{background:%s}" % (CORAL, TINT))
+        self.go.clicked.connect(lambda: self.go_fn and self.go_fn()); row.addWidget(self.go); self.go.hide()
         self.stop = QPushButton("Stop"); self.stop.setFont(font(11, 700)); self.stop.setCursor(Qt.PointingHandCursor); self.stop.setFocusPolicy(Qt.NoFocus)
         self.stop.setStyleSheet("QPushButton{background:#FFFFFF;color:%s;border:none;border-radius:10px;padding:3px 12px}QPushButton:hover{background:%s}" % (CORAL, TINT))
         self.stop.clicked.connect(lambda: self.stop_fn and self.stop_fn()); row.addWidget(self.stop)
 
-    def say(self, waiting):
-        self.words = "Arvox is waiting for you" if waiting else "Arvox is working here"; self.text.setText(self.words); self.adjustSize()
+    def say(self, waiting, paused=False):
+        self.words = "Paused: you clicked" if paused else "Arvox is waiting for you" if waiting else "Arvox is working here"
+        self.text.setText(self.words); self.go.setVisible(bool(paused)); self.adjustSize()
 
     def paintEvent(self, _):
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); r = QRectF(self.rect()); path = QPainterPath()
@@ -2013,7 +2030,8 @@ class Arvox:
         self.keys_out = keyboard.Controller()
         self.pill = Pill(self); self.pill.show(); self.badges, self.picker, self.stage, self.talk = Badges(), Picker(self), Stage(), Talk(self)
         self.ghost = Ghost(); ghost.widget = self.ghost; ghost.post = lambda fn: self.on_main(fn)          # Arvox's own pointer shows what it is doing (ghost.py)
-        self.frame = Frame(lambda: self.job is not None and self.end_job("Stopped"))
+        self.frame = Frame(lambda: self.job is not None and self.end_job("Stopped"), lambda: self.job is not None and self.job.go())
+        self.frame.whole = bool(self.cfg.get("frame_whole_screen", True))
         if self.cfg.get("working_frame", True): ghost.frame = self.frame          # an orange glow and "Arvox is working here" round the window it works in (0.47.0)
         self.follower, self.lesson, self.count, self.thinking, self.due, self.why, self.showing = None, None, 0, False, 0, "", False
         self.brief = False; self.typing, self.past = Typing(self), None                          # the typing box, and the job that has just ended
@@ -2037,6 +2055,7 @@ class Arvox:
         except Exception: log_error(sys.exc_info())
         try:
             import nocaweb
+            auto.CLICK_TO_TAKE_OVER = bool(self.cfg.get("click_to_take_over", True))                 # like Claude: moving the mouse does not stop a job, a click does
             nocaweb.on = bool(self.cfg.get("background_browser", True)); nocaweb.visible = bool(self.cfg.get("browser_visible", True))          # on the screen step by step (False: off-screen)                       # off = the extension / Windows' reading, exactly as before
             import nocabridge                                                 # NVIDIA NOCA's computer controller as the hands of jobs; off = the old way exactly
             nocabridge.on = bool(self.cfg.get("noca_engine", True))
@@ -3028,7 +3047,7 @@ class Arvox:
     def job_news(self, kind, words):
         try:                                                                               # the frame and tab round the window it works in (0.47.0)
             if kind in ("done", "bad", "broke", "gone", "unsure", "report"): ghost.working(False)
-            elif self.job is not None and self.job.on: ghost.working(True, waiting=kind in ("pause", "ask", "form", "card"))
+            elif self.job is not None and self.job.on: ghost.working(True, waiting=kind in ("pause", "ask", "form", "card"), paused=kind == "pause" and getattr(self.job, "why", "") == "user")
         except Exception: pass
         task = self.job_task
         if task and kind == "step" and words and not re.match(r"(?:Going on|Got it)\b", words): task.step(words)
@@ -3179,7 +3198,7 @@ class Arvox:
         """The strip shows while a job works on the screen, and goes when it waits, asks, or is done."""
         job = self.job
         try:
-            if job and job.on and not job.paused(): self.banner.say("Arvox is using the screen  \u00b7  move the mouse or press Esc to take over")
+            if job and job.on and not job.paused(): self.banner.say(("Arvox is using the screen  \u00b7  click or press Esc to take over" if auto.CLICK_TO_TAKE_OVER else "Arvox is using the screen  \u00b7  move the mouse or press Esc to take over"))
             elif self.banner.isVisible(): self.banner.hide()
         except Exception: log_error(sys.exc_info())
 

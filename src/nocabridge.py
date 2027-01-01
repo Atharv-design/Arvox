@@ -558,10 +558,10 @@ class Hands:
         ok, why_ = desktop_ok()
         if not ok: raise Refused(LOCKED, "desktop_unavailable")
 
-    def reading_for(self, hwnd, pid=None, title=None, text_limit=2048):
+    def reading_for(self, hwnd, pid=None, title=None, text_limit=2048, deadline_ms=8000):
         root = self.rt.root_for(hwnd=hwnd, pid=pid, title=title)
         if not root: raise Unsupported("NOCA does not see that window clearly")
-        return self.rt.observe(root, hwnd=hwnd, text_limit=text_limit)
+        return self.rt.observe(root, hwnd=hwnd, text_limit=text_limit, deadline_ms=deadline_ms)
 
     def semantic(self, op, thing, hwnd, value=None, amount=1, stopped=None, reading=None, pid=None, title=None, job=""):
         """A background action on Arvox's control: op is press/toggle/invoke/focus/set_text/set_value/increment/decrement/select/expand/
@@ -661,9 +661,9 @@ def _semantic_action(op, node, value, amount):
     raise Unsupported(f"no NOCA action for {op}")
 
 
-def hands():
-    """NOCA's hands, or None (setting off, or NOCA cannot start): then the caller uses Arvox's own way."""
-    rt = runtime()
+def hands(start=True):
+    """NOCA's hands, or None (setting off, or NOCA cannot start): then the caller uses Arvox's own way. start=False: only if already running."""
+    rt = runtime(start)
     return Hands(rt) if rt is not None else None
 
 
@@ -775,16 +775,19 @@ def presser(fallback):
     return press
 
 
-def long_text(window, thing, most=20_000):
-    """The words of a long document control (Notepad, Word), read through NOCA's bounded TextPattern reading. '' when not possible."""
-    h = hands()
+def long_text(window, thing, most=20_000, budget=2.5):
+    """The words of a long document control (Notepad, Word), read through NOCA's bounded TextPattern reading. '' when not possible.
+    Never slows a job down: at most `budget` seconds in all, and never starts NOCA itself (a reading of the screen is no moment to wait
+    for NOCA's worker); whatever is not read in time, Arvox's own reading keeps."""
+    h = hands(start=False)
     if h is None: return ""
+    end = time.monotonic() + budget
     try:
-        r = h.reading_for(getattr(thing, "window", 0) or window, text_limit=min(most, 65_536))
+        r = h.reading_for(getattr(thing, "window", 0) or window, text_limit=min(most, 65_536), deadline_ms=int(budget * 1000))
         node = match(r, thing)
         if node is None or node.protected: return ""
         out, offset = [], 0
-        while offset < most:
+        while offset < most and time.monotonic() < end:
             got = h.rt.read_text(r.state_id, node.ref, offset, min(4096, most - offset))
             if got is None: break
             text, complete, nxt = got; out.append(text)
