@@ -866,7 +866,8 @@ class InterviewWindow(QWidget):
             self.history.append({"role": "assistant", "content": text})
             self.transcript.append({"role": "Question", "mode": mode, "text": shown})
             self.transcript.append({"role": "Copilot", "mode": mode, "text": text})
-            self.set_status(f"{used_p} · {used_m} · {dt:.1f}s", True)
+            note = f"  ({sel_p} fallback)" if (sel_p and used_p and sel_p != used_p) else ""
+            self.set_status(f"{used_p} · {used_m} · {dt:.1f}s{note}", True)
 
         self._later(work, done)
 

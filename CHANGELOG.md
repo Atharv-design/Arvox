@@ -1,5 +1,10 @@
 # What's new in Arvox
 
+## 0.48.2
+- Prioritizes Groq llama-3.1-8b-instant, skips non-chat
+- Full 18k resume + fuzzy match for projects (TradeScope)
+- Retries Groq with compact 5.5k resume before fallback
+
 ## 0.48.1
 - Moving the mouse no longer stops a job; a click does
 - Paused? Press Continue on the tab, no need to speak

@@ -112,6 +112,7 @@ TYPE_HINTS = {
 # Lower score = faster response (super-fast models sorted first in model dropdown).
 _FAST_RANK = [
     (re.compile(r"auto:fast", re.I), 0),
+    (re.compile(r"llama-3\.1-8b-instant", re.I), 0),
     (re.compile(r"flash-lite|instant|8b|nano|mini|superfast|speed", re.I), 1),
     (re.compile(r"20b|flash|small|fast|haiku|turbo|3b|4b|7b|9b", re.I), 2),
     (re.compile(r"auto$", re.I), 3),
@@ -119,7 +120,8 @@ _FAST_RANK = [
 ]
 
 _NOT_CHAT_RE = re.compile(
-    r"embed|whisper|tts|transcribe|audio|speech|moderation|guard|rerank|dall-e|imagen|sora|veo|flux|sdxl|stable-diffusion",
+    r"embed|whisper|tts|transcribe|audio|speech|moderation|guard|safeguard|prompt-guard|"
+    r"compound|orpheus|playai|canopylabs|rerank|dall-e|imagen|sora|veo|flux|sdxl|stable-diffusion",
     re.I,
 )
 VISION_MODEL_RE = re.compile(
@@ -134,7 +136,7 @@ _VISION_REFUSAL_RE = re.compile(
     r"(cannot|can't|do not have|don't have|unable to|no ability|not able to).{0,35}(see|view|read|access|analyze|process).{0,25}(image|screenshot|picture|visual|screen)",
     re.I,
 )
-_RATE_LIMIT_RE = re.compile(r"429|rate|quota|limit|too many|capacity|overloaded|timeout|timed out", re.I)
+_RATE_LIMIT_RE = re.compile(r"429|413|rate|quota|limit|too large|too many|capacity|overloaded|timeout|timed out", re.I)
 
 _LOCAL_KEYLESS = ("Ollama", "LM Studio", "FreeLLMAPI")
 _MODEL_CACHE = {}   # provider -> (fetched_at, [models])
@@ -659,15 +661,15 @@ _RESUME_TOPIC_WORDS = (
 )
 
 
-def select_resume_context(resume, question="", budget=10000):
+def select_resume_context(resume, question="", budget=18000):
     """Return full resume if within budget; otherwise keep top summary/skills + highest-matching
-    sections (projects, certifications, skills, experience & question keywords) in original order."""
+    sections (fuzzy space-insensitive match for project names like 'Trade Scope' / 'tradescope')."""
     text = (resume or "").strip()
     if len(text) <= budget:
         return text
 
-    # Keep top header/summary/skills block (~2,400 chars)
-    head_limit = min(2400, budget // 3)
+    # Keep top header/summary/skills block (~2,200 chars)
+    head_limit = min(2200, budget // 3)
     head = text[:head_limit]
     rest = text[head_limit:]
 
@@ -684,10 +686,11 @@ def select_resume_context(resume, question="", budget=10000):
     scored = []
     for idx, ch in enumerate(raw_chunks):
         low = ch.lower()
+        compact = re.sub(r"[^a-z0-9]", "", low)
         score = 0
         for w in q_words:
-            if w in low:
-                score += 6
+            if w in low or (len(w) >= 4 and w in compact):
+                score += 8
         for tw in _RESUME_TOPIC_WORDS:
             if tw in low:
                 score += 1
@@ -709,7 +712,7 @@ def select_resume_context(resume, question="", budget=10000):
     return (head + "\n\n" + "\n\n".join(ch for _, ch in picked)).strip()[:budget]
 
 
-def build_messages(mode, question, ctx=None, screen_text="", history=None, image_b64=""):
+def build_messages(mode, question, ctx=None, screen_text="", history=None, image_b64="", resume_budget=18000):
     ctx = ctx or DEFAULT_CTX
     lang = ctx.get("language", "English")
     lang_rule = (
@@ -739,7 +742,7 @@ def build_messages(mode, question, ctx=None, screen_text="", history=None, image
     if role or company:
         parts.append(f"TARGET ROLE: {role}" + (f" at {company}" if company else ""))
     if resume_raw:
-        resume_sel = select_resume_context(resume_raw, q_raw, budget=10000)
+        resume_sel = select_resume_context(resume_raw, q_raw, budget=resume_budget)
         parts.append(
             "RESUME GROUNDING (use whenever the question touches my background, projects, certifications, "
             "skills, internships, experience, or education):\n"
@@ -936,7 +939,16 @@ def ask(router, providers, mode, question, ctx=None, screen_text="", history=Non
                 "bad",
             )
 
-    msgs_txt = build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64="")
+    msgs_txt = build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64="", resume_budget=18000)
+    # If the user's selected provider (e.g. Groq) fails with 413/429 on a big resume, retry IT ONCE with a lean 5.5k resume
+    # before falling back to slower providers!
+    sel_cands = [c for c in cands if provider and c[0] == provider]
+    if sel_cands and len((ctx or {}).get("resume") or "") > 5500:
+        msgs_lean = build_messages(mode, q, ctx=ctx, screen_text=screen_text, history=history, image_b64="", resume_budget=5500)
+        txt, up, um, errs = try_candidates(sel_cands, msgs_lean, 6.5, require_vision=False)
+        errors.extend(errs)
+        if txt:
+            return txt, up, um
     txt, up, um, errs = try_candidates(cands, msgs_txt, 7.5, require_vision=False)
     errors.extend(errs)
     if txt:
